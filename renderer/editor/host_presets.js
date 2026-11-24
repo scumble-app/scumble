@@ -529,6 +529,8 @@ export const HostPresetsPart = {
         for (const t of this.settingTargets()) {
             const entry = editor.settings[String(t.index)];
             if (!entry || entry.value == null || entry.value === "") continue;
+            const tkey = /** @type {any} */ (t).key;
+            if (entry.target && tkey && entry.target !== tkey) continue;   // another recipe's row under this index
             if (up.has(String(t.node.id))) continue;
             const k = editor.settingKind(t);
             if (k.kind !== "combo" || !k.options.length) continue;
@@ -693,10 +695,13 @@ export const HostPresetsPart = {
         if (!r) return { name: "result_local", wired: false, fallback: false };
         // `provider`: the run goes through runProvider / runUpscale and needs the document's run slot (`providerPending`);
         // the editor's generate() refuses it while the slot is held (the node's host never says so)
-        if (r.kind === "provider") return { name: "result", wired: true, fallback: editor.genSettings.mode === "local", provider: true };
+        // `charged`, `label`, `recipeName`: an API run that costs money (the in-app models are free), named for a question
+        // before it (item 63's Generate the new border)
+        if (r.kind === "provider") return { name: "result", wired: true, fallback: editor.genSettings.mode === "local", provider: true, charged: r.provider !== "inapp", label: r.providerLabel || r.provider || "", recipeName: r.name || r.id || "" };
         const want = editor.genSettings.mode === "local" ? "result_local" : "result";
         const has = r.mode === "api" ? "result" : "result_local";
-        return { name: has, wired: !!r.result, fallback: want !== has };
+        // a ComfyUI recipe on the API input runs paid partner nodes (the ComfyUI API), so it is asked about too
+        return { name: has, wired: !!r.result, fallback: want !== has, charged: r.mode === "api", label: r.mode === "api" ? "the ComfyUI API" : "", recipeName: r.name || r.id || "" };
     },
 
     widgetValue(editor, name, fallback) {

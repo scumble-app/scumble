@@ -48,7 +48,7 @@ const keys = require("../keys");
 const settings = require("../settings");
 const { MARKER_ANY, TOKEN, REF_NAME_DEFAULT, validRefName, nameOf, refRoles, layoutOf, countOf, checkLayout, resolveMarkers, checkPictures } = require("./refs");
 const boxes = require("./boxes");   // the box rows of a prompt (item 28, docs/PLAN_BOXES.md)
-const { noKeyText } = require("./util");   // a key stored on another PC or Windows account says so (keys.js stale)
+const { noKeyText, scrub } = require("./util");   // a key stored on another PC or Windows account says so (keys.js stale)
 
 // how much of a prompt goes into a log record
 const PROMPT_LOG = 500;
@@ -182,8 +182,12 @@ const cancelledEarly = new Set();   // a Cancel that came before its run reached
 const sweptDirs = new Set();        // userData folders whose results/ folder has been swept of stray files this start
 
 /** How many provider runs (excluding local in-app helper fills) are in flight right now (main.js reloadWindow). */
+// pictures being kept for a window that went away (written after the run's slot is gone): a close or a reload during
+// that write warns and waits like one during a run
+let keeping = 0;
+
 function runningCount() {
-    let n = 0;
+    let n = keeping;
     for (const r of running.values()) if (r.counted) n++;
     return n;
 }
@@ -304,6 +308,8 @@ async function edit(request, hooks = {}) {
         if (req.boxes.length) {
             if (!boxes.schemaOf(req)) notes.push(`The boxes were not sent: ${p.label} ${req.model} takes none.`);
             else {
+                // resolveNames holds the prompt's markers to this; a box's `ref` and the markers in its words count the same list
+                if (!stripped && given !== req.references.length && boxes.namesReferences(req.boxes)) throw new Error("A reference picture of the request was empty, so the boxes' references would point at the wrong pictures: nothing was sent.");
                 const a = boxes.applyBoxes(req, lay);
                 req.prompt = a.prompt;
                 if (a.params) req.params = { ...req.params, ...a.params };   // Ideogram 4: no prompt expansion over its caption
@@ -330,7 +336,12 @@ async function edit(request, hooks = {}) {
             log.record({ source: id, message: `${p.label} ${verb} cancelled after ${secs} s`, detail: { request: shape(), words } });
             throw new Error(words);
         }
-        log.record({ level: "error", source: id, message: `${p.label} ${verb} failed after ${secs} s: ${err && err.message || err}`, detail: { request: shape(), stack: err && err.stack } });
+        // a key an adapter's words carry (an error body that echoes it) is scrubbed here too, before the log and the caller
+        const said = scrub(err && err.message || err, ctx.key);
+        if (err && typeof err === "object" && typeof err.message === "string" && said !== err.message) {
+            try { err.message = said; err.stack = scrub(err.stack, ctx.key); } catch (_) { /* a frozen error: its words go as they are */ }
+        }
+        log.record({ level: "error", source: id, message: `${p.label} ${verb} failed after ${secs} s: ${said}`, detail: { request: shape(), stack: err && scrub(err.stack, ctx.key) } });
         throw err;
     } finally {
         running.delete(runSlot);
@@ -338,28 +349,44 @@ async function edit(request, hooks = {}) {
     }
     // the picture came, but the page that asked for it is gone (a reload or a crash during the run): a Comfy Cloud v2
     // job puts its note back (S6); any other provider run (except a local in-app helper crop) keeps the bytes locally
-    // under a main-generated name (MAIN-2), so the new page's ask opens the picture as a document of its own
+    // under a main-generated name (MAIN-2), so the new page's ask opens the picture as a document of its own; a split
+    // keeps its whole answer (the base and every layer) in one `.split` file the new page lands as a document of its own
+    let pageWentAway = false;   // a split's pictures are not held for a page that is gone (its kept file has them)
     if (out && out.bytes && hooks && typeof hooks.pageGone === "function" && hooks.pageGone()) {
-        if (ctx.jobNote && ctx.jobs) {
+        pageWentAway = true;
+        if (ctx.jobNote && ctx.jobs && !split) {
             ctx.jobs.add(ctx.jobNote);
             log.record({ level: "warn", source: id, message: `${p.label}: the window that asked for job ${ctx.jobNote.jobId} went away before its picture came; the job stays noted, so the window opens it` });
             jobsChanged(hooks);
         } else if (id !== "inapp") {
             const dir = userData();
             if (dir) {
-                let tmp = null;
+                let tmp = null, names = [];
+                keeping++;
                 try {
                     const savedId = crypto.randomUUID();
                     const mime = out.mime || "image/png";
-                    const ext = /jpe?g/i.test(mime) ? "jpg" : /webp/i.test(mime) ? "webp" : "png";
+                    const ext = split ? "split" : /jpe?g/i.test(mime) ? "jpg" : /webp/i.test(mime) ? "webp" : "png";
                     const file = `${savedId}.${ext}`;
                     const resDir = path.join(dir, "results");
                     fs.mkdirSync(resDir, { recursive: true });
                     const target = path.join(resDir, file);
                     tmp = target + ".tmp";
-                    const buf = toBuffer(out.bytes);
-                    const fd = fs.openSync(tmp, "w");
-                    try { fs.writeFileSync(fd, buf); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+                    names = [file, file + ".tmp"];
+                    for (const n of names) cloudjobs.writing.add(n);
+                    if (split) {
+                        // a split's answer is its layers (out.bytes is only the base plate): the whole answer goes into
+                        // one file the window lands as a document holding them (cloudjobs.writeSplit, docs/BUGS.md),
+                        // written without holding main's thread
+                        const fh = await fs.promises.open(tmp, "w");
+                        try {
+                            await cloudjobs.writeSplit(fh, out, { seconds: (Date.now() - t0) / 1000, prompt: String(req.prompt || "").slice(0, 4000), notes: notes.concat(Array.isArray(out.notes) ? out.notes.map(String) : []).slice(0, 50) });
+                            await fh.sync();
+                        } finally { await fh.close(); }
+                    } else {
+                        const fd = fs.openSync(tmp, "w");
+                        try { fs.writeFileSync(fd, toBuffer(out.bytes)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+                    }
                     cloudjobs.retrying(() => fs.renameSync(tmp, target));
                     tmp = null;
                     const noted = cloudjobs.store(dir, { pushedOut: notesPushedOut }).add({
@@ -370,9 +397,13 @@ async function edit(request, hooks = {}) {
                         started: t0,
                         file,
                         mime,
+                        kind: split ? "layers" : undefined,
                     });
                     if (noted) {
-                        log.record({ level: "warn", source: id, message: `${p.label}: the window that asked for the run went away before its picture came; the picture is kept (${file}), so the window opens it` });
+                        const n = split ? Math.max(0, out.layers.length - 1) : 0;
+                        log.record({ level: "warn", source: id, message: split
+                            ? `${p.label}: the window that asked for the split went away before its layers came; the base and its ${n} layer${n === 1 ? "" : "s"} are kept (${file}), so the window opens them as a document of their own`
+                            : `${p.label}: the window that asked for the run went away before its picture came; the picture is kept (${file}), so the window opens it` });
                         jobsChanged(hooks);
                     } else {
                         cloudjobs.unlinkResult(dir, file);
@@ -380,7 +411,10 @@ async function edit(request, hooks = {}) {
                     }
                 } catch (err) {
                     if (tmp) { try { cloudjobs.retrying(() => fs.unlinkSync(tmp)); } catch (_) { /* swept at next start */ } }
-                    log.record({ level: "error", source: id, message: `${p.label}: could not keep the picture after the window went away: ${(err && err.message) || err}` });
+                    log.record({ level: "error", source: id, message: `${p.label}: could not keep the ${split ? "split's layers (generated and charged)" : "picture"} after the window went away: ${(err && err.message) || err}` });
+                } finally {
+                    keeping--;
+                    for (const n of names) cloudjobs.writing.delete(n);
                 }
             }
         }
@@ -391,6 +425,8 @@ async function edit(request, hooks = {}) {
     log.record({ source: id, message: `${p.label} ${verb} ok in ${((Date.now() - t0) / 1000).toFixed(1)} s`, detail: { model: req.model, bytes: out.bytes.length || out.bytes.byteLength, seed: out.seed, info: out.info, prompt: String(req.prompt || "").slice(0, PROMPT_LOG), pictures: countOf(lay), boxes: sentBoxes, notes, ...(split ? { layers: out.layers.map((l) => ({ z: l.z_index, name: l.name, description: l.description.slice(0, 400) })) } : {}) } });
     // a split's pictures stay here and the window takes them one at a time: dozens of 2K PNGs in one IPC message end the
     // renderer (docs/BUGS.md, the same limit as a large export's save)
+    // (no page to take them: nothing held, the kept file or the log above has them)
+    if (split && pageWentAway) return { bytes: new Uint8Array(0), mime: out.mime || "image/png", info: out.info || null, seconds: (Date.now() - t0) / 1000, prompt: req.prompt, notes, missing: out.missing || [], layersToken: null, layers: [] };
     if (split) return { bytes: new Uint8Array(0), mime: out.mime || "image/png", info: out.info || null, seconds: (Date.now() - t0) / 1000, prompt: req.prompt, notes, missing: out.missing || [], ...keepLayerParts(out.layers) };
     const bytes = toBuffer(out.bytes);
     // the LoRAs a Comfy Cloud graph's chain loaded (item 50): the via line and loras_sent name them
@@ -403,7 +439,11 @@ async function edit(request, hooks = {}) {
 const LAYER_PARTS_KEEP_MS = 10 * 60 * 1000;
 const layerParts = new Map();
 
-/** Keeps the pictures of a split under a token: -> { layersToken, layers: the entries without their bytes, each with `part` }. */
+/**
+ * Keeps the pictures of a split under a token: -> { layersToken, layers: the entries without their bytes, each with
+ * `part` }. An entry's `bytes` is its picture, or `{ file, at, length }` where it lies in a kept split's file (a
+ * recovered split: nothing of it is read until the window asks for that picture).
+ */
 function keepLayerParts(list) {
     const token = randomUUID();
     const timer = setTimeout(() => layerParts.delete(token), LAYER_PARTS_KEEP_MS);
@@ -419,7 +459,8 @@ function layerPart(token, part) {
     if (!b) throw new Error("That layer's picture is no longer held: nothing more can land from this run.");
     e.parts[part] = null;
     if (!e.parts.some(Boolean)) dropLayerParts(token);
-    const bytes = toBuffer(b);
+    const onDisk = b && typeof b === "object" && !(b instanceof Uint8Array) && !(b instanceof ArrayBuffer) && typeof b.file === "string";
+    const bytes = onDisk ? cloudjobs.readSplitPart(b.file, b.at, b.length) : toBuffer(b);
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
@@ -650,6 +691,43 @@ async function recoverCloudJobs({ skip = null, only = null } = {}) {
         // local files under <userData>/results/ do not expire after 24 h (unlike Comfy Cloud's server-side outputs)
         const clean = cloudjobs.cleanFile(e.file);
         if (!clean) { localDropped.push(e.jobId); continue; }
+        const provId = e.provider ? String(e.provider) : null;
+        const prov = provId && Object.prototype.hasOwnProperty.call(PROVIDERS, provId) ? PROVIDERS[provId] : null;
+        const meta = {
+            jobId: e.jobId,
+            provider: provId,
+            providerLabel: (prov && prov.label) || provId || null,
+            model: e.model || null,
+            recipe: e.recipe || null,
+            started: e.started,
+            earlier: !(+e.started >= BOOT),
+        };
+        if (e.kind === "layers") {
+            // a kept split: its head alone is read here; the window takes each picture from the file (layerPart) and acks
+            // the whole once its layers are in
+            const file = path.join(dir, "results", clean);
+            let got;
+            try { got = cloudjobs.readSplitHead(file); } catch (err) {
+                if (err && err.code === "EBADSPLIT") log.record({ level: "error", source: provId || "providers", message: `the kept split ${clean} (${meta.providerLabel || provId || "a provider"}, ${e.model || "its model"}) is damaged and was dropped: ${err.message}` });
+                if (err && (err.code === "ENOENT" || err.code === "EBADSPLIT")) localDropped.push(e.jobId);
+                else { localKeptIds.push(e.jobId); localUnread++; }
+                continue;
+            }
+            const h = got.head;
+            localPictures.push({
+                ...meta,
+                kind: "layers",
+                bytes: new Uint8Array(0),
+                mime: e.mime || "image/png",
+                info: h.info == null ? null : h.info,
+                seconds: Number.isFinite(+h.seconds) ? +h.seconds : null,
+                prompt: typeof h.prompt === "string" ? h.prompt : "",
+                notes: Array.isArray(h.notes) ? h.notes.map(String) : [],
+                missing: Array.isArray(h.missing) ? h.missing.map(String) : [],
+                ...keepLayerParts(h.layers.map(({ offset, length, ...rest }) => ({ ...rest, bytes: { file, at: got.start + offset, length } }))),
+            });
+            continue;
+        }
         let b;
         try {
             b = cloudjobs.retrying(() => fs.readFileSync(path.join(dir, "results", clean)));
@@ -658,16 +736,8 @@ async function recoverCloudJobs({ skip = null, only = null } = {}) {
             else { localKeptIds.push(e.jobId); localUnread++; }
             continue;
         }
-        const provId = e.provider ? String(e.provider) : null;
-        const prov = provId && Object.prototype.hasOwnProperty.call(PROVIDERS, provId) ? PROVIDERS[provId] : null;
         localPictures.push({
-            jobId: e.jobId,
-            provider: provId,
-            providerLabel: (prov && prov.label) || provId || null,
-            model: e.model || null,
-            recipe: e.recipe || null,
-            started: e.started,
-            earlier: !(+e.started >= BOOT),
+            ...meta,
             bytes: new Uint8Array(b.buffer, b.byteOffset, b.byteLength),
             mime: e.mime || "image/png",
         });

@@ -455,6 +455,19 @@ async function main() {
         assert.ok(savedData, "putImageData called");
         assert.strictEqual(savedData[0], 0, "px 0 inside range took filtered value 0");
         assert.strictEqual(savedData[4], 200, "px 1 outside range took src value 200");
+        // over a clear pixel (Deep paint raises the alpha): a feathered weight mixes the premultiplied colours, so the
+        // paint keeps its colour at the edge and only its alpha falls (review 2026-11-16 plain-limit-darkens-over-transparency);
+        // equal alphas keep the plain mix's bytes (px 1)
+        const lim = { source: "luma", lo: 0.1, hi: 0.4, fLo: 0.2, fHi: 0.2, invert: false };
+        const wClear = limitWeight(normalizeLimit(lim), 0, 0, 0, 0);
+        const wGrey = limitWeight(normalizeLimit(lim), 128 / 255, 128 / 255, 128 / 255, 0);
+        assert.ok(wClear > 0 && wClear <= 1 && wGrey > 0 && wGrey < 1, "the limit's weights are partial: " + [wClear, wGrey]);
+        const srcT = { width: 2, height: 1, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, 0, 128, 128, 128, 255]) }) }) };
+        const outT = { width: 2, height: 1, getContext: () => ({ getImageData: () => ({ data: new Uint8ClampedArray([200, 100, 50, 255, 0, 0, 0, 255]) }) }) };
+        limitStageCPU(srcT, outT, lim);
+        assert.deepStrictEqual(Array.from(savedData.slice(0, 4)), [200, 100, 50, Math.round(255 * wClear)], "over a clear pixel the paint keeps its colour: " + Array.from(savedData.slice(0, 4)));
+        assert.strictEqual(savedData[4], Math.round(128 + (0 - 128) * wGrey), "equal alphas: the plain mix");
+        assert.strictEqual(savedData[7], 255, "equal alphas: the alpha kept");
     } finally {
         document.createElement = origCreateEl;
     }
@@ -516,11 +529,17 @@ async function main() {
     const { limitAlphaRows } = await import(pathToFileURL(path.join(ROOT, "renderer", "editor", "inpaint_limit.js")).href);
     const { makeMap } = await import(pathToFileURL(path.join(ROOT, "renderer", "editor", "inpaint_maps.js")).href);
 
-    // Test 1: Full range limit leaves alpha untouched
+    // Test 1: Full range limit leaves alpha untouched (a depth limit with its map)
     const buf1 = new Uint8Array([100, 150, 200, 255, 50, 60, 70, 180]);
-    limitAlphaRows(buf1, 0, 0, 2, 1, { source: "depth", lo: 0, hi: 1, fLo: 0, fHi: 0, invert: false }, null);
+    limitAlphaRows(buf1, 0, 0, 2, 1, { source: "depth", lo: 0, hi: 1, fLo: 0, fHi: 0, invert: false }, { data: new Uint16Array(4), w: 2, h: 2 });
     assert.strictEqual(buf1[3], 255);
     assert.strictEqual(buf1[7], 180);
+    // Test 1b (review 2026-11-16, nice): a depth limit at 0..1 without its map is still nothing: alpha 0 (the shortcut
+    // came first and drew the fill everywhere)
+    const buf1b = new Uint8Array([100, 150, 200, 255, 50, 60, 70, 180]);
+    limitAlphaRows(buf1b, 0, 0, 2, 1, { source: "depth", lo: 0, hi: 1, fLo: 0, fHi: 0, invert: false }, null);
+    assert.strictEqual(buf1b[3], 0);
+    assert.strictEqual(buf1b[7], 0);
 
     // Test 2: Depth limit with missing map sets alpha to 0
     const buf2 = new Uint8Array([100, 150, 200, 255, 50, 60, 70, 180]);

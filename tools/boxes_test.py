@@ -931,6 +931,14 @@ try {
     host.queueGenerate = async (e) => { mark = e._newBoxes; e._newBoxes = undefined; throw new Error("stub: not queued"); };
     try { await c("generate_new", { prompt: "a bowl of fruit", width: 1024, height: 1024, doc: d.id, timeout: 5 }); } catch (_) { /* the stub's */ }
     host.queueGenerate = saved.queueGenerate;
+    // the document's own boxes follow the new picture, as the API path's resize moves them (review 2026-11-16
+    // prompt-refs/local-generate-new-leaves-boxes-in-old-pixels: they stayed in the old picture's pixels)
+    const kept = ((await c("boxes.list", { doc: d.id })).boxes || []).find((b) => b.id === "lamp_from_1");
+    // (whole pixels); its src follows the lamp layer, which the new picture placed again, not the picture
+    const L2 = ed.layers.find((l) => l.id === lamp.id);
+    const close = (u, v) => u && u.length === v.length && u.every((x, i) => Math.abs(x - v[i]) <= 1);
+    const srcWant = L2 ? [L2.x + 0.25 * L2.w, L2.y + 0.25 * L2.h, L2.x + 0.75 * L2.w, L2.y + 0.75 * L2.h] : null;
+    if (!kept || !close(kept.rect, [100 * 1024 / 1200, 100 * 1024 / 800, 300 * 1024 / 1200, 300 * 1024 / 800]) || !close(kept.src, srcWant)) throw new Error("the document's boxes stayed in the old picture's pixels after generate_new: " + JSON.stringify({ kept, srcWant }));
     const fromBox = mark && mark.plan && (mark.plan.boxes || []).find((b) => b.id === "lamp_from_1");
     if (!mark || !eq(mark.from, [1200, 800]) || !fromBox || !eq(fromBox.src, [0.25, 0.25, 0.75, 0.75]) || fromBox.ref !== 0 || !eq(mark.plan.boxes.map((b) => b.id), ["apple_1", "lamp_from_1"]) || !eq(mark.plan.dropped, ["old_lamp_1: a new image has no source to keep, move or remove (move)."]) || !mark.plan.goes || ed.width !== 1024) throw new Error("generate_new's plan: " + JSON.stringify({ mark, w: ed.width }));
     ed._newBoxes = mark;
@@ -947,6 +955,55 @@ try {
     if (window.__bDoc !== main) { try { await c("close_document", { doc: window.__bDoc, force: true }); } catch (_) { /* gone */ } }
     window.__bDoc = main;
     host.setRecipe(prev);
+}
+"""),
+    ("box_descriptions_follow_the_references_and_copy_rows_names_them_by_label", """
+// review_full_2026-11-12 prompt-refs/box-desc-tokens-not-remapped and prompt-refs/copyrows-from-ref-order: a reorder of
+// the references rewrites a box description's @img token with the prompt's, so it keeps naming its picture; Copy rows
+// names a From box's picture by the reference's label (@img1 = ref_image_1, the top of the list), as its tokens do
+const main = window.__bDoc;
+const d = await c("new_document");
+window.__bDoc = d.id;
+const ed = ednow();
+host.shell.activate(ed);
+const kept = navigator.clipboard && navigator.clipboard.writeText;
+let copied = null;
+try {
+    await c("new_canvas", { width: 800, height: 600, doc: d.id });
+    const A = await c("add_paint_layer", { name: "Hat", doc: d.id });
+    await c("set_layer", { layer: A.id, role: "reference", doc: d.id });
+    const B = await c("add_paint_layer", { name: "Lamp", doc: d.id });
+    await c("set_layer", { layer: B.id, role: "reference", doc: d.id });
+    const label = async (id) => (await c("list_layers", D())).layers.find((l) => l.id === id).label;
+    if (await label(A.id) !== "img1" || await label(B.id) !== "img2") throw new Error("the hat on top is not @img1: " + await label(A.id));
+    await c("set_prompt", { text: "the hat from @img1 on the table", doc: d.id });
+    await c("boxes.add", { id: "hat_1", rect: [100, 100, 300, 300], desc: "the hat from @img1", doc: d.id });
+    const descNow = () => ed.pluginData.boxes.boxes.find((b) => b.id === "hat_1").desc;
+    await c("move_layer", { layer: B.id, to: "top", doc: d.id });
+    if (await label(A.id) !== "img2") throw new Error("the hat is not @img2 after the move: " + await label(A.id));
+    if (descNow() !== "the hat from @img2") throw new Error("the box description was not remapped: " + descNow() + " (prompt: " + ed.promptText + ")");
+    // what a run gets: the hat's picture (and only the hat's: the lamp goes as another index)
+    const refsSent = [{ index: 1, layerId: B.id, name: "Lamp", frame: { x: 0, y: 0, w: 800, h: 600 } }, { index: 2, layerId: A.id, name: "Hat", frame: { x: 0, y: 0, w: 800, h: 600 } }];
+    const got = await P.collectBoxes(ed, { mode: "edit", recipe: "flux3", provider: "bfl", model: "flux-3-image", schema: "flux3", frame: { x: 0, y: 0, w: 800, h: 600 }, selection: null, references: refsSent }, []);
+    const sent = got.boxes.find((b) => b.id === "hat_1");
+    if (!sent || sent.desc !== "the hat from {@ref:2}") throw new Error("the run would name another picture: " + JSON.stringify(sent));
+    await c("move_layer", { layer: A.id, to: "top", doc: d.id });
+    const desc = descNow();
+    if (await label(A.id) !== "img1" || desc !== "the hat from @img1") throw new Error("back on top: " + desc);
+    // Copy rows: a From box of the hat (@img1) is ref_image_1
+    await c("boxes.add", { id: "hat_2", kind: "from", rect: [400, 100, 600, 300], layer: A.id, doc: d.id });
+    if (navigator.clipboard) navigator.clipboard.writeText = async (t) => { copied = t; };
+    const btn = Array.from(ed.panes.gen.querySelectorAll("button")).find((b) => b.textContent.trim() === "Copy rows");
+    if (!btn) throw new Error("no Copy rows button");
+    btn.click();
+    await wait(50);
+    const m = /"from":\\s*"(ref_image_\\d+)"/.exec(copied || "");
+    if (!m || m[1] !== "ref_image_1") throw new Error("Copy rows names the hat as " + (m && m[1]) + ": " + String(copied).slice(0, 300));
+    return { desc, from: m[1] };
+} finally {
+    if (navigator.clipboard && kept) navigator.clipboard.writeText = kept;
+    await c("close_document", { doc: d.id, force: true });
+    window.__bDoc = main;
 }
 """),
 ]

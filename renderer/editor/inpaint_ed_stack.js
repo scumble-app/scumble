@@ -48,7 +48,9 @@ export class StackPart {
         ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
         if (source === "layer") {
             const l = this.activeLayer();
-            if (l && l.kind !== "filter" && l.px && isTilePixels(l.px) && !this.liveStrokeOn(l) && (!this.liveMask(l) || this.tileMaskOf(l))) {
+            // a Deep paint layer's px is its own paint (hasOwnPixels): sampled as a pixel layer's, not the composite
+            // (review 2026-11-16 p1-deeppaint-layer/sample-layer-falls-through-to-composite)
+            if (l && (l.kind !== "filter" || this.hasOwnPixels(l)) && l.px && isTilePixels(l.px) && !this.liveStrokeOn(l) && (!this.liveMask(l) || this.tileMaskOf(l))) {
                 // C6 (c2b): the active layer on tiles from its own tiles at the pass's level, and its mask from the mask's
                 // (the canvas holds this layer only, so a whole-canvas destination-in is the mask). layerPixels gave the
                 // layer's display mirror, or `_masked` and two mirrors, and a Skia pyramid of it below half size: 0.57 to
@@ -63,7 +65,7 @@ export class StackPart {
                 }
                 return c;
             }
-            if (l && l.kind !== "filter" && l.px) {
+            if (l && (l.kind !== "filter" || this.hasOwnPixels(l)) && l.px) {
                 const px = this.layerPixels(l, true);
                 ctx.imageSmoothingEnabled = true;
                 ctx.drawImage(this.displaySource(px, (l.w * scale) / px.width), l.x, l.y, l.w, l.h);
@@ -256,7 +258,15 @@ export class StackPart {
                 if (mask) clones.push(mask);
                 const clip = s.clip ? heldOf.get(s.clip) || null : null;
                 const over = !!(FILTERS[s.filter.filter] && FILTERS[s.filter.filter].over);   // a fill layer goes over the band as a layer
-                steps.push({ filter: s.filter, plain: !mask && s.alpha === 255 && !s.op && !clip && !over, mask, alpha: s.alpha, op: s.op | 0, clip });
+                // a filter that paints from pixels of its own (Deep paint): those held too, as the mask is, so a stroke
+                // during a band read does not tear the run's crop half old, half new; its params as they are now
+                let filter = s.filter;
+                if (FILTERS[filter.filter] && FILTERS[filter.filter].ownPixels && filter.px && typeof filter.px.clone === "function") {
+                    const px = filter.px.clone();
+                    clones.push(px);
+                    filter = { ...filter, px, params: filter.params ? { ...filter.params } : filter.params };
+                }
+                steps.push({ filter, plain: !mask && s.alpha === 255 && !s.op && !clip && !over, mask, alpha: s.alpha, op: s.op | 0, clip });
                 reach += s.reach;
                 run = null;
                 return;
@@ -347,8 +357,14 @@ export class StackPart {
         return Math.max(TILE_SIZE, Math.min(2048, rows, Math.floor((max - 2 * prog.reach) / TILE_SIZE) * TILE_SIZE));
     }
 
-    /** One filter layer over `input` (a surface or a canvas of a band whose corner is `origin` in the picture), as `filteredCanvas` runs it in a pass at full resolution; the input again when the filter gave nothing. */
-    bandFilter(layer, input, origin, forRun) {
+    /**
+     * One filter layer over `input` (a surface or a canvas of a band whose corner is `origin` in the picture), as
+     * `filteredCanvas` runs it in a pass at full resolution; the input again when the filter gave nothing. `plain`: the
+     * step is drawn as the picture itself (no blend mode, opacity, mask or clip). A step that is not plain takes the
+     * limit's weight into the result's alpha (`limitOver`), as `filteredCanvas` does, and answers null where a depth
+     * limit has no map: such a layer shows nothing, so the band is left as it is.
+     */
+    bandFilter(layer, input, origin, forRun, plain = true) {
         if (!layer._fxCacheSample) layer._fxCacheSample = {};
         const info = this.filterInfo(layer, {
             scale: 1,
@@ -359,11 +375,13 @@ export class StackPart {
             chain: "bands",
             site: "bandFilter",
         });
+        info.limitOver = !plain;
         let out = null;
         beginScope();
         try { out = applyFilter(layer.filter, input, layer.params, info); }
         catch (err) { console.error(err); }
         out = endScope(out);
+        if (!plain && info.limitMissing && (!out || out === input)) return null;
         return out || input;
     }
 
@@ -457,7 +475,8 @@ export class StackPart {
                 const input = gpu || timed("upload", () => surfaceFromBytes(A, pw, ph));
                 if (!input) throw new Error(NO_PROGRAM);
                 gpu = input;
-                const out = timed("filter", () => this.bandFilter(st.filter, input, [px0, py0], prog.forRun));
+                const out = timed("filter", () => this.bandFilter(st.filter, input, [px0, py0], prog.forRun, st.plain));
+                if (out === null) continue;   // a depth limit without a map over the picture: the layer shows nothing, the band stays
                 if (st.plain) { if (out !== input) free(input); gpu = out; continue; }
                 // at an opacity, in a blend mode or through a mask: the filtered band over the band it was made from
                 if (!prog.b || prog.b.byteLength < bytes) prog.b = new SharedArrayBuffer(bytes);
@@ -494,7 +513,7 @@ export class StackPart {
         if (InpaintEditor.stacks === false || !this.tileMode || this.huge || !partsUsable() || !arenaEnabled()) return null;
         if (sample === "layer") {
             const l = this.activeLayer();
-            if (l && l.kind !== "filter" && l.px) {
+            if (l && (l.kind !== "filter" || this.hasOwnPixels(l)) && l.px) {
                 const plain = isTilePixels(l.px) && !this.liveStrokeOn(l) && (!this.liveMask(l) || this.tileMaskOf(l)) && l.px.width === l.w && l.px.height === l.h && l.x === Math.round(l.x) && l.y === Math.round(l.y);
                 return plain ? [null, { px: l.px, mask: this.liveMask(l) ? this.tileMaskOf(l) : null, x: l.x, y: l.y, alpha: 255 }] : null;
             }
@@ -813,7 +832,7 @@ export class StackPart {
         if (source === "layer") {
             // the same branch `sampleRegion` takes: the active layer alone, with its mask
             const l = this.activeLayer();
-            if (l && l.kind !== "filter" && l.px && !this.liveStrokeOn(l) && (!this.liveMask(l) || this.tileMaskOf(l))) {
+            if (l && (l.kind !== "filter" || this.hasOwnPixels(l)) && l.px && !this.liveStrokeOn(l) && (!this.liveMask(l) || this.tileMaskOf(l))) {
                 add(l.px, l.x, l.y, l.w, l.h);
                 add(this.liveMask(l), l.x, l.y, l.w, l.h);
             }
@@ -835,6 +854,9 @@ export class StackPart {
             if (layer.kind === "filter") {
                 if (!controlOnly && !skip) {
                     add(this.liveMask(layer), 0, 0, this.width, this.height);
+                    // Deep paint's own pixels are read by the pass too (`ownPixelsFor`, the canvas's size): their chains
+                    // from the mips worker, as a pixel layer's (the review of 2026-11-16, own-pixels-mips-block-main-thread)
+                    if (this.hasOwnPixels(layer) && !this.liveStrokeOn(layer)) add(layer.px, 0, 0, this.width, this.height);
                     drawn.add(layer);
                 }
                 continue;

@@ -21,6 +21,8 @@ export const HELP = "Boxes tell a model that takes them (FLUX 3 Image, Ideogram 
 export const KIND_LABELS = { new: "New", keep: "Keep", move: "Move", remove: "Remove", from: "From reference", text: "Text" };
 /** An @img token in a description or the prompt (global: reset lastIndex after exec, or use tokenOf). */
 export const TOKEN = /@img([1-9][0-9]*)\b/g;
+/** A token parked by the prompt's remap (reftokens.js): `@img?<layer id>`, its reference hidden or gone. */
+const PARKED = /@img\?(L[0-9a-z]+)(?![\w-])/g;
 /** The ids a box gets by default, by its kind, and Selection -> box's edit_n: such a box is named after its words. */
 export const DEFAULT_ID = /^(?:box|keep|move|remove|ref|edit)_[1-9][0-9]*$/;
 
@@ -233,14 +235,36 @@ export function mapBox(r, m) {
     return out;
 }
 
-/** Every box through `m`, as new objects (never the old ones: an undo restores the old list). A From box's src lies in its layer and maps with it. */
-export const mapBoxes = (boxes, m) => boxes.map((x) => ({ ...x, rect: mapBox(x.rect, m), src: mapBox(x.src, m) }));
+/**
+ * Every box through `m`, as new objects (never the old ones: an undo restores the old list). A From box's src lies in its
+ * layer and maps with it: through `layers[id]` when the event gives its layer a move of its own (a new picture of another
+ * size places the reference layers again, `layerMoves`), else through `m` with the picture.
+ */
+export const mapBoxes = (boxes, m, layers = null) => boxes.map((x) => ({ ...x, rect: mapBox(x.rect, m), src: mapBox(x.src, x.kind === "from" && layers && x.layer && Array.isArray(layers[x.layer]) ? layers[x.layer] : m) }));
+
+/** The layers' boxes ({ id, x, y, w, h }), taken before the picture is replaced (for `layerMoves`). */
+export const layerBoxes = (layers) => (layers || []).map((l) => ({ id: l.id, x: l.x, y: l.y, w: l.w, h: l.h }));
+
+/** Per layer of `before` still in `layers`, the matrix from its box then to its box now (a geometry event's `layers`). */
+export function layerMoves(before, layers) {
+    const out = {};
+    for (const b of before || []) {
+        const l = (layers || []).find((x) => x.id === b.id);
+        if (!l || !(b.w > 0) || !(b.h > 0)) continue;
+        const sx = l.w / b.w, sy = l.h / b.h;
+        out[b.id] = [sx, 0, 0, sy, l.x - b.x * sx, l.y - b.y * sy];
+    }
+    return out;
+}
 
 // ---- what a box says -----------------------------------------------------------------------------------------------
 
 /** The desc a run gets: an @img token becomes a {@layer:id} marker the app resolves (`labels`: label -> layer id). */
 export function runDesc(b, labels) {
-    return (b.desc || "").replace(TOKEN, (m, n) => (labels.has("img" + n) ? `{@layer:${labels.get("img" + n)}}` : m));
+    // a parked token names its layer: the run then refuses it as it refuses a From box of a layer it does not send,
+    // instead of sending "@img?L12" as words
+    return (b.desc || "").replace(TOKEN, (m, n) => (labels.has("img" + n) ? `{@layer:${labels.get("img" + n)}}` : m))
+        .replace(PARKED, (m, id) => `{@layer:${id}}`);
 }
 
 /** The desc for the clipboard: an @img token as the model's picture name (<ref_image_k>, k the reference's number). */

@@ -33,6 +33,7 @@ export function buildEditorModal(ed) {
     buildLayers(ed);
     buildReferences(ed);
     buildUndoHistory(ed, section);
+    ed.buildScopeSection(section);
     buildSelection(ed, section);
     buildCanvasPanel(ed, section);
     buildExport(ed, section);
@@ -90,7 +91,7 @@ function buildTopBar(ed, root) {
     if (host.overlay) top.appendChild(el("span", "ipc-title", "Inpaint Canvas"));
     ed.fileInput = document.createElement("input");
     ed.fileInput.type = "file";
-    ed.fileInput.accept = "image/*,.tif,.tiff";
+    ed.fileInput.accept = "image/*,.tif,.tiff,.psd,.ora";
     ed.fileInput.style.display = "none";
     ed.fileInput.addEventListener("change", () => {
         const f = ed.fileInput.files && ed.fileInput.files[0];
@@ -426,7 +427,7 @@ function buildLayers(ed) {
     layersHead.appendChild(el("span", "ipc-grow"));
     const fileInput = (onFiles) => {
         const inp = document.createElement("input");
-        inp.type = "file"; inp.accept = "image/*,.tif,.tiff"; inp.multiple = true; inp.style.display = "none";
+        inp.type = "file"; inp.accept = "image/*,.tif,.tiff,.psd,.ora"; inp.multiple = true; inp.style.display = "none";
         inp.addEventListener("change", () => { const files = Array.from(inp.files || []); inp.value = ""; if (files.length) onFiles(files); });
         layersHead.appendChild(inp);
         return inp;
@@ -438,6 +439,15 @@ function buildLayers(ed) {
     layersHead.appendChild(miniButton("image", "Import images as layers (one layer per file, part of the image, fitted to the canvas). Dropping files on this list does the same.", () => ed.imageInput.click()));
     layersHead.appendChild(miniButton("fx", "Add a filter layer (film grain, sharpen, blur, levels, curves, brightness / contrast, hue / saturation, colour balance, black & white, invert, LUT, vignette). It filters everything below it; give it a mask to limit where it applies.", () => ed.addFilterLayer()));
     layersHead.appendChild(miniButton("fill", "Add a fill layer (a colour, or a gradient: linear, reflected or radial; it starts in the paint colour). It covers everything below it; its blend mode, opacity and mask let the picture through. The fill's type is in its row.", () => ed.addFilterLayer("fill")));
+    // Deep paint (docs/PLAN_SURFACE_PAINT.md): the app's host only (the node has no surface maps)
+    if (host.surfaceSupported === true) {
+        const dp = miniButton("sparkle", "Deep paint: a layer whose paint takes the picture's light and reflections, a light brush, or the active layer wrapped onto the surface (the surface maps are made first when the picture has none).", () => ed.openActionList(dp, [
+            { label: "New Deep Paint Layer", title: "Paint that lands under the picture's own light and keeps its highlights", run: () => { ed.newDeepPaintLayer().catch(() => { /* the status line says why */ }); } },
+            { label: "New Light Brush Layer", title: "A light that shows where you paint", run: () => ed.newLightBrushLayer() },
+            { label: "Wrap onto Surface", title: "The active picture, paint or text layer laid round the surface it lies on", run: () => ed.wrapLayer(ed.activeLayer()) },
+        ]), "ipc-deeppaint-btn");
+        layersHead.appendChild(dp);
+    }
     layersHead.appendChild(miniButton("plus", "Add a paint layer (Ctrl+Shift+N)", () => ed.addPaintLayer()));
     ed.panes.image.appendChild(layersHead);
     ed.layerList = el("div", "ipc-list");
@@ -446,7 +456,7 @@ function buildLayers(ed) {
     ed.layerList.addEventListener("drop", (e) => {
         e.preventDefault(); e.stopPropagation();
         ed.layerList.classList.remove("ipc-dropping");
-        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((f) => f.type.startsWith("image/"));
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);   // addImageLayers keeps pictures, PSD / ORA and TIFF
         if (files.length) ed.addImageLayers(files, e.shiftKey ? "reference" : "none", e.shiftKey ? {} : { place: "fit" });
     });
     ed.panes.image.appendChild(ed.layerList);
@@ -474,7 +484,7 @@ function buildReferences(ed) {
     ed.refList.addEventListener("drop", (e) => {
         e.preventDefault(); e.stopPropagation();
         ed.refList.classList.remove("ipc-dropping");
-        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((f) => f.type.startsWith("image/"));
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);   // addImageLayers keeps pictures, PSD / ORA and TIFF
         if (files.length) ed.addImageLayers(files, "reference");
     });
     ed.panes.image.appendChild(ed.refList);
@@ -777,7 +787,12 @@ function buildRangeSelect(ed, d) {
             },
             begin: () => ed.setRangePreview(ed.rangeLimit),
             preview: (r) => ed.setRangePreview({ ...ed.rangeLimit, ...r }),
-            commit: (r) => { ed.rangeLimit = { ...ed.rangeLimit, ...r }; },
+            commit: (r) => {
+                ed.rangeLimit = { ...ed.rangeLimit, ...r };
+                // the dialog's own Invert box and colour well show what the bar set (Pick, Invert)
+                if (ed.rangeInvertInput) ed.rangeInvertInput.checked = !!ed.rangeLimit.invert;
+                if (r && r.color && ed.rangeColorInput) ed.rangeColorInput.value = r.color;
+            },
             stop: () => ed.setRangePreview(null),
             pick: () => ed.pickOnce(source),
             hover: (on) => ed.setRangePreview(on ? ed.rangeLimit : null),
@@ -831,7 +846,8 @@ function buildRangeSelect(ed, d) {
     ed.rangeInvertInput.title = "Select what lies outside the range";
     ed.rangeInvertInput.addEventListener("change", () => {
         ed.rangeLimit.invert = ed.rangeInvertInput.checked;
-        if (ed.rangeBar) ed.rangeBar.refresh();
+        // the bar hands its own invert on a drag (inpaint_rangebar.js own()): it takes the checkbox's
+        if (ed.rangeBar) ed.rangeBar.set({ invert: ed.rangeLimit.invert });
         if (ed._rangeTint) ed.setRangePreview(ed.rangeLimit);
     });
     invLab.appendChild(ed.rangeInvertInput); invLab.appendChild(el("span", null, "Invert"));
@@ -861,6 +877,11 @@ function buildCanvasPanel(ed, section) {
         ed.extendFillSel.addEventListener("change", () => { ed.cropSettings.extendFill = ed.extendFillSel.value; ed.notifyChanged(); });
         fillLab.appendChild(ed.extendFillSel);
         sec.appendChild(fillLab);
+        // item 63: Generate on the new border right after an extend (the canvas tool's options bar has the same switch)
+        const genLab = el("label", null);
+        genLab.appendChild(ed.extendGenerateInput());
+        genLab.appendChild(el("span", null, "Generate the new border"));
+        sec.appendChild(genLab);
         const ext = iconButton("extend", "Apply the canvas frame: the pixels above extend the canvas (outpainting; the new border becomes the selection), negative values crop; with an angle the picture is straightened and cropped in one step. The canvas tool (C) sets the frame by dragging; Enter applies.", () => ed.applyFrame(), "Apply");
         ext.classList.add("ipc-small");
         sec.appendChild(ext);

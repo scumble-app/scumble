@@ -6,9 +6,17 @@ import { bytesToImage, canvasBytes, referenceBytes, transparentPixels } from "./
 import { refusal } from "./inpaint_status.js";
 import { hasTokens, referencesRule, referencesText } from "./reftokens.js";
 import { smallBoxes, smallNote } from "./boxes.js";
+import { layerBoxes, layerMoves } from "./boxes_model.js";
 import { areaState, runEachArea } from "./eacharea.js";
-import { runSplitLayers } from "./splitlayers.js";
+import { runSplitLayers, landKeptSplit } from "./splitlayers.js";
+import { encodeTilePixels } from "./inpaint_encode.js";
 import { HINT_NOTE, SUBFOLDER, api, notesKind, promptMissing, providerEdit, runIdOf, textOptions, viaLine } from "./host_util.js";
+
+/** Tile pixels as a PNG Blob, written from their tiles by the pool; null without it (the layer is then uploaded at the next save). */
+async function pixelsPng(px) {
+    const r = await encodeTilePixels(px);
+    return r ? r.blob : null;
+}
 
 export const HostGeneratePart = {
     /**
@@ -33,6 +41,9 @@ export const HostGeneratePart = {
         const height = Math.max(64, Math.round(opts.height || editor.height || 1024));
         // the frame the plugins' image coordinates (the boxes) are measured in: the answer may come back at another size
         const drawnOn = { width: editor.width || 0, height: editor.height || 0 };
+        // and the reference layers' boxes: a new base of another size places them again (setBasePixels), so a From box's src
+        // follows its layer, not the picture
+        const refsBefore = layerBoxes(editor.layers.filter((l) => editor.isReference(l)));
         // the prompt and the references of the click; a token that cannot go refuses before anything is sent
         const base = opts.refs || editor.refSnapshot();
         const snap = { ...base, prompt: opts.prompt != null ? String(opts.prompt) : base.prompt, negative: opts.negative != null ? String(opts.negative) : base.negative };
@@ -110,8 +121,12 @@ export const HostGeneratePart = {
         }
         // the document stays held until the new base is in (endRun)
         let c, swap;
+        // a tab closed during the run or the decode: nothing lands in its destroyed editor
+        const gone = () => !!editor._destroyed || !this._editors.includes(editor);
         try {
+            if (gone()) return { provider: r.provider, seconds: res.seconds, closed: true, note: "the document was closed; nothing landed." };   // the finally ends the run
             const img = await bytesToImage(res.bytes, res.mime);
+            if (gone()) return { provider: r.provider, seconds: res.seconds, closed: true, note: "the document was closed; nothing landed." };   // the finally ends the run
             c = document.createElement("canvas");
             c.width = img.naturalWidth || img.width;
             c.height = img.naturalHeight || img.height;
@@ -125,7 +140,7 @@ export const HostGeneratePart = {
         // another size: what the plugins keep in image coordinates follows it, as after a resize (the boxes were fractions
         // of the frame for the model, so they still are). Generate new clears the undo history, so there is no step to share
         if (drawnOn.width > 0 && drawnOn.height > 0 && (c.width !== drawnOn.width || c.height !== drawnOn.height)) {
-            this.changed(editor, { geometry: { kind: "resize", m: [c.width / drawnOn.width, 0, 0, c.height / drawnOn.height, 0, 0], from: drawnOn, to: { width: c.width, height: c.height } } });
+            this.changed(editor, { geometry: { kind: "resize", m: [c.width / drawnOn.width, 0, 0, c.height / drawnOn.height, 0, 0], from: drawnOn, to: { width: c.width, height: c.height }, layers: layerMoves(refsBefore, editor.layers) } });
         }
         const gotAlpha = cutout && transparentPixels(c);
         const notes = [...preNotes, ...(res.notes || [])];
@@ -157,6 +172,8 @@ export const HostGeneratePart = {
 
     // ---- brush tips: one library for every tab, stored as PNGs by electron/main/brushes.js ------
     brushLibrary: [],       // { id, name, canvas, spacing, source, saved } - the editors' brushTips array itself
+    /** @type {Promise<any> | null} the save in flight (saveBrushTips: one at a time) */
+    _brushSave: null,
 
     /** Load the stored tips into the shared library (once, at start). */
     async loadBrushTips() {
@@ -195,22 +212,36 @@ export const HostGeneratePart = {
         if (editor.syncTipControls) editor.syncTipControls();
     },
 
-    /** Persist the library (new tips as PNG, the index always) and refresh the other tabs' selects. */
-    async saveBrushTips(from) {
+    /**
+     * Persist the library (new tips as PNG, the index always) and refresh the other tabs' selects. One save at a time:
+     * main's save deletes every file its list does not hold, so two at once could delete a tip the other just wrote; a
+     * save asked while one runs goes after it, with the library as it is then.
+     */
+    saveBrushTips(from) {
+        const prev = this._brushSave || Promise.resolve();
+        const run = prev.catch(() => {}).then(() => this._saveBrushTipsNow(from));
+        this._brushSave = run;
+        return run;
+    },
+
+    async _saveBrushTipsNow(from) {
         if (!window.scumble || !window.scumble.brushes) return null;
         // the stored list was not read this session: saving this library would delete every stored tip (brushes.js save)
         if (this.brushTipsUnread) { console.warn("brush tips: the stored list was not read, nothing is saved"); return null; }
-        const tips = [];
-        for (const t of this.brushLibrary) {
+        const tips = [], written = [];
+        // over a copy: a tip removed or added while the PNGs are made does not shift this list (the next save takes it)
+        for (const t of [...this.brushLibrary]) {
             let png = null;
             if (!t.saved) {
                 const blob = await new Promise((resolve) => t.canvas.toBlob(resolve, "image/png"));
                 png = new Uint8Array(await blob.arrayBuffer());
+                written.push(t);
             }
             tips.push({ id: t.id, name: t.name, spacing: t.spacing || 0, source: t.source || "", png });
         }
         const r = await window.scumble.brushes.save(tips);
-        for (const t of this.brushLibrary) t.saved = true;
+        // only the tips whose PNG went in this save are on disk now (one added meanwhile is not)
+        for (const t of written) t.saved = true;
         for (const ed of this._editors) if (ed !== from) this.syncBrushTips(ed);
         return r;
     },
@@ -305,16 +336,24 @@ export const HostGeneratePart = {
     },
 
     /**
-     * Cancel the runs in the title row (API runs, and the picture runs on the user's ComfyUI that hold a document: the
-     * pass, an upscale of the whole picture, whose job is taken off the server), every tab's or only `editor`'s
+     * Cancel the runs in the title row (API runs, the picture runs on the user's ComfyUI that hold a document: the
+     * pass, an upscale of the whole picture, whose job is taken off the server, and the helper prompts there: a
+     * selection by text, the object map, an upsampling, a cutout), every tab's or only `editor`'s
      * (the cancel_run command, docs/PLAN_0_1_42.md F2a). Returns the tokens it cancelled.
      */
     cancelRuns(editor) {
+        // a helper prompt on the user's ComfyUI (a selection by text, a cutout: host_helperwatch.js) gets its row now, so
+        // it is among the runs however young it is
+        this.helperRows(true);
         const runs = Array.from(this._providerRuns).filter((t) => !editor || t.editor === editor);
         for (const t of runs) t.cancelled = true;
         // Each area (eacharea.js): the areas not yet sent never go
         for (const ed of this._editors) if (ed._eachArea && (!editor || ed === editor)) ed._eachArea.cancelled = true;
+        // Florence-2's describe jobs (host_vlm.js): the one running stops at its next step, waiting names never go
+        if (this.cancelDescribes) this.cancelDescribes(editor);
         for (const t of runs) if (t.runId && window.scumble && window.scumble.providers && window.scumble.providers.cancel) window.scumble.providers.cancel(t.runId).catch(() => {});
+        // the helper prompts among them: off ComfyUI, and their documents free at once
+        this.cancelHelpers(runs);
         return runs;
     },
 
@@ -331,7 +370,15 @@ export const HostGeneratePart = {
      * the picture), prompt, count, textRecognition, size }. The new layers land above everything, in one group, one undo step.
      */
     splitLayers(editor, opts = {}) {
-        return runSplitLayers(this, editor, opts, { providerEdit, canvasBytes, bytesToImage, viaLine, runIdOf });
+        return runSplitLayers(this, editor, opts, { providerEdit, canvasBytes, pixelsPng, bytesToImage, viaLine, runIdOf });
+    },
+
+    /**
+     * A split kept by main because its window went away during the run (splitlayers.js landKeptSplit): opened in the new
+     * document `editor` as its picture and its layers in one group. Only the shell's recovery calls it.
+     */
+    landKeptSplit(editor, kept, name) {
+        return landKeptSplit(this, editor, kept, name, { canvasBytes, pixelsPng, bytesToImage });
     },
 
     /** Why a run of recipe `r` with this prompt is refused before anything is made (promptRequired), or "" (Each area asks it before its question). */

@@ -47,7 +47,16 @@ export class SelectPart {
      * @param {object} [opts={}]
      * @returns {Promise<{ bounds: number[] | null, seconds: number, tiles: number }>}
      */
-    async selectRange(limitIn, mode = "replace", { label = "Select by range" } = {}) {
+    /**
+     * The run as an edit an undo waits for: its step is pushed before the bands run, so a Ctrl+Z during them popped it and
+     * the bands went on writing into the selection the undo had put back (review 2026-11-16
+     * canvas-select/select-range-untracked-undo-and-cancel-crash).
+     */
+    selectRange(limitIn, mode = "replace", opts = {}) {
+        return this.trackEdit(this.selectRangeNow(limitIn, mode, opts));
+    }
+
+    async selectRangeNow(limitIn, mode = "replace", { label = "Select by range" } = {}) {
         const limit = normalizeLimit(limitIn);
         if (!limit) throw new Error("invalid limit descriptor");
         if (limit.source === "depth" && (!this.maps || !this.maps.depth)) {
@@ -79,7 +88,7 @@ export class SelectPart {
         }
 
         const pendingRecord = { group, seq, snap, limit, mode };
-        this.rangePending = pendingRecord;
+        this.selState.beginRange(pendingRecord);
 
         // rangeWeight already honours limit.invert; the job inverts once more only for intersect, which
         // subtracts the complement (the same rule as the logit path below).
@@ -571,7 +580,8 @@ export class SelectPart {
             if (mode === "replace") {
                 hint = unionBounds;
             } else if (mode === "add") {
-                hint = this.boundsAfter("add", unionBounds || [0, 0, W, H]);
+                // nothing matched (unionBounds null, as replace reads it): the old box stays as it is known
+                hint = this.boundsAfter("add", unionBounds || [0, 0, 0, 0]);
             } else {
                 hint = oldBounds ? { within: oldBounds } : null;
             }
@@ -601,17 +611,9 @@ export class SelectPart {
                 tiles: totalTiles,
             };
         } catch (err) {
-            if (this.rangePending === pendingRecord) {
-                this.rangePending = null;
+            if (this.selState.endRange(pendingRecord)) {
                 const popped = this.takeUndoEntry(snap);
-                if (popped) {
-                    this.undoBytes -= popped.bytes || 0;
-                    this.applySnapshot(popped);
-                    this.releaseSnapshot(popped);
-                    this.historyChanged();
-                    this.markSelectionChanged();
-                    this.draw();
-                }
+                if (popped) { try { await this.putBackRangeStep(popped); } catch (e2) { console.error(e2); } }
             }
             throw err;
         } finally {
@@ -619,9 +621,7 @@ export class SelectPart {
                 try { held.release(); } catch (_) {}
                 held = null;
             }
-            if (this.rangePending === pendingRecord) {
-                this.rangePending = null;
-            }
+            this.selState.endRange(pendingRecord);
         }
     }
 
@@ -634,32 +634,58 @@ export class SelectPart {
      */
     takeUndoEntry(snap) {
         if (!snap) return null;
-        const i = this.undo.lastIndexOf(snap);
-        return i < 0 ? null : this.undo.splice(i, 1)[0];
+        return this.undoHistory.take(snap);
+    }
+
+    /**
+     * A grow, shrink or feather whose answer came back after the selection had changed (a marquee or a deselect
+     * while it ran): the answer is dropped, its undo step taken back, and the status line says so.
+     */
+    dropStaleSelectionEdit(snap, what) {
+        const popped = this.takeUndoEntry(snap);
+        if (popped) {
+            this.releaseSnapshot(popped);   // it takes the step's bytes off the budget
+            this.historyChanged();
+        }
+        this.setStatus(`${what} dropped: the selection changed while it ran.`);
     }
 
     cancelRange() {
-        if (!this.rangePending) return false;
-        const pending = this.rangePending;
-        this.rangePending = null;
+        const pending = this.selState.takeRange();
+        if (!pending) return false;
         try {
             editorPool().cancel(pending.group);
         } catch {}
 
+        // the run's own step, wherever it sits; one no longer in the list was released by what took it (a new picture):
+        // the document it would put back is gone, and applying a released step threw
         const popped = this.takeUndoEntry(pending.snap);
+        this.setStatus("Selection by range cancelled");
         if (popped) {
-            this.undoBytes -= popped.bytes || 0;
-            this.applySnapshot(popped);
-            this.releaseSnapshot(popped);
-        } else if (pending.snap) {
-            this.applySnapshot(pending.snap);
-            this.releaseSnapshot(pending.snap);
+            this.trackEdit(this.putBackRangeStep(popped).catch((err) => {
+                console.error(err);
+                this.setStatus(`Selection by range cancelled; the selection before it could not be put back: ${err && err.message ? err.message : err}`, "error");
+            }));
+        } else {
+            this.historyChanged();
+            this.markSelectionChanged();
+            this.draw();
         }
+        return true;
+    }
+
+    /**
+     * Put a range run's own step back (a cancel, a failure). A step kept as a PNG (the canvas backend above 16 MP,
+     * `snapshotSelection`) is decoded first: applied at once it threw "the step's image was not loaded". Without one it
+     * runs to the end at once (the tiles' steps hold pixels).
+     */
+    async putBackRangeStep(snap) {
+        const images = snap.url ? await this.loadSnapImages(snap) : {};
+        this.applySnapshot(snap, images);
+        this.releaseSnapshot(snap);
         this.historyChanged();
         this.markSelectionChanged();
         this.draw();
-        this.setStatus("Selection by range cancelled");
-        return true;
     }
 
     /**
@@ -836,10 +862,13 @@ export class SelectPart {
         } else if (mode === "subtract") {
             hint = oldBounds;
         } else if (mode === "intersect") {
-            hint = oldBounds && unionBounds
-                ? [Math.max(oldBounds[0], unionBounds[0]), Math.max(oldBounds[1], unionBounds[1]),
-                   Math.min(oldBounds[2], unionBounds[2]), Math.min(oldBounds[3], unionBounds[3])]
-                : (unionBounds || oldBounds);
+            // the bands wrote the object's complement (and unionBounds is that complement's box), so
+            // the result's box is only known to lie inside old ∩ boundsBox: rescan there
+            const within = oldBounds
+                ? [Math.max(oldBounds[0], boundsBox[0]), Math.max(oldBounds[1], boundsBox[1]),
+                   Math.min(oldBounds[2], boundsBox[2]), Math.min(oldBounds[3], boundsBox[3])]
+                : null;
+            hint = within && within[2] > within[0] && within[3] > within[1] ? { within } : null;
         }
 
         const touched = oldBounds && unionBounds
@@ -944,10 +973,13 @@ export class SelectPart {
         const box = whole || !b ? [0, 0, W, H] : clampRect([b[0] - halo, b[1] - halo, b[2] + halo, b[3] + halo], W, H);
         if (box[2] <= box[0] || box[3] <= box[1]) return null;
         const full = box[0] === 0 && box[1] === 0 && box[2] === W && box[3] === H;
+        const seq = this.selectionSeq, sel = this.sel;
         try {
             const bitmap = await createImageBitmap(this.sel.toCanvas(full ? null : box));
             const r = await workerCall("selection", { kind, bitmap, ...args }, [bitmap]);
             if (!r.bitmap) return null;
+            // the selection changed while the worker ran (a marquee, a deselect): its answer is about the old one
+            if (this.selectionSeq !== seq || this.sel !== sel) { r.bitmap.close(); return { stale: true }; }
             this.sel.drawInto(full ? null : box, (sctx) => {
                 // "copy" only where the rectangle is the whole mask: drawInto clips on the canvas
                 // backend, and Chromium applies "copy" to the whole canvas whatever the clip says
@@ -983,8 +1015,10 @@ export class SelectPart {
         const w = box[2] - box[0], h = box[3] - box[1];
         if (!(w > 0 && h > 0) || w * h * 4 > 0x7fffffff || !stackInArena(this.sel)) return null;
         const snap = this.sel.clone();
+        const seq = this.selectionSeq, sel = this.sel;
         try {
             const r = await editorPool().run("selection", { kind, ...args, sel: storeArgs(snap, 0, 0, box[1], box[3]), x0: box[0], y0: box[1], w, h }, [], { priority: INTERACTIVE, timeout: 300000 });
+            if (this.selectionSeq !== seq || this.sel !== sel) return { stale: true };
             for (const t of r.tiles) {
                 const X = box[0] + t.tx * T, Y = box[1] + t.ty * T, tw = Math.min(T, W - X), th = Math.min(T, H - Y);
                 if (t.empty) { this.sel.clear([X, Y, X + tw, Y + th]); continue; }
@@ -1113,13 +1147,24 @@ export class SelectPart {
     }
 
     /** Magic wand: the area of similar colour under (ix, iy) becomes the selection. */
-    async wandSelect(ix, iy, mode = "replace") {
+    /** The magic wand. Undo waits for it (it writes after the flood's await), as for the bucket fill. */
+    wandSelect(ix, iy, mode = "replace") { return this.trackEdit(this.wandSelectNow(ix, iy, mode)); }
+
+    async wandSelectNow(ix, iy, mode = "replace") {
         if (!this.width) return;
         const x = Math.floor(ix), y = Math.floor(iy);
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
         const o = this.fillOpts || { tolerance: 32, contiguous: true, sample: "image" };
         const t0 = performance.now();
+        const seq0 = this.selectionSeq, sel0 = this.sel, gen0 = this.historyGen;
         const r = await this.floodRegion(x, y, { tolerance: o.tolerance, contiguous: o.contiguous, sample: o.sample, tiles: true });
+        // the selection or the picture changed during the flood (a marquee, a deselect, an edit): this answer is of another
+        // state, and applying it would bring that back over the newer one
+        if (this.selectionSeq !== seq0 || this.sel !== sel0 || this.historyGen !== gen0) {
+            if (r && r.close && r.shape) r.shape.close();
+            this.setStatus("Magic wand dropped: the selection or the picture changed while it ran.", "warn");
+            return;
+        }
         if (r.tiles) this.applyTilesToSelection(r.tiles, mode, r.bounds, [r.x, r.y]);
         else this.applyShapeToSelection(r.shape, mode, r.bounds, [r.x, r.y], "Magic wand");
         if (r.close) r.shape.close();
@@ -1132,9 +1177,12 @@ export class SelectPart {
     async featherSelectionNow(r) {
         if (!this.getBounds()) { this.setStatus("Nothing selected to feather."); return; }
         r = Math.max(0.5, Math.min(512, +r || 0));
-        this.pushUndo({ kind: "selection", label: "Feather selection" });
+        const undoSnap = this.snapshot({ kind: "selection", label: "Feather selection" });
+        this.pushUndoSnapshot(undoSnap);
+        const seq0 = this.selectionSeq, sel0 = this.sel;   // a change meanwhile (a marquee, a deselect) wins
         // a Gaussian blur of radius r is over at about three sigma; two pixels of slack on top
         const done = await this.selectionInWorker("feather", { radius: r }, { halo: Math.ceil(r * 3) + 2 });
+        if ((done && done.stale) || this.selectionSeq !== seq0 || this.sel !== sel0) { this.dropStaleSelectionEdit(undoSnap, "Feather"); return; }
         if (!done) {
             const tmp = makeCanvas(this.width, this.height);
             const tctx = tmp.getContext("2d");
@@ -1225,7 +1273,7 @@ export class SelectPart {
         if (!layer) layer = this.addPaintLayer();
         if (this.isLocked(layer)) { this.setStatus(`${layer.name} is locked.`); return; }
         const onMask = !!(layer.maskPx && layer.maskEdit);
-        if (layer.kind === "filter" && !onMask) { this.setStatus("Filter layers have no pixels to fill. Use \"mask from selection\" to limit the filter instead."); return; }
+        if (layer.kind === "filter" && !onMask && !this.hasOwnPixels(layer)) { this.setStatus("Filter layers have no pixels to fill. Use \"mask from selection\" to limit the filter instead."); return; }
         this.pushUndo(onMask ? { kind: "mask", id: layer.id, label: "Fill mask" } : { kind: "layer", id: layer.id, label: "Fill selection" });
         // a mask is replaced, not written (rule 2): the `mask` step restores by replacing it, and an
         // older `layers` / `canvas` step still holds the old object, which has to stay as it was
@@ -1313,6 +1361,7 @@ export class SelectPart {
 
     /** Paste the clipboard as a new layer at the place it was copied from. */
     pasteClipboard() {
+        if (this._loading) { this.setStatus("The document is still loading: paste when it is in.", "info"); return null; }
         if (!this.clipboard) { this.setStatus("Nothing copied yet: Ctrl+C copies the selection, or the whole layer when nothing is selected."); return null; }
         if (!this.width) { this.setStatus("Load an image first."); return null; }
         this.pasteCounter = (this.pasteCounter || 0) + 1;
@@ -1323,6 +1372,7 @@ export class SelectPart {
         const name = src && !/^the visible image/.test(src) ? `${src} copy` : `Paste ${this.pasteCounter}`;
         const layer = this.addLayer({ name, kind: "image", ref: null, px: this.pixels.Layer.fromCanvas(copy), x, y, w: canvas.width, h: canvas.height, dirty: true });
         this.setStatus(`${layer.name} added (${canvas.width} × ${canvas.height} at ${x}, ${y}). Move it with T.`);
+        if (this.layerLanded) this.layerLanded(layer, "paste");
         return layer;
     }
 
@@ -1360,7 +1410,7 @@ export class SelectPart {
         if (!layer) { this.setStatus("The base layer cannot be erased. Select a layer, or paint on the base first to get a layer."); return; }
         if (this.isLocked(layer)) { this.setStatus(`${layer.name} is locked.`); return; }
         const onMask = !!(layer.maskPx && layer.maskEdit);
-        if (layer.kind === "filter" && !onMask) { this.setStatus("Filter layers have no pixels. Use \"mask from selection\" to limit the filter instead."); return; }
+        if (layer.kind === "filter" && !onMask && !this.hasOwnPixels(layer)) { this.setStatus("Filter layers have no pixels. Use \"mask from selection\" to limit the filter instead."); return; }
         this.pushUndo(onMask ? { kind: "mask", id: layer.id, label: "Hide in mask" } : { kind: "layer", id: layer.id, label: "Clear pixels" });
         if (onMask) layer.maskPx = layer.maskPx.clone();   // replaced, as in fillSelection (rule 2)
         const target = onMask ? layer.maskPx : layer.px;
@@ -1392,8 +1442,11 @@ export class SelectPart {
         if (!this.sel || !n) return;
         const W = this.width, H = this.height;
         const grow = n > 0, r = Math.abs(n);
-        this.pushUndo({ kind: "selection", label: grow ? "Grow selection" : "Shrink selection" });
+        const undoSnap = this.snapshot({ kind: "selection", label: grow ? "Grow selection" : "Shrink selection" });
+        this.pushUndoSnapshot(undoSnap);
+        const seq0 = this.selectionSeq, sel0 = this.sel;   // a change meanwhile (a marquee, a deselect) wins
         const done = await this.selectionInWorker("grow", { n }, { halo: r + 2 });
+        if ((done && done.stale) || this.selectionSeq !== seq0 || this.sel !== sel0) { this.dropStaleSelectionEdit(undoSnap, grow ? "Grow" : "Shrink"); return; }
         let bounds = done ? done.bounds : undefined;
         if (!done) {
             const img = this.sel.readRect(0, 0, W, H);
@@ -1408,27 +1461,50 @@ export class SelectPart {
     selectionFromLayer() {
         const layer = this.activeLayer();
         if (!layer) { this.setStatus("Select a layer first (the base is fully opaque)."); return; }
+        // a filter layer without pixels of its own has an empty px: taking it wiped the selection and said it was taken
+        // (fillSelection / deleteSelection refuse the same; review 2026-11-16 canvas-select/selection-from-layer-full-canvas-and-filter-wipe)
+        if (layer.kind === "filter" && !this.hasOwnPixels(layer)) { this.setStatus(`${layer.name} is a filter layer: it has no pixels to take a selection from.`); return; }
         this.pushUndo({ kind: "selection", label: "Selection from layer" });
-        const tmp = makeCanvas(this.width, this.height);
-        tmp.getContext("2d").drawImage(this.layerPixels(layer), layer.x, layer.y, layer.w, layer.h);
-        const src = tmp.getContext("2d").getImageData(0, 0, this.width, this.height).data;
-        const img = new ImageData(this.width, this.height);
-        const d = img.data;
-        for (let i = 0; i < src.length; i += 4) {
-            d[i] = 255; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = src[i + 3] > 127 ? 255 : 0;
+        // the layer's box in bands, never the whole picture: three canvases and a loop over every pixel of the document cost
+        // 1.8 GB and seconds at 15,000 x 10,000 for a layer of 512 x 512, and threw above the canvas limit after the push
+        const W = this.width, H = this.height;
+        const x0 = Math.max(0, Math.floor(layer.x)), y0 = Math.max(0, Math.floor(layer.y));
+        const x1 = Math.min(W, Math.ceil(layer.x + layer.w)), y1 = Math.min(H, Math.ceil(layer.y + layer.h));
+        const lw = x1 - x0, ROWS = Math.max(1, Math.min(1024, y1 - y0));
+        this.sel.clear();
+        let count = 0;
+        if (lw > 0 && y1 > y0) {
+            const lp = this.layerPixels(layer);
+            const band = makeCanvas(lw, ROWS);
+            const bctx = band.getContext("2d", { willReadFrequently: true });
+            const alpha = new Uint8Array(lw * ROWS);
+            for (let by = y0; by < y1; by += ROWS) {
+                const bh = Math.min(ROWS, y1 - by);
+                bctx.clearRect(0, 0, lw, ROWS);
+                bctx.drawImage(lp, layer.x - x0, layer.y - by, layer.w, layer.h);
+                const src = bctx.getImageData(0, 0, lw, bh).data;
+                let on = 0;
+                for (let i = 0, j = 3; i < lw * bh; i++, j += 4) { const v = src[j] > 127 ? 255 : 0; alpha[i] = v; if (v) on++; }
+                if (on) this.sel.combine(bytesSource(alpha, x0, by, lw, bh), "add");
+                count += on;
+            }
         }
-        this.sel.writeRect(img, 0, 0);
         this.markSelectionChanged();
         this.draw();
-        this.setStatus(`Selection taken from ${layer.name}.`);
+        this.setStatus(count ? `Selection taken from ${layer.name}.` : `${layer.name} has no opaque pixels on the picture: nothing is selected.`);
     }
 
     // ---- selection ops -----------------------------------------------------
 
-    clearSelection() {
+    /**
+     * Deselect. Nothing selected: no step (a push drops the redo steps; review 2026-11-16 canvas-tools/noop-steps-left-after-1b2f05d7).
+     * `undo: false` for a gesture whose own step, pushed at its press, already holds the selection.
+     */
+    clearSelection({ undo = true } = {}) {
         if (!this.sel) return;
+        if (undo && !this.getBounds()) return;
         this.selectionLabel = "";
-        this.pushUndo({ kind: "selection", label: "Deselect" });
+        if (undo) this.pushUndo({ kind: "selection", label: "Deselect" });
         this.sel.clear();
         this.markSelectionChanged(null);
         this.draw();
@@ -1438,7 +1514,9 @@ export class SelectPart {
 
     async invertSelectionNow() {
         if (!this.sel) return;
-        this.pushUndo({ kind: "selection", label: "Invert selection" });
+        const undoSnap = this.snapshot({ kind: "selection", label: "Invert selection" });
+        this.pushUndoSnapshot(undoSnap);
+        const seq0 = this.selectionSeq, sel0 = this.sel;   // a change meanwhile (a marquee, a deselect) wins
         // The inverse of a selection covers everything it does not, so no bounding box can help.
         // On tiles the mask inverts its own tiles (C5): the worker's route makes a canvas, an
         // ImageBitmap and a write-back scratch of the whole mask, three times 600 MB at 15k.
@@ -1449,6 +1527,7 @@ export class SelectPart {
             return;
         }
         const done = await this.selectionInWorker("invert", {}, { whole: true });
+        if ((done && done.stale) || this.selectionSeq !== seq0 || this.sel !== sel0) { this.dropStaleSelectionEdit(undoSnap, "Invert"); return; }
         if (!done) {
             const data = this.sel.readRect(0, 0, this.width, this.height);
             invertMask(data.data);
@@ -1466,17 +1545,7 @@ export class SelectPart {
      * coordinates): the display levels are refreshed there instead of being rebuilt.
      */
     markSelectionChanged(bounds, rect) {
-        if (bounds === undefined) {
-            this.selectionDirty = true; this.selectionLoose = false;
-        } else if (bounds && bounds.within) {
-            this.cachedBounds = bounds.within;
-            this.selectionDirty = true; this.selectionLoose = true;
-        } else {
-            this.cachedBounds = bounds;
-            this.selectionDirty = false; this.selectionLoose = false;
-        }
-        this.selectionSeq++;
-        this.selectionEncoded = false;
+        this.selState.changed(bounds);
         if (rect) this.touchSourceRect(this.sel, rect[0], rect[1], rect[2], rect[3]);
         else this.touchSource(this.sel);
         this.uploaded.maskHash = null;
@@ -1487,6 +1556,9 @@ export class SelectPart {
 
     markLayerChanged(layer, rect) {
         layer.dirty = true;
+        // a wrap changed by hand (a stroke, Fill, Delete, an undo of one) is a bake from then on: following its source
+        // would write over that change (putWrap writes with _wrapWriting set)
+        if (layer.wrap && !this._wrapWriting) layer.wrap = null;
         layer._refAvatar = null;
         layer._maskedValid = false;
         layer._mcache = null;

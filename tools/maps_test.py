@@ -20,6 +20,17 @@ Second group "maps":
   * load_image / setBaseFromCanvas clears maps.
   * mapStale check.
 
+Third group "colour maps" (PLAN_SURFACE_PAINT.md SP1):
+  * rgb16 (every 16-bit value in each channel) and rgba8 (every alpha) beside a depth map: set, undo, redo.
+  * A quarter turn and its undo move xf only; samples follow the turn.
+  * .scumble save and open and the autosave restore give every value back exactly, with encoding and xf;
+    the header says version 2 / minReader 7 and the stored encodings u16rg / rgb16 / rgba8.
+
+Fourth group "surface maps" (PLAN_SURFACE_PAINT.md SP3), on a stand-in for host.surfaceAnalysis:
+  * the two missing-model sentences, no maps; one run for two calls; the sizes, encodings, xf, the identity
+    within one level, the normals' bytes; a fresh set kept, force recomputes; the command's views; one undo step
+    per set; the autosave restore keeps the meta; a turn during the analysis drops the maps.
+
 Runs Node test tools/maps_test.js first, then connects to running app via CDP if available.
 """
 import asyncio
@@ -211,6 +222,10 @@ JS_MAPS = r"""
     await settle(ed);
     check("rotate_canvas 90 width/height swapped", ed.width === H && ed.height === W, [ed.width, ed.height]);
     check("data untouched on rotate_canvas", ed.maps.depth.data === dataRef0);
+    // (review 2026-11-16, nice) mapStale compares the part of the picture the map covers through its xf: a turn keeps
+    // the whole picture, so the turned map is not stale (before: the turned picture against the upright fingerprint)
+    const afterTurn = await ed.mapStale("depth");
+    check("mapStale after a quarter turn: not stale", afterTurn.stale === false && afterTurn.diff <= 5, afterTurn);
 
     // (x, y) rotates to (H - y, x) = (300 - 60, 100) = (240, 100)
     const turnedPt = [H - pt0[1], pt0[0]];
@@ -225,9 +240,14 @@ JS_MAPS = r"""
     check("sampleMap at document point follows undo", Math.abs(sUndo - s0) < 1e-4, { s0, sUndo });
 
     // 3. Crop then extend (points outside footprint read edge value)
+    const sd0 = await shell.commands.call("sample_depth", { doc: ed.node.id, x: 100, y: 60 });
     await shell.commands.call("extend_canvas", { doc: ed.node.id, left: -50, top: -50, right: 0, bottom: 0 });
     await settle(ed);
     check("canvas cropped", ed.width === W - 50 && ed.height === H - 50, [ed.width, ed.height]);
+    // (review 2026-11-16, nice) sample_depth reads through the map's xf: the point (100, 60) is (50, 10) after the crop;
+    // and mapStale compares the part of the picture the map covers, so a crop alone does not make it stale
+    const sd1 = await shell.commands.call("sample_depth", { doc: ed.node.id, x: 50, y: 10 });
+    check("sample_depth follows the crop (the map's xf)", sd0.ok && sd1.ok && sd1.result.u16 === sd0.result.u16, { before: sd0.result && sd0.result.u16, after: sd1.result && sd1.result.u16 });
 
     await shell.commands.call("extend_canvas", { doc: ed.node.id, left: 100, top: 100, right: 0, bottom: 0 });
     await settle(ed);
@@ -360,6 +380,286 @@ JS_MAPS = r"""
 })()
 """
 
+# Third group "colour maps" (PLAN_SURFACE_PAINT.md SP1): an rgb16 map with every 16-bit value in each channel and an
+# rgba8 map with every alpha, beside a depth map; set, undo, redo; a quarter turn and its undo; .scumble save and open
+# and the autosave restore give every value back exactly, with the encoding and xf; the header asks for reader 7.
+JS_COLOR = r"""
+(async () => {
+    const shell = await import("./shell.js");
+    const { host } = await import("./editor/host.js");
+    const { makeMap, sampleMapPx } = await import("./editor/inpaint_maps.js");
+    const fails = [];
+    const check = (name, ok, info) => {
+        if (!ok) fails.push(name + (info !== undefined ? ": " + JSON.stringify(info).slice(0, 400) : ""));
+    };
+    const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+    const settle = async (ed) => { await ed.mipsSettled(); await new Promise((r) => setTimeout(r, 100)); };
+    const same = (a, b) => {
+        if (!a || !b || a.length !== b.length || a.constructor !== b.constructor) return { len: [a && a.length, b && b.length], type: [a && a.constructor.name, b && b.constructor.name] };
+        let n = 0;
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+        return n === 0 ? true : { mismatches: n };
+    };
+
+    const W = 512, H = 384;
+    const ed = shell.newDocument();
+    shell.activate(ed);
+    await new Promise((r) => setTimeout(r, 200));
+    ed.resizeCanvas();
+    const base = mk(W, H);
+    {
+        const x = base.getContext("2d");
+        const g = x.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, "#305070"); g.addColorStop(1, "#e0a070");
+        x.fillStyle = g; x.fillRect(0, 0, W, H);
+    }
+    Object.defineProperty(base, "naturalWidth", { value: W });
+    Object.defineProperty(base, "naturalHeight", { value: H });
+    await ed.setBaseFromCanvas(base, { keepLayers: false });
+    await settle(ed);
+
+    // 256 x 256: each channel takes every 16-bit value once
+    const sw = 256, shh = 256, sn = sw * shh;
+    const rgb = new Uint16Array(sn * 3);
+    for (let i = 0; i < sn; i++) { rgb[i * 3] = i; rgb[i * 3 + 1] = 65535 - i; rgb[i * 3 + 2] = (i * 7919) & 65535; }
+    const shading = makeMap("shading", sw, shh, rgb, [W, 0, 0, H, 0, 0], { fp: "sp1" }, null, "rgb16");
+    const nw = 128, nh = 96, nn = nw * nh;
+    const nrm = new Uint8Array(nn * 4);
+    for (let i = 0; i < nn; i++) { nrm[i * 4] = i & 255; nrm[i * 4 + 1] = (i >> 4) & 255; nrm[i * 4 + 2] = 255 - (i & 255); nrm[i * 4 + 3] = (i * 37) & 255; }
+    const normals = makeMap("normals", nw, nh, nrm, [W, 0, 0, H, 0, 0], {}, null, "rgba8");
+    const dep = new Uint16Array(64 * 48);
+    for (let i = 0; i < dep.length; i++) dep[i] = (i * 21) & 65535;
+    const depth = makeMap("depth", 64, 48, dep, [W, 0, 0, H, 0, 0], { fp: "d" });
+
+    check("setMap depth", await ed.setMap("depth", depth) === true);
+    check("setMap shading", await ed.setMap("shading", shading, { label: "Surface maps" }) === true);
+    check("setMap normals", await ed.setMap("normals", normals, { label: "Surface maps" }) === true);
+    check("the colour map has its file", !!(shading.ref && shading.ref.filename), shading.ref);
+    check("the normal map has its file", !!(normals.ref && normals.ref.filename), normals.ref);
+
+    // undo / redo swap the object, values untouched
+    await shell.commands.call("undo", { doc: ed.node.id });
+    await settle(ed);
+    check("undo removes the normal map", !ed.maps.normals && ed.maps.shading === shading, Object.keys(ed.maps));
+    await shell.commands.call("redo", { doc: ed.node.id });
+    await settle(ed);
+    check("redo puts it back", ed.maps.normals === normals);
+
+    // a quarter turn turns xf, never the values; its undo turns it back
+    const p0 = [130, 70];
+    const v0 = sampleMapPx(ed.maps.shading, p0[0], p0[1]).slice();
+    const n0 = sampleMapPx(ed.maps.normals, p0[0], p0[1]).slice();
+    await shell.commands.call("rotate_canvas", { doc: ed.node.id, angle: 90 });
+    await settle(ed);
+    check("turn keeps the colour values", ed.maps.shading.data === shading.data && ed.maps.normals.data === normals.data);
+    const vT = sampleMapPx(ed.maps.shading, H - p0[1], p0[0]);
+    check("a colour map samples the turned point", vT.every((x, i) => Math.abs(x - v0[i]) < 1e-6), { v0, vT });
+    await shell.commands.call("undo", { doc: ed.node.id });
+    await settle(ed);
+    const nU = sampleMapPx(ed.maps.normals, p0[0], p0[1]);
+    check("the turn's undo brings the normal map's samples back", nU.every((x, i) => Math.abs(x - n0[i]) < 1e-6), { n0, nU });
+
+    const compare = (label, e2) => {
+        for (const [k, orig, enc] of [["shading", shading, "rgb16"], ["normals", normals, "rgba8"], ["depth", depth, "u16"]]) {
+            const m = e2.maps && e2.maps[k];
+            check(`${label}: ${k} is there`, !!m, Object.keys(e2.maps || {}));
+            if (!m) continue;
+            check(`${label}: ${k} encoding`, m.enc === enc, m.enc);
+            check(`${label}: ${k} size`, m.w === orig.w && m.h === orig.h, [m.w, m.h]);
+            check(`${label}: ${k} xf`, JSON.stringify(m.xf) === JSON.stringify(orig.xf), m.xf);
+            check(`${label}: ${k} values exact`, same(m.data, orig.data) === true, same(m.data, orig.data));
+        }
+    };
+
+    // .scumble save and open
+    const path = __PATH_COLOR__;
+    const saved = await host.saveDocument(ed, { path, copy: true, history: false });
+    check("saveDocument with colour maps", saved && saved.bytes > 0, saved);
+    const opened = await host.openDocument(path);
+    const edOpen = opened ? opened.editor : null;
+    check("openDocument with colour maps", !!edOpen, opened);
+    if (edOpen) {
+        await settle(edOpen);
+        compare("opened", edOpen);
+        shell.closeDocument && shell.closeDocument(edOpen, { force: true });
+    }
+
+    // the autosave restore
+    const stateJson = ed.getValue();
+    const st = JSON.parse(stateJson);
+    check("the state names the encodings", st.maps && st.maps.shading && st.maps.shading.enc === "rgb16" && st.maps.normals.enc === "rgba8" && st.maps.depth.enc === "u16rg", st.maps);
+    const edRestore = shell.newDocument();
+    if (edRestore) {
+        await edRestore.setValue(stateJson);
+        await settle(edRestore);
+        compare("restored", edRestore);
+        shell.closeDocument && shell.closeDocument(edRestore, { force: true });
+    }
+
+    shell.closeDocument && shell.closeDocument(ed, { force: true });
+    return { fails, tiles: !!ed.tileMode };
+})()
+"""
+
+
+# Fourth group "surface maps" (PLAN_SURFACE_PAINT.md SP3) on a stand-in for host.surfaceAnalysis (the real set is
+# 1.9 GB; tools/surface_test.js runs it): the models' check, the three maps at their sizes and encodings, the identity,
+# a fresh set kept, force recomputes, one undo step, the views and the command, a turn during the analysis drops the
+# maps, the autosave restore keeps the set's meta.
+JS_SURFACE = r"""
+(async () => {
+    const shell = await import("./shell.js");
+    const { host } = await import("./editor/host.js");
+    const { surfaceModelSize } = await import("./editor/inpaint_surface.js");
+    const fails = [];
+    const check = (name, ok, info) => {
+        if (!ok) fails.push(name + (info !== undefined ? ": " + JSON.stringify(info).slice(0, 400) : ""));
+    };
+    const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+    const settle = async (ed) => { await ed.mipsSettled(); await new Promise((r) => setTimeout(r, 100)); };
+    const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+
+    const realModels = host.surfaceModels, realAnalysis = host.surfaceAnalysis;
+    const stand = { calls: 0, sizes: [], gate: null, entered: null };
+    const fake = { intrinsic: { id: "stand_in", label: "a stand-in" }, normals: { id: "stand_in_n", label: "a stand-in" } };
+    // a decomposition the joint fit can explain: S a ramp from 0.3 to 1.2 (light above 1), R 0.02, A = (I - R) / S
+    host.surfaceModels = () => fake;
+    host.surfaceAnalysis = async (editor, { image, width, height }) => {
+        stand.calls++;
+        stand.sizes.push([width, height]);
+        if (stand.entered) { stand.entered(); stand.entered = null; }
+        if (stand.gate) await stand.gate;
+        const n = width * height;
+        const albedo = new Float32Array(n * 3), shading = new Float32Array(n * 3), residual = new Float32Array(n * 3);
+        const normal = new Float32Array(n * 3), points = new Float32Array(n * 3), mask = new Float32Array(n);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const i = y * width + x, s = 0.3 + 0.9 * x / (width - 1);
+            for (let c = 0; c < 3; c++) {
+                const I = lin(image[4 * i + c]);
+                shading[3 * i + c] = s;
+                residual[3 * i + c] = Math.min(0.02, I);
+                albedo[3 * i + c] = Math.max(0, Math.min(1, (I - residual[3 * i + c]) / s));
+            }
+            normal[3 * i + 2] = -1;   // facing the viewer (x right, y down, z away)
+            mask[i] = 1;
+        }
+        return {
+            intrinsic: { albedo, shading, residual, provider: "stand-in", model: "stand_in" },
+            normals: { normal, points, mask, scale: 1, provider: "stand-in", model: "stand_in_n" },
+        };
+    };
+    try {
+        const W = 1600, H = 1000;
+        const ed = shell.newDocument();
+        shell.activate(ed);
+        await new Promise((r) => setTimeout(r, 200));
+        ed.resizeCanvas();
+        const base = mk(W, H);
+        {
+            const x = base.getContext("2d");
+            const g = x.createLinearGradient(0, 0, W, H);
+            g.addColorStop(0, "#284868"); g.addColorStop(1, "#e8b080");
+            x.fillStyle = g; x.fillRect(0, 0, W, H);
+            for (let i = 0; i < 6; i++) { x.fillStyle = `hsl(${i * 60},55%,50%)`; x.fillRect(120 + i * 230, 200 + (i % 2) * 300, 180, 260); }
+        }
+        Object.defineProperty(base, "naturalWidth", { value: W });
+        Object.defineProperty(base, "naturalHeight", { value: H });
+        await ed.setBaseFromCanvas(base, { keepLayers: false });
+        await settle(ed);
+
+        // no models: the sentence, no maps
+        host.surfaceModels = () => ({ intrinsic: null, normals: fake.normals });
+        let err = null;
+        try { await ed.computeSurfaceMaps(); } catch (e) { err = e; }
+        check("without the decomposition model it refuses with the sentence", err && /Marigold IID Lighting/.test(err.message), err && err.message);
+        host.surfaceModels = () => ({ intrinsic: fake.intrinsic, normals: null });
+        err = null;
+        try { await ed.computeSurfaceMaps(); } catch (e) { err = e; }
+        check("without a normal model it refuses with the sentence", err && /MoGe-2/.test(err.message), err && err.message);
+        check("no maps after the refusals", !ed.hasSurfaceMaps() && stand.calls === 0, { calls: stand.calls });
+        host.surfaceModels = () => fake;
+
+        // the set: sizes, encodings, xf, the identity, the normals' bytes
+        const [mw, mh] = surfaceModelSize(W, H);
+        const steps0 = ed.undo.length;
+        const p1 = ed.computeSurfaceMaps();
+        const p2 = ed.computeSurfaceMaps();
+        const info = await p1;
+        check("a second call during the run gets the same answer", (await p2) === info);
+        check("the analysis ran once at the model's size", stand.calls === 1 && stand.sizes[0][0] === mw && stand.sizes[0][1] === mh, stand.sizes);
+        check("info present", info && info.present === true, info);
+        check("the light and the reflections at the work size", JSON.stringify(info.size) === JSON.stringify([W, H]), info.size);
+        check("the normals at the model's size", JSON.stringify(info.normalsSize) === JSON.stringify([mw, mh]), info.normalsSize);
+        const s = ed.maps.shading, r = ed.maps.residual, nm = ed.maps.normals;
+        check("encodings", s.enc === "rgb16" && r.enc === "rgb16" && nm.enc === "rgba8", [s.enc, r.enc, nm.enc]);
+        const xf = JSON.stringify([W, 0, 0, H, 0, 0]);
+        check("every map has the document's xf", [s, r, nm].every((m) => JSON.stringify(m.xf) === xf), [s.xf, r.xf, nm.xf]);
+        check("the light's scale is kept", s.meta && s.meta.sScale > 0 && s.meta.fp, s.meta);
+        check("the identity within one level", info.identity && info.identity.maxLevels <= 1, info.identity);
+        const k = 4 * (Math.floor(mh / 2) * mw + Math.floor(mw / 3));
+        check("the normals packed as (n + 1) / 2 with the mask", [nm.data[k], nm.data[k + 1], nm.data[k + 2], nm.data[k + 3]].join() === "128,128,0,255", Array.from(nm.data.slice(k, k + 4)));
+        check("the files uploaded", [s, r, nm].every((m) => m.ref && m.ref.filename), [s.ref, r.ref, nm.ref]);
+        check("one undo step for the three maps", ed.undo.length === steps0 + 1, [steps0, ed.undo.length]);
+
+        // a fresh set is kept, force recomputes
+        const again = await ed.computeSurfaceMaps();
+        check("a fresh set is kept", stand.calls === 1 && ed.maps.shading === s && again && again.present, { calls: stand.calls });
+        const forced = await shell.commands.call("surface_maps", { doc: ed.node.id, force: true });
+        check("force recomputes", stand.calls === 2 && ed.maps.shading !== s && forced.ok && forced.result.present, { calls: stand.calls, forced });
+        const s2 = ed.maps.shading;
+
+        // the views and the command
+        const v = await shell.commands.call("surface_maps", { doc: ed.node.id, view: "residual" });
+        check("the command's view", v.ok && v.result.view === "residual" && ed.mapView === "residual" && stand.calls === 2, [v, ed.mapView, stand.calls]);
+        check("the view shows the map on the screen", ed.setSurfaceView("normals") === "normals" && !!ed.surfaceProxy("normals"));
+        check("the picture again", !ed.setSurfaceView("none") && !ed.mapView, ed.mapView);
+
+        // undo takes the recompute's three maps back at once, a second undo all of them, redo brings them
+        await shell.commands.call("undo", { doc: ed.node.id });
+        await settle(ed);
+        check("undo brings the first set back, all three", ed.maps.shading === s && ed.maps.residual === r && ed.maps.normals === nm);
+        await shell.commands.call("undo", { doc: ed.node.id });
+        await settle(ed);
+        check("a second undo removes the three", !ed.maps.shading && !ed.maps.residual && !ed.maps.normals, Object.keys(ed.maps || {}));
+        await shell.commands.call("redo", { doc: ed.node.id });
+        await shell.commands.call("redo", { doc: ed.node.id });
+        await settle(ed);
+        check("redo brings the recomputed set", ed.maps.shading === s2 && ed.hasSurfaceMaps());
+
+        // the autosave restore keeps the set and its meta
+        const edRestore = shell.newDocument();
+        await edRestore.setValue(ed.getValue());
+        await settle(edRestore);
+        const rs = edRestore.maps && edRestore.maps.shading;
+        check("restored: the three maps", edRestore.hasSurfaceMaps(), Object.keys(edRestore.maps || {}));
+        check("restored: the light's scale and fingerprint", rs && rs.meta && rs.meta.sScale === s2.meta.sScale && rs.meta.fp === s2.meta.fp, rs && rs.meta);
+        shell.closeDocument && shell.closeDocument(edRestore, { force: true });
+
+        // a turn while the model runs drops the maps
+        await shell.commands.call("undo", { doc: ed.node.id });
+        await shell.commands.call("undo", { doc: ed.node.id });
+        await settle(ed);
+        let release;
+        stand.gate = new Promise((res) => { release = res; });
+        const entered = new Promise((res) => { stand.entered = res; });
+        const pT = ed.computeSurfaceMaps();
+        await entered;
+        await shell.commands.call("rotate_canvas", { doc: ed.node.id, angle: 90 });
+        release();
+        stand.gate = null;
+        const dropped = await pT;
+        check("a turn during the analysis drops the maps", dropped === null && !ed.hasSurfaceMaps(), { dropped, maps: Object.keys(ed.maps || {}) });
+        check("the status says why", /dropped/.test(String(ed.status || "")), ed.status);
+
+        shell.closeDocument && shell.closeDocument(ed, { force: true });
+        return { fails, tiles: !!ed.tileMode };
+    } finally {
+        host.surfaceModels = realModels;
+        host.surfaceAnalysis = realAnalysis;
+    }
+})()
+"""
+
 
 async def run(c):
     # 1. picture_input group
@@ -416,7 +716,49 @@ async def run(c):
     if not fails2:
         print(f"[ok] maps on {'tiles' if r2.get('tiles') else 'canvas'}")
 
-    return not fails1 and not fails2
+    # 3. colour maps group
+    tmp3 = os.path.join(tempfile.gettempdir(), f"maps_color_{os.getpid()}").replace("\\", "/")
+    os.makedirs(tmp3, exist_ok=True)
+    scumble_color = f"{tmp3}/test_color_maps.scumble"
+    fails3 = []
+    r3 = {}
+    try:
+        r3 = await c.eval(JS_COLOR.replace("__PATH_COLOR__", json.dumps(scumble_color)), timeout=300)
+        fails3 = list(r3.get("fails", []))
+        if os.path.exists(scumble_color):
+            with zipfile.ZipFile(scumble_color, "r") as z:
+                hdr = json.loads(z.read("scumble/document.json").decode("utf-8"))
+                if hdr.get("version") != 2 or hdr.get("minReader") != 7:
+                    fails3.append(f"document with colour maps: expected version 2 / minReader 7, got {hdr.get('version')} / {hdr.get('minReader')}")
+                encs = {k: (m or {}).get("enc") for k, m in ((hdr.get("document") or {}).get("maps") or {}).items()}
+                if encs != {"depth": "u16rg", "shading": "rgb16", "normals": "rgba8"}:
+                    fails3.append(f"the stored encodings: {encs}")
+        else:
+            fails3.append("no .scumble with colour maps was written")
+    finally:
+        if os.path.exists(scumble_color):
+            try:
+                os.remove(scumble_color)
+            except OSError:
+                pass
+        try:
+            os.rmdir(tmp3)
+        except OSError:
+            pass
+    for f in fails3:
+        print("[FAIL colour maps]", f)
+    if not fails3:
+        print(f"[ok] colour maps on {'tiles' if r3.get('tiles') else 'canvas'}")
+
+    # 4. surface maps group
+    r4 = await c.eval(JS_SURFACE, timeout=300)
+    fails4 = list(r4.get("fails", []))
+    for f in fails4:
+        print("[FAIL surface maps]", f)
+    if not fails4:
+        print(f"[ok] surface maps on {'tiles' if r4.get('tiles') else 'canvas'}")
+
+    return not fails1 and not fails2 and not fails3 and not fails4
 
 
 def main():

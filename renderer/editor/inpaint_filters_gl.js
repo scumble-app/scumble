@@ -18,6 +18,7 @@ import { levelsTable, brightnessContrastTable, hueSatMatrix, lightnessTable, col
 import { registerHazeGL, registerDehazeGL } from "./inpaint_depthfx.js";
 import { registerLensBlurGL } from "./inpaint_lensblur.js";
 import { registerRelightGL } from "./inpaint_relight.js";
+import { registerSurfaceGL } from "./inpaint_surfacefx.js";
 import { colorGradeTables, gradeIdentity, HSL_GLSL, HSL_UNIFORMS, hslUniforms, hslIdentity } from "./inpaint_grade.js";
 import {
     VIBRANCE_GLSL, VIBRANCE_UNIFORMS, vibranceUniforms, vibranceIdentity,
@@ -971,6 +972,7 @@ try { registerHazeGL(); } catch (_) {}
 try { registerDehazeGL(); } catch (_) {}
 try { registerLensBlurGL(); } catch (_) {}
 try { registerRelightGL(); } catch (_) {}
+try { registerSurfaceGL(); } catch (_) {}
 
 export function unregisterGLFilter(id) {
     const pg = PLUGIN_GL.get(id);
@@ -1130,7 +1132,11 @@ function applyPluginGL(id, pg, src, params, info, override) {
         }
         for (const s of pg.samplers) {
             const v = values[s.name];
-            if (v == null || pg.u[s.name] == null) continue;
+            if (pg.u[s.name] == null) continue;
+            // a sampler left out this time (film.bw's u_blur at Structure 0): pointed at unit 0, which holds this pass's
+            // source below; its own unit may still hold a pooled surface that becomes this pass's target (a feedback
+            // loop, GL_INVALID_OPERATION, and the filter fell back to the slow path)
+            if (v == null) { gl.uniform1i(pg.u[s.name], 0); continue; }
             uploadSampler(g, s, v);
             gl.uniform1i(pg.u[s.name], s.unit);
         }
@@ -1176,6 +1182,7 @@ export function applyFilterGL(id, src, params, info = {}) {
     if (id === "dehaze") { try { registerDehazeGL(); } catch (_) {} }
     if (id === "lens_blur") { try { registerLensBlurGL(); } catch (_) {} }
     if (id === "relight") { try { registerRelightGL(); } catch (_) {} }
+    if (id === "surface") { try { registerSurfaceGL(); } catch (_) {} }
     if (!SUPPORTED.has(id)) { const pg = PLUGIN_GL.get(id); return pg ? applyPluginGL(id, pg, src, params, info) : null; }
     const g = context();
     if (!g) return null;

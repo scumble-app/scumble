@@ -43,6 +43,10 @@ layer, exactly like in the ComfyUI node.
 node's `setting_n` outputs), `node`/`input` where the value goes. The control's type
 comes from the server's `/object_info` when connected, else from `spec` (ComfyUI's
 input spec format: `["INT", {default, min, max}]`, `[["a", "b"], {}]` for a combo).
+The ComfyUI window's *Parameters* list makes rows without editing this file: a tick links
+the input to the canvas node's lowest free `setting_n` output in the page, and the save
+writes the row (`label` "<node title> · <input>", `spec` from `/object_info`, the value
+the page's widget held).
 
 `task` says what a ComfyUI recipe does with the selection: `edit` (the default) renders into it, `upscale` is an
 upscale model (see "Upscale recipes"), and `pass` is the Realism Pass (`realism_pass` below): the selection's box goes
@@ -237,7 +241,7 @@ the Cloud copy writes it into the copy's variant (`detach`), and `tools/cloud_re
   snowy birch forest at dawn" in 11 s, the request "TARGET CANVAS: 16:9
 ..." with no picture, a detailed photograph.
   The queued prompts held no switch, `pos.text = ["up_run", 0]`, and the caption came back through `up_show`.
-- `moss_image_local`, **MOSS-Image** (0.1.50, item 47, issue DenRakEiw/scumble#6): OpenMOSS's 5B text-to-image model
+- `moss_image_local`, **MOSS-Image** (0.1.50, item 47, issue scumble-app/scumble#6): OpenMOSS's 5B text-to-image model
   (Apache-2.0), on ComfyUI 0.42 or newer, which runs it on its own nodes (PR Comfy-Org/ComfyUI#17095; 0.41 does not).
   A text-to-image graph after Comfy's template `image_moss_image_t2i_bboxes`, without its prompt upsampler (it rewrites
   a layout): `UNETLoader` (`moss_image_sft_bf16`), `CLIPLoader` type `moss_image` (`qwen3.5_9b_int8_convrot`),
@@ -252,7 +256,7 @@ the Cloud copy writes it into the copy's variant (`detach`), and `tools/cloud_re
   left, a plant lower right) and a Keep box in 20 s: the word, the bicycle and the plant each landed in its box, the
   Keep box stayed out with the panel's warning and the run's note; `/history` showed `layout.element = ["canvas", 22]`
   and `pos.text = ["layout", 0]`. Generate on a selection refused before anything was queued.
-- `moss_image_edit_local`, **MOSS-Image Edit** (0.1.52, item 50, issue DenRakEiw/scumble#11; `docs/PLAN_LORAS.md`
+- `moss_image_edit_local`, **MOSS-Image Edit** (0.1.52, item 50, issue scumble-app/scumble#11; `docs/PLAN_LORAS.md`
   §3.6, LR6): MOSS-Image with chinoll's edit LoRA, on ComfyUI 0.43 or newer, which brought the core node
   `TextEncodeMOSSImageEdit` (PRs Comfy-Org/ComfyUI#17296 and #17320; 0.42 has neither the node nor the model's reference
   latents: there the recipe is listed with "The server lacks these node types: TextEncodeMOSSImageEdit", `list_recipes`
@@ -886,7 +890,7 @@ Image, Black Forest Labs for FLUX; ToAPIs, fal.ai, Replicate, WaveSpeedAI, Comfy
 OpenRouter and Oxen.ai carry most models as well. Seedream is the exception: its own API, BytePlus ModelArk, came
 later, and the two Seedream 5.0 recipes keep fal as their `default` (see "BytePlus ModelArk" below); Seedream 5.5
 keeps ModelArk, where it is in early access, as its `default`, and runs on WaveSpeedAI, Comfy Cloud, ToAPIs, Comfy
-Router and Oxen.ai as well (see "Seedream 5.5 on other hosts" below). The order
+Router, Oxen.ai and OpenRouter as well (see "Seedream 5.5 on other hosts" below). The order
 of a recipe's `providers` is the order of its provider select, of Generate new and of `list_recipes`;
 ToAPIs comes first wherever it serves the model (see "ToAPIs" below), ModelArk right after it in the two
 Seedream 5.0 recipes, OpenRouter after the older hosts (see "OpenRouter" below), then Comfy Router, Oxen.ai and
@@ -973,7 +977,9 @@ ratio no steeper than 3:1; the 2.6 OpenAI, fal, ToAPIs and Comfy Cloud variants 
 gets more context instead of an answer of another shape), **GPT Image 2 2048 with the same budget** (the size rules of the
 OpenAI partner node), **Seedream 5 on fal 4096 with a 4 MP budget for pro and a 16 MP one
 for lite** (its `image_size` is a free size with an area range, not a side limit),
-**Seedream on Comfy Cloud 2496 / 4992** (what the partner node fits it into), **Seedream on
+**Seedream 5.0 on Comfy Cloud 2496 / 4992 with the node's own pixel range** (pro 921,600 to 4,624,220 px, lite
+3,686,400 to 16,777,216: what the partner node's `execute()` takes, read in ComfyUI v0.45.2; the sides alone let a
+near-square crop past it), **Seedream on
 ModelArk 4096 in 16 px steps with the model's own pixel range as budget and floor** (5.0 pro and 5.5 921,600 to
 4,624,220 px, lite 3,686,400 to 16,777,216; see "BytePlus ModelArk" below), **the OpenRouter
 variants of the three GPT recipes 2048 with neither budget nor floor** (OpenRouter takes no pixel
@@ -1372,10 +1378,10 @@ shown reference layers along; one without makes pictures from the prompt alone.
   | Qwen Image 2.1 | Oxen.ai | - |
   | HY Image 3.5 | Comfy Partner API | - |
   | Grok Imagine | OpenRouter; fal (`/edit`), Oxen.ai (`xai-grok-imagine-image-edit`) | Comfy Router |
-  | FLUX.1 Fill, Ideogram 4, Ideogram 4.5, Krea 2, Recraft V4, Z-Image, Z-Image Turbo, Mystic, Reve | - | every variant with a text shape |
+  | Ideogram 4, Ideogram 4.5, Krea 2, Recraft V4, Z-Image, Z-Image Turbo, Mystic, Reve | - | every variant with a text shape |
 
-  Comfy Cloud has no text shape, nor do Oxen.ai's Seedream 5 lite and the expand, inpaint and LaMa recipes (`text:
-  false`). The caps for a new image: FLUX.2 8 (Replicate flex 10, Comfy Router 9, WaveSpeed 3, Magnific 4), klein 4
+  Comfy Cloud has no text shape, nor do Oxen.ai's Seedream 5 lite, FLUX.1 Fill on any host (its endpoints require
+  the picture and the mask) and the expand, inpaint and LaMa recipes (`text: false`). The caps for a new image: FLUX.2 8 (Replicate flex 10, Comfy Router 9, WaveSpeed 3, Magnific 4), klein 4
   (WaveSpeed 3), FLUX 3 Image 10, GPT Image 16, Nano Banana 14, Seedream 5 pro 10, 5 lite 14 on ModelArk, Replicate, OpenRouter and
   Comfy Router and 10 on ToAPIs, fal and WaveSpeed, Magnific's Seedream 4.5 and 5 lite 5, Qwen Image Edit 3, Qwen
   2.1 10, HY 5, Grok 5 on fal, 3 on OpenRouter, 1 on Oxen.ai; on ToAPIs the channel's own cap wins (GPT Image 2 and
@@ -1988,7 +1994,7 @@ The adapter `electron/main/providers/toapis.js` is written from the English docs
 (`docs.toapis.com/docs/en/...`, read 2026-09-15) and **has not run against the live API** from Scumble;
 every ToAPIs variant's note says so, and says that crop, mask and references are uploaded to public
 `files.toapis.com` URLs. The key link (Settings › API providers) carries the author's referral code.
-**One outside live run (2026-10-13, DenRakEiw/scumble#5):** ToAPIs called this adapter's own `generate()` / `edit()`
+**One outside live run (2026-10-13, scumble-app/scumble#5):** ToAPIs called this adapter's own `generate()` / `edit()`
 at `0d0be6b` from a wrapper (`ToAPIs-2025/cheaper-scumble-toapis`): GPT Image 2 on channels `standard` and `vip`, one
 new image each and two whole-picture reference edits on `vip`, 1K, four PNGs for $0.0207. That shows the upload,
 generations, task query and download path for those two channels; channel `official` with the selection as
@@ -2889,8 +2895,8 @@ the single input of a `POST /api/v3/images/generations` with `layer_decompositio
 layers above every existing layer. `recipes/seedream_5_5.json` and `seedream_5_pro.json` declare it in the ark variant's
 `options.layers`: `{ max: 99, options: true, price }` and `{ max: 16, price }` (`max` the layers besides the base,
 `price` the dialog's words). Adapter `ark.js` `layers` (kind `"layers"`), landing `renderer/editor/splitlayers.js`. Never
-run against the live API. Seedream 5.5 splits on WaveSpeedAI and Oxen.ai too ("Split into layers on WaveSpeedAI and
-Oxen.ai" below).
+run against the live API. Seedream 5.5 splits on WaveSpeedAI, Oxen.ai and OpenRouter too ("Split into layers on
+WaveSpeedAI, Oxen.ai and OpenRouter" below).
 
 **Which host splits.** `splitlayers.js` `splitProviderOf`: the recipe's chosen provider (the user's pick, the one
 `resolveRecipe` takes without a forced host) when its variant declares `options.layers`, else `ark` when its variant
@@ -2934,7 +2940,9 @@ Cancel during the downloads says the job finished and is charged. The POST carri
 (`headersTimeout` and `bodyTimeout` at the run's deadline, 30 s more), or Node's default 300 s would end a request of up to
 100 pictures first. The base is the row without a box, else the row of `z_index` 0, else `data[0]`, so a 5.5 answer of
 another shape is not thrown away after it is paid for. Main keeps the pictures and the window
-takes them one at a time over `provider:layerPart`: one IPC message of dozens of 2K pictures ends the renderer.
+takes them one at a time over `provider:layerPart`: one IPC message of dozens of 2K pictures ends the renderer. A split
+whose window reloaded or crashed during the run is kept in one `.split` file and opens as a document of its own at the
+size of the model's base (at most about 2K), not of the picture it was made from (docs/BUGS.md, fixed 2026-11-16).
 
 The landing: bottom to top by `z_index`, the base lowest, in one new group named after the source (the layer's name, or
 the document's), one `layers` undo step, each layer's name from `name` (one line, 60 characters, numbered when it
@@ -3101,8 +3109,11 @@ model id or place in the list.
 
 Since 2026-11-11 `recipes/seedream_5_5.json` carries five variants beside `ark` (ModelArk stays its `default`), each
 written from its host's public page that day, **none run against the live API** (no key here), and each note says so.
-The order of `providers`: `toapis`, `ark`, `wavespeed`, `comfycloud`, `comfyrouter`, `oxen`. Not on fal, Replicate,
-OpenRouter or Magnific on that day.
+The order of `providers`: `toapis`, `ark`, `wavespeed`, `comfycloud`, `comfyrouter`, `oxen`, `openrouter`. Not on fal,
+Replicate, OpenRouter or Magnific on that day; **OpenRouter listed it on 2026-11-12** (`GET /api/v1/images/models`, read
+2026-11-13) and its variant came last on 2026-11-13, written from that list and the model's endpoints, not run live.
+**Run live since by the user (said 2026-11-16):** through Comfy Router (the base picture of a key visual, with two
+reference layers) and through OpenRouter (the seed range fix of 0.1.57 came from those runs); the other hosts not yet.
 
 | Host | Model id | Read from | Size | Pictures | Background |
 | --- | --- | --- | --- | --- | --- |
@@ -3111,6 +3122,7 @@ OpenRouter or Magnific on that day.
 | ToAPIs | `doubao-seedream-5-5` | `docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md` | `size` `WxH`, 0.92 to 4.62 MP, 16:1 | 10 (`image_urls`, uploaded) | row, as `metadata.background` |
 | Comfy Router | `byteplus/seedream-5-5-261028` | `docs.comfy.org/router-schemas/byteplus/seedream-5-5-261028.json` (saved in `tools/refs/comfyrouter/`) | `size` `WxH`, 0.92 to 4.62 MP (ModelArk's rule) | 10 (inline) | row, `background` (`options.background`) |
 | Oxen.ai | `bytedance-seedream-5-5` | `GET hub.oxen.ai/api/ai/models` (saved in `tools/refs/oxen/`) | `size` 1K / 2K (row, auto: the smallest that covers), `aspect_ratio` `auto` on an edit, a preset on a new image | 10 (`input_image`, inline) | row, `background` |
+| OpenRouter | `bytedance-seed/seedream-5-5` (one host: ByteDance's Seed) | `GET openrouter.ai/api/v1/images/models` and `.../bytedance-seed/seedream-5-5/endpoints` (2026-11-13) | `resolution` 1K / 1.5K / 2K (row, auto: the smallest tier that covers), no aspect on an edit, the closest of 17 presets on a new image | 10 (`input_references`, inline) | row, `background`; `output_format` png |
 
 - **WaveSpeedAI**: an `accepts` allowlist keeps everything but the fields its pages list at home (no `seed`, no
   `negative_prompt`); `output_format` png.
@@ -3124,11 +3136,14 @@ OpenRouter or Magnific on that day.
 - **Comfy Router**: the Router passes BytePlus's own body; the `byteplus` dialect sends `background` only for a
   variant with `options.background` (ModelArk's rule: Auto sends nothing).
 - **Oxen.ai**: the 5.5 schema has an `auto` aspect, so an edit asks `auto` (`edit_aspect`), not the closest preset.
+- **OpenRouter**: 0.02 USD an image, 0.035 at high resolution and 0.008 per picture sent (the endpoint's list). Its
+  endpoint also passes `layer_decomposition` and `layer_decomposition_options` through, so *Split into layers* runs
+  there too since 2026-11-16 ("Split into layers on WaveSpeedAI, Oxen.ai and OpenRouter" below).
 
 `tools/seedream55_test.js` holds the WaveSpeedAI and Comfy Cloud requests; `tools/comfyrouter_test.js`,
 `tools/oxen_test.js` and `tools/toapis_test.js` hold theirs to the saved schemas and pages.
 
-**Split into layers on WaveSpeedAI and Oxen.ai.** Both 5.5 variants declare `options.layers` with the host's own route
+**Split into layers on WaveSpeedAI, Oxen.ai and OpenRouter.** The three 5.5 variants declare `options.layers` with the host's own route
 in `model` (`electron/main/providers/layersplit.js` reads it, as `splitlayers.js` does; "Which host splits" above). The
 input rule is ModelArk's (512 x 512 to 6000 x 6000 in area, 16:1), since neither host states one. Never run live.
 
@@ -3155,7 +3170,26 @@ input rule is ModelArk's (512 x 512 to 6000 x 6000 in area, 16:1), since neither
   bottom }`, `name`, `description`; a layer without a box lands over the whole picture. The ZIP and its manifest are not
   read (no field name is documented).
 
-`tools/seedream55_test.js` holds both splits against canned answers (two layers, one without a box), their refusals,
+- **OpenRouter** (`openrouter.js` `layers`, `bytedance-seed/seedream-5-5`; the endpoint record
+  `GET /api/v1/images/models/bytedance-seed/seedream-5-5/endpoints` and the Image API guide's "Provider-Specific
+  Options", both read 2026-11-16): the endpoint lists `layer_decomposition` and `layer_decomposition_options` in
+  `allowed_passthrough_parameters`, and such keys go as `provider.options[<slug>]` (the one host's slug `seed`,
+  `options.layers.slug`). So `POST /api/v1/images` with `{ model, prompt, input_references: [one data URL],
+  resolution (a tier; none on Auto, the host's own), output_format: "png", provider: { ignore (the hosts in China, as
+  an edit's), options: { seed: { layer_decomposition: true, layer_decomposition_options: { max_images: count + 1,
+  text_recognition } } } } }`. **Inferred, not documented:** OpenRouter marks `prompt` required, so a split without
+  one sends "Split this picture into layers of its main elements."; `n` is left out (the endpoint lists 1..1, and an
+  "upper bound on images to generate" could cut a split to its base); and the answer: OpenRouter's schema names only
+  `data: [{ b64_json, media_type }]`, read here with `layersplit.collect` as ModelArk's shape (the base first, then
+  each layer with `z_index`, a box, `name`, `description` where an entry carries them), a layer without a box laid
+  over the whole picture. OpenRouter has no URL answers, so the most is 32 layers (ModelArk's base64 limit). An answer
+  of the base alone lands the base, and the status line says in red that OpenRouter answered with the picture only and
+  may not have passed the layer mode on (`info.base_only`, `splitlayers.js` `baseOnlyWords`; the cost only where
+  OpenRouter reported one). The other hosts keep the amber "found no separate elements": only OpenRouter's adapter sets
+  `base_only`. Never run live: the first run must
+  settle whether the layers come back at all, with boxes and names, and what each costs.
+
+`tools/seedream55_test.js` holds the three splits against canned answers (two layers, one without a box), their refusals,
 and the host choice (`splitProviderOf`, `splitJob`, the request `runSplitLayers` sends).
 
 ### MiniMax (`minimax`)

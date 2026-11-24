@@ -64,8 +64,20 @@ You write a line and press Enter. The assistant then:
 2. asks the model, streaming its answer into the panel;
 3. runs the tools the model asks for, one card per call - the arguments, how long it took, the
    first of what came back, and a screenshot as a thumbnail;
-4. stops at the step limit (*Settings › Assistant*, 25 by default), at Stop, or when the model
-   has nothing left to do.
+4. stops at the step limit, at Stop, or when the model has nothing left to do.
+
+**The step limit** (*Settings › Assistant*, 100 tool calls per turn by default, up to 1,000) bounds
+a loop that runs away; every call counts, a screenshot and a read of the layers too. A turn that
+reaches it ends with a note and a **Continue** button: one click goes on with the same task, and
+the model is told that its turn was cut short, so it does not start over.
+
+**Templates** keep the text of a task you give more than once (an upscale, a detail pass on the eyes, a grade):
+*Templates* beside *Send* opens the list. Write the task in the chat field, give it a name in the list's field and
+press Enter or *Save*; a click on a template puts its text into the chat field, where you can change it before you
+send it. Saving under a name that exists asks before it replaces that template, and × deletes one after a question.
+A template is only its text, at most 20,000 characters, up to 100 of them: it carries no model, no step limit and
+never *Approve everything*, so a task started from one asks what any message asks. They are kept with the assistant's
+settings, and *Delete all assistant data* takes them too.
 
 **Stop** ends the turn: the model request is aborted, a call that has not started is dropped, and
 a command that has started runs on in the editor. Your next message continues the same chat.
@@ -100,7 +112,7 @@ card that says why:
 - **`resize_image`, `rotate_canvas`, `flip_canvas`, `straighten_canvas`** - they change the whole picture,
   every layer with it (one undo step each); the card of `resize_image` shows the size it was asked for.
 - **Removing, merging, transforming (`transform_layer`) or editing a layer (or its mask) that is not the
-  assistant's own**, cutting pixels out of one (`copy_to_layer` with `cut`), pasting into another tab (which
+  assistant's own** (`set_layer`'s name, visibility, opacity, blend, role, colour match, alpha lock and clip), cutting pixels out of one (`copy_to_layer` with `cut`), pasting into another tab (which
   *Undo this turn* does not reach), unlocking a layer you locked, moving or retexting a locked one, `undo` /
   `redo`, reading a file, an export with a path, and the global settings.
 - **`cancel_run`** - always: the runs it would cancel are almost always yours (the assistant's own runs are refused
@@ -117,12 +129,41 @@ card that says why:
 Neither button of an ask card is the default, and Enter in the chat field never answers one. An
 export without a path, or with an extension that does not match the format, is refused outright.
 
+### Approve everything
+
+**Approve everything**, the switch beside *Send*, takes the questions away for one chat, for a task
+of many steps that you do not want to answer card by card.
+
+- Switching it on asks once, in a dialog of the app that no skin can restyle, and says what it
+  means. Switching it off needs no question.
+- While it is on, every call of the list above runs without a card to answer: paid runs and runs
+  on your ComfyUI, reading a file, an export or a save over an existing file, the changes Ctrl+Z
+  does not take back, the global settings. Each call's card says "approved without asking" and
+  what the question would have said (the reason, the recipe, the file).
+- **What the assistant refuses stays refused**: a call that failed twice, a run on a document that
+  is already rendering, an export without a path, a tool that is not in the chat.
+- **Paid and queued runs are counted per turn.** After 30 of them in one turn the next one asks
+  again, with that reason on its card (*Settings › Assistant*, 0 to 1,000; at 0 every such run
+  asks). They are the calls that ask because they cost money or queue on your server: `generate`,
+  `generate_new`, `upscale`, `realism_pass`, `select_by_text`, `cutout_layer`, `upsample_prompt`,
+  `relight`, `key_screen`, `split_layers`, and an `extend_canvas` that generates the new border.
+- Switching it on while a question is waiting answers that question with Allow, so a turn does
+  not stand still behind it.
+- It belongs to the chat on screen and is stored nowhere: a new chat, a reopened chat and a
+  restart of Scumble start with it off. A line in the chat records when it was switched on and off.
+
+**What you give up.** The model reads layer names, file names, the log and the text in your
+picture. A question is where you would notice that such text made it do something you did not ask
+for. With everything approved it can spend money on runs (up to the limit per turn, and again in
+the next turn) or overwrite a file before you see it. "Undo this turn" still takes the picture
+back; it does not take back a file written to disk or a run that was charged.
+
 ## Taking it back
 
 - **Ctrl+Z undoes each step**, including the ones the editor records no step for by itself: a new
-  layer, `set_layer`'s name, visibility, opacity, blend, role or colour match, `set_text`. For those
+  layer, `set_layer`'s name, visibility, opacity, blend, role or colour match. For those
   the assistant pushes the editor's own step before the call (`set_filter` pushes its own since
-  0.1.42).
+  0.1.42, `set_text` its own for every caller, an external agent included).
   A `set_layer` that also moves the layer ends as two steps, so it takes two Ctrl+Z.
 - **"Undo this turn"** appears on the turn's card when it changed something. It takes every
   document the turn touched back to what it was **before the turn's first change there** - the
@@ -133,7 +174,7 @@ export without a path, or with an extension that does not match the format, is r
     layer would cost hundreds of megabytes, so the button is not offered there.
   - If **you** edited one of those documents while the turn ran, the button says so and only the
     second press discards your work.
-  - A turn of 25 steps can push your own oldest undo steps past the 30-step limit. The turn
+  - A turn of more than 30 steps pushes your own oldest undo steps past the 30-step limit. The turn
     itself still comes back whole, because its snapshot sits outside the stack.
 - The per-document fields (prompt, generation, crop, settings) come back **only** with "Undo this
   turn": no undo step of the editor covers them.

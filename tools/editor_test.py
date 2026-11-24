@@ -2828,6 +2828,40 @@ await wait(80);
 if (b.layers.length !== before + 1) throw new Error("the button did not duplicate: " + b.status);
 return { before, after: b.layers.length };
 """),
+    ("a_copy_or_undo_record_taken_during_an_upload_stores_its_own_file", """
+// review 2026-11-12 canvas-core/sync-clean-before-upload-lands: syncLayersOnce marks a layer clean when its upload starts
+// and writes the new file after it; a duplicate or a `layers` undo record taken in between kept the old file, clean
+const b = ednow(window.__t);
+host.shell.activate(b);
+if (!b.syncLayers) return { skipped: "no syncLayers" };
+const L = b.addLayer({ name: "upload window", kind: "image", role: "none", ref: null, px: b.pixels.Layer.empty(64, 48), x: 4, y: 4, w: 64, h: 48, dirty: true });
+const fill = (r, g, bl, x, y, w, h) => { const d = new ImageData(w, h); for (let i = 0; i < w * h; i++) d.data.set([r, g, bl, 255], i * 4); L.px.writeRect(d, x, y); b.markLayerChanged(L); };
+fill(48, 128, 192, 0, 0, 64, 48);
+await b.syncLayers();
+const oldRef = JSON.stringify(L.ref);
+if (!L.ref || L.dirty) throw new Error("the first upload did not store the layer");
+// a new stroke, then the autosave's pass; catch the moment the layer is clean but its new file is not there yet
+fill(224, 64, 32, 8, 8, 30, 20);
+const pass = b.syncLayers();
+let n = 0;
+while (!(L.dirty === false && JSON.stringify(L.ref) === oldRef) && n < 5000) { await null; n++; }
+if (n >= 5000) throw new Error("never saw the upload window (the pass finished at once)");
+const seen = { spins: n, uploading: L._uploading, dirty: L.dirty, same: L === b.layers.find((l) => l.id === L.id) };
+const C = b.duplicateLayer(L);
+b.pushUndo({ kind: "layers", label: "Reorder" });
+await pass;
+const newRef = JSON.stringify(L.ref);
+if (newRef === oldRef) throw new Error("the stroke's upload gave no new file");
+// the copy either still waits for its own upload or got it in the same pass (it sits in the list the pass walks)
+if (!C.dirty && JSON.stringify(C.ref) !== newRef) throw new Error("the copy taken during the upload kept the old file and counts as stored: " + JSON.stringify({ dirty: C.dirty, ref: C.ref, seen }));
+const rec = b.undo[b.undo.length - 1].layers.find((l) => l.id === L.id);
+if (!rec || !rec.dirty) throw new Error("the undo record taken during the upload counts as stored with the old file");
+if ("_uploading" in C || "_uploading" in rec) throw new Error("the in-flight mark went into the copy or the record");
+await b.syncLayers();
+if (JSON.stringify(C.ref) !== newRef) throw new Error("the copy's own upload did not store the painted pixels: " + JSON.stringify(C.ref));
+b.removeLayer(C.id); b.removeLayer(L.id);
+return { spins: n, copy: C.ref && C.ref.filename };
+"""),
     ("erase_stroke_keeps_the_rest_of_the_layer_on_screen", """
 // A result layer on a large document, viewed zoomed out, so the screen is drawn from the
 // layer's cached display level. One erase stroke through a strip of it used to wipe the
@@ -3509,6 +3543,196 @@ try {
     try { if (stored == null) localStorage.removeItem("ipc.eyedropperSize"); else localStorage.setItem("ipc.eyedropperSize", stored); } catch (_) { /* no storage */ }
     ed.color = keep.color;
     ed.setTool(keep.tool || "select");
+}
+return out;
+"""),
+    ("scope_counts_the_visible_picture", """
+// item 65: the Scope section's histogram of the visible picture, from a sample of at most 1024 px on the long side
+// (here the whole 64 x 48 picture at 1:1): left half pure black, right half pure white, then a grey layer over the
+// right half, then that layer hidden. Nothing is counted while the section is closed.
+await run("new_canvas", { width: 64, height: 48, doc: window.__t });
+const ed = ednow(window.__t);
+host.shell.activate(ed);
+const W = ed.width, H = ed.height;
+const base = document.createElement("canvas"); base.width = W; base.height = H;
+const bx = base.getContext("2d");
+bx.fillStyle = "#000"; bx.fillRect(0, 0, W / 2, H);
+bx.fillStyle = "#fff"; bx.fillRect(W / 2, 0, W / 2, H);
+Object.defineProperty(base, "naturalWidth", { value: W });
+Object.defineProperty(base, "naturalHeight", { value: H });
+await ed.setBase({ filename: "scope.png", subfolder: "inpaint_canvas", type: "input" }, base, { keepLayers: false });
+const d = ed.scopeSection;
+if (!d || d.tagName !== "DETAILS") throw new Error("no Scope section");
+if (!Array.from(ed.panes.image.querySelectorAll(":scope > details > summary")).some((s) => s.textContent === "Scope")) throw new Error("the Scope section is not in the Image tab");
+const wasOpen = d.open;
+const prevPane = (Object.entries(ed.panes).find(([, p]) => !p.hidden) || ["image"])[0];
+const prevDisplay = ed.selectionDisplay;
+let stored = null;
+try { stored = localStorage.getItem("ipc.scopeOpen"); } catch (_) { /* no storage */ }
+const out = {};
+let L = null;
+try {
+    ed.showPane("image");
+    // closed: no count, no timer
+    d.open = false;
+    await wait(30);
+    ed._scope = null;
+    ed.scopeSoon(0);
+    if (ed._scopeTimer) throw new Error("a closed Scope section scheduled a count");
+    if (await ed.updateScope() !== null) throw new Error("a closed Scope section counted");
+    d.open = true;
+    await wait(30);
+    if (localStorage.getItem("ipc.scopeOpen") !== "1") throw new Error("the open state was not kept");
+    const half = W * H / 2;
+    const h1 = await ed.updateScope();
+    if (!h1 || h1.w !== W || h1.h !== H) throw new Error("the sample is " + (h1 && [h1.w, h1.h]) + ", not the picture at 1:1");
+    if (h1.total !== W * H || h1.black !== 0.5 || h1.white !== 0.5) throw new Error("black / white " + [h1.total, h1.black, h1.white]);
+    for (const ch of ["r", "g", "b", "luma"]) if (h1[ch][0] !== half || h1[ch][255] !== half) throw new Error(ch + " ends " + [h1[ch][0], h1[ch][255]]);
+    if (!/Black 50\\.0 %.*White 50\\.0 %/.test(ed.scopeInfo.textContent)) throw new Error("the line under the graph: " + ed.scopeInfo.textContent);
+    out.first = [h1.black, h1.white];
+    // a grey layer over the right half: the white is gone, grey 128 in every channel
+    L = await run("add_paint_layer", { doc: window.__t });
+    const lay = ed.layers.find((l) => l.id === L.id);
+    lay.px.drawInto(null, (g) => { g.fillStyle = "#808080"; g.fillRect(W / 2, 0, W / 2, H); });
+    lay.dirty = true; ed.touchSource(lay.px); ed.uploaded.baseHash = null; ed.draw();
+    // the draw scheduled the count by itself (a moment after the change)
+    if (!ed._scopeTimer && !ed._scopeBusy) throw new Error("a change of the picture scheduled no count");
+    const h2 = await ed.updateScope();
+    if (h2.white !== 0 || h2.black !== 0.5 || h2.luma[128] !== half || h2.r[128] !== half) throw new Error("with the grey layer " + [h2.black, h2.white, h2.luma[128], h2.r[128]]);
+    out.grey = [h2.black, h2.white, h2.luma[128]];
+    // hidden: the white is back (the scope reads what is visible)
+    await run("set_layer", { layer: L.id, visible: false, doc: window.__t });
+    const h3 = await ed.updateScope();
+    if (h3.white !== 0.5 || h3.black !== 0.5) throw new Error("with the layer hidden " + [h3.black, h3.white]);
+    out.hidden = [h3.black, h3.white];
+    // the count fires by itself a moment after a change, also while a selection's marching ants draw every 120 ms
+    // (a timer started again at every draw never fired then): no updateScope() here, only the wait
+    ed.selectionDisplay = "ants";
+    await run("select_rect", { x: 2, y: 2, w: 20, h: 20, doc: window.__t });
+    ed.draw();
+    if (!ed.antsTimer) throw new Error("the marching ants are not running");
+    await run("set_layer", { layer: L.id, visible: true, doc: window.__t });
+    ed.draw();
+    let t = 0;
+    while (t < 3000 && !(ed._scope && ed._scope.hist && ed._scope.hist.white === 0)) { await wait(100); t += 100; }
+    if (!ed.antsTimer) throw new Error("the marching ants stopped during the wait");
+    if (!(ed._scope && ed._scope.hist && ed._scope.hist.white === 0 && ed._scope.hist.black === 0.5)) throw new Error("the Scope did not count the change on its own within 3 s while the ants ran: " + JSON.stringify(ed._scope && ed._scope.hist && [ed._scope.hist.black, ed._scope.hist.white]));
+    out.onItsOwnMs = t;
+    // the Generate tab hides the section: nothing is counted there, and showing the Image tab again counts the change
+    ed.showPane("gen");
+    if (ed.scopeShown()) throw new Error("the Scope counts with the Generate tab in front");
+    await run("set_layer", { layer: L.id, visible: false, doc: window.__t });
+    ed.draw();
+    await wait(450);
+    if (ed._scopeTimer || ed._scopeBusy || ed._scope.hist.white !== 0) throw new Error("the hidden Scope counted");
+    ed.showPane("image");
+    t = 0;
+    while (t < 3000 && ed._scope.hist.white !== 0.5) { await wait(100); t += 100; }
+    if (ed._scope.hist.white !== 0.5) throw new Error("the Scope did not count the change made while it was hidden once it was shown again");
+    out.afterShownMs = t;
+    await run("select_none", { doc: window.__t });
+} finally {
+    if (L) { try { await run("remove_layer", { layer: L.id, doc: window.__t }); } catch (_) { /* gone */ } }
+    ed.showPane(prevPane);
+    ed.selectionDisplay = prevDisplay;
+    d.open = wasOpen;
+    try { if (stored == null) localStorage.removeItem("ipc.scopeOpen"); else localStorage.setItem("ipc.scopeOpen", stored); } catch (_) { /* no storage */ }
+}
+return out;
+"""),
+    ("clipping_warning_marks_the_screen_and_never_the_export", """
+// item 65: Alt+J marks pure black blue and pure white red over the screen's picture; a view only, so an export and the
+// document stay byte for byte what they were, and it follows the view (the marks move with a pan)
+await run("new_canvas", { width: 64, height: 48, doc: window.__t });
+const ed = ednow(window.__t);
+host.shell.activate(ed);
+const W = ed.width, H = ed.height;
+const base = document.createElement("canvas"); base.width = W; base.height = H;
+const bx = base.getContext("2d");
+bx.fillStyle = "#000"; bx.fillRect(0, 0, W / 2, H);
+bx.fillStyle = "#fff"; bx.fillRect(W / 2, 0, W / 2, H);
+bx.fillStyle = "#808080"; bx.fillRect(0, 0, W, 8);
+Object.defineProperty(base, "naturalWidth", { value: W });
+Object.defineProperty(base, "naturalHeight", { value: H });
+await ed.setBase({ filename: "clip.png", subfolder: "inpaint_canvas", type: "input" }, base, { keepLayers: false });
+const key = () => {
+    const e = new KeyboardEvent("keydown", { key: "j", code: "KeyJ", altKey: true, bubbles: true, cancelable: true });
+    ed.root.focus({ preventScroll: true });
+    ed.root.dispatchEvent(e);
+};
+// the screen as colour counts: [blue marks, red marks, plain black, plain white] and where the first blue one is
+const screen = () => {
+    ed.draw();
+    const c = ed.canvas, d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let blue = 0, red = 0, black = 0, white = 0, firstBlue = -1;
+    for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2], a = d[i + 3];
+        if (a < 250) continue;
+        if (r < 8 && g > 70 && g < 110 && b > 245) { blue++; if (firstBlue < 0) firstBlue = i / 4; }
+        else if (r > 245 && g < 8 && b < 8) red++;
+        else if (r + g + b === 0) black++;
+        else if (r === 255 && g === 255 && b === 255) white++;
+    }
+    return { blue, red, black, white, firstBlue };
+};
+const path = window.__exportPath, pathB = path.replace(/\\.png$/, "_clip.png");
+const bytes = async (p) => new Uint8Array((await window.scumble.file.read(p)).data);
+const keepView = { ...ed.view };
+const out = {};
+try {
+    if (ed.clipWarning) ed.toggleClipWarning(false);
+    ed.fitView();
+    const off = screen();
+    if (off.blue || off.red || !off.black || !off.white) throw new Error("before: " + JSON.stringify(off));
+    const value0 = JSON.stringify(ed.getValue());
+    await run("export", { format: "png", path, doc: window.__t });
+    const a = await bytes(path);
+    key();
+    if (!ed.clipWarning) throw new Error("Alt+J did not turn the clipping warning on");
+    if (ed.scopeClipBtn && !ed.scopeClipBtn.classList.contains("ipc-toggle-on")) throw new Error("the Scope section's button does not show it on");
+    const on = screen();
+    // every black and white pixel of the screen is marked, the grey band is not
+    if (!on.blue || !on.red || on.black || on.white) throw new Error("on: " + JSON.stringify(on));
+    if (Math.abs(on.blue - off.black) > 2 || Math.abs(on.red - off.white) > 2) throw new Error("the marks do not cover the clipped pixels: " + JSON.stringify({ off, on }));
+    out.on = on;
+    // it follows the view: a pan moves the marks with the picture
+    ed.view.x += 5; ed.view.y += 3;
+    const moved = screen();
+    if (moved.blue !== on.blue && Math.abs(moved.blue - on.blue) > on.blue * 0.05) throw new Error("the marks changed size with a pan: " + [on.blue, moved.blue]);
+    if (moved.firstBlue === on.firstBlue) throw new Error("the marks did not move with the pan");
+    // the GPU pass ran; the CPU fallback (no WebGL2) marks exactly the same pixels
+    if (!ed._clipMarks || ed._clipMarks.gl !== true) throw new Error("the marks did not come from the GPU pass: " + JSON.stringify(ed._clipMarks && { gl: ed._clipMarks.gl }));
+    ed._clipForceCpu = true;
+    const cpu = screen();
+    if (!ed._clipMarks || ed._clipMarks.gl !== false) throw new Error("the CPU path did not run");
+    if (cpu.blue !== moved.blue || cpu.red !== moved.red || cpu.black || cpu.white || cpu.firstBlue !== moved.firstBlue) throw new Error("the CPU marks differ from the GPU's: " + JSON.stringify({ gpu: moved, cpu }));
+    ed._clipForceCpu = false;
+    const back = screen();
+    if (!ed._clipMarks.gl || back.blue !== moved.blue) throw new Error("the GPU pass did not come back: " + JSON.stringify(back));
+    out.cpu = cpu;
+    // the export and the document know nothing of it
+    await run("export", { format: "png", path: pathB, doc: window.__t });
+    const b = await bytes(pathB);
+    if (a.length !== b.length || a.some((v, i) => v !== b[i])) throw new Error("the export changed with the clipping warning on (" + a.length + " / " + b.length + " bytes)");
+    if (JSON.stringify(ed.getValue()) !== value0) throw new Error("the document's value changed with the clipping warning on");
+    out.exportBytes = a.length;
+    key();
+    if (ed.clipWarning) throw new Error("Alt+J did not turn the clipping warning off");
+    const after = screen();
+    if (after.blue || after.red) throw new Error("marks left after it was turned off: " + JSON.stringify(after));
+    if (ed._clipMarks) throw new Error("the marks were kept after the warning was turned off");
+    // typing in a field: Alt+J is the field's
+    const inp = document.createElement("input");
+    ed.root.appendChild(inp);
+    inp.focus();
+    inp.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", altKey: true, bubbles: true, cancelable: true }));
+    inp.remove();
+    if (ed.clipWarning) throw new Error("Alt+J in a text field turned the warning on");
+} finally {
+    delete ed._clipForceCpu;
+    if (ed.clipWarning) ed.toggleClipWarning(false);
+    Object.assign(ed.view, keepView);
+    ed.draw();
 }
 return out;
 """),
@@ -8232,6 +8456,66 @@ try {
 } finally { await run("close_document", { doc: d.id, force: true }); }
 return out;
 """),
+    ("distort_and_warp_keep_a_half_transparent_alpha", """
+// the review of 2026-11-16 (distort-warp-mesh-seams-on-half-transparent-pixels): the bake drew the layer once per mesh
+// triangle with the clips grown by 0.7 px, so every half-transparent pixel on a mesh edge was drawn twice (alpha 102
+// became about 163) and the grid was baked in. Now every pixel is written once: no pixel of a 40 % layer comes out
+// more opaque, after a distort, a warp, and a commit that takes the preview's bake
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+const out = {};
+try {
+    await run("new_canvas", { width: 400, height: 300, doc: d.id });
+    const L = ed.addPaintLayer();
+    const id = L.id;
+    const lay = () => ed.layers.find((l) => l.id === id);
+    const img = new ImageData(200, 100);
+    for (let i = 0; i < img.data.length; i += 4) { img.data[i] = 200; img.data[i + 1] = 80; img.data[i + 2] = 40; img.data[i + 3] = 102; }
+    L.px.writeRect(img, 50, 50); ed.markLayerChanged(L);
+    const check = (what) => {
+        const l = lay(), r = l.px.readRect(0, 0, l.px.width, l.px.height).data;
+        let most = 0, full = 0, any = 0;
+        for (let i = 3; i < r.length; i += 4) { if (r[i]) any++; if (r[i] > most) most = r[i]; if (r[i] === 102) full++; }
+        if (most > 103 || full < 15000) throw new Error(what + ": a 40 % layer came out with alpha up to " + most + " (" + full + " of " + any + " pixels at 102)");
+        return { most, full, any };
+    };
+    ed.activeLayerId = id;
+    ed.startPending("distort");
+    ed.pending.points[1][0] += 30; ed.pending.points[2][1] += 20; ed.pending.H = null;
+    ed.applyPending();
+    out.distort = check("distort");
+    await ed.undoStep();
+    ed.activeLayerId = id;
+    ed.startPending("warp");
+    const n = ed.pending.n, mid = Math.floor(n / 2) * (n + 1) + Math.floor(n / 2);
+    ed.pending.points[mid] = [ed.pending.points[mid][0] + 17, ed.pending.points[mid][1] + 11];
+    ed.applyPending();
+    out.warp = check("warp");
+    await ed.undoStep();
+    // the preview's bake: made after the frame that asks for it, and the commit lands the same bytes
+    ed.activeLayerId = id;
+    ed.startPending("distort");
+    ed.pending.points[3][0] -= 25; ed.pending.H = null;
+    const p = ed.pending;
+    if (ed.pendingPreview(p) !== null) throw new Error("the preview had a bake before one was made");
+    await new Promise((res) => setTimeout(res, 300));
+    const b = ed.pendingPreview(p);
+    if (!b || !b.canvas || b.px !== lay().px) throw new Error("no preview bake after 300 ms");
+    const bytes = b.img.data;
+    ed.applyPending();
+    const r = lay().px.readRect(0, 0, lay().px.width, lay().px.height).data;
+    // the same bytes; the canvas backend's first read of a GPU canvas un-premultiplies a few pairs a level off
+    // (inpaint_resample.js, canvasRoundTrip), so one level is allowed there and counted
+    let diff = r.length !== bytes.length ? -1 : 0, worst = 0;
+    if (diff === 0) for (let i = 0; i < r.length; i++) if (r[i] !== bytes[i]) { diff++; worst = Math.max(worst, Math.abs(r[i] - bytes[i])); }
+    if (diff < 0 || worst > 1 || (ed.pixels.tiles && diff)) throw new Error("the commit is not the preview's bake: " + diff + " bytes differ, by up to " + worst);
+    out.bakeDiff = diff;
+    out.preview = check("the commit of the previewed distort");
+    await ed.undoStep();
+} finally { await run("close_document", { doc: d.id, force: true }); }
+return out;
+"""),
     ("smudge_clone_and_heal_read_only_their_box", """
 // PLAN_0_1_31 §4 step 2: clone and heal flattened the whole picture at every press, the smudge read the layer's whole
 // display mirror at every step and copied the base into a full-size layer. Now each reads the box under its dab through
@@ -11503,6 +11787,25 @@ try {
 }
 return out;
 """),
+    ("frequency_separation_stops_when_the_picture_changes_during_its_read", """
+// review_full_2026-11-12 filters/freqsep-stale-box-after-await: a geometry change (a crop, a turn, an undo of one)
+// while the picture is read leaves the box off what it was cut from: no layers land, a plain line says why
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+try {
+    await run("new_canvas", { width: 400, height: 300, doc: d.id });
+    const n0 = ed.layers.length, u0 = ed.undo.length;
+    const p = ed.frequencySeparation({ radius: 4 });
+    ed.geometrySeq++;   // what a crop, a turn or their undo does to the document meanwhile
+    const r = await p;
+    if (r !== null || ed.layers.length !== n0 || ed.undo.length !== u0) throw new Error("the split landed after the picture changed: " + JSON.stringify(r));
+    if (!/picture changed/.test(ed.status || "")) throw new Error("no word: " + ed.status);
+    const ok = await ed.frequencySeparation({ radius: 4 });
+    if (!ok || ed.layers.length !== n0 + 2) throw new Error("a split without a change did not land");
+    return { ok: true };
+} finally { await run("close_document", { doc: d.id, force: true }); }
+"""),
     ("frequency_separation_gives_the_picture_back_on_every_path", """
 // PLAN_0_1_31 §4 step 8: the low and the high layer (linear light) of a frequency separation recompose the picture byte
 // for byte: the worker stack (the kernel's op 13), the Canvas 2D flatten (the CPU emulation) and the screen (the GL
@@ -12242,7 +12545,7 @@ try {
     if (!res || res.x !== H - 130 || res.y !== 300 || res.px.width !== 30 || res.px.height !== 60) throw new Error("the restored result: " + JSON.stringify(res && [res.x, res.y, res.px.width, res.px.height]));
     const rp = res.px.readRect(29, 0, 1, 1).data;   // the file's magenta corner (0, 0) lands at (29, 0) after a clockwise turn
     if (!(rp[0] > 200 && rp[2] > 200 && rp[1] < 60)) throw new Error("the restored result is not turned: " + Array.from(rp));
-    await ed.undoStep(); await ed.undoStep();   // the loaded selection, the turn (a restored result is no step; the turn's undo drops it)
+    await ed.undoStep(); await ed.undoStep(); await ed.undoStep();   // the restored result (a step of its own), the loaded selection, the turn
     if (ed.width !== W || ed.height !== H) throw new Error("the undo left " + ed.width + " x " + ed.height);
     same(words(ed.basePx), before.base, "the base after the undo");
     same(words(ed.layers.find((l) => l.id === L1.id).px), before.l1, "the layer after the undo");
@@ -12423,6 +12726,31 @@ try {
     out.events = seen.map((x) => x.kind);
     out.ok = true;
 } finally { host.off("geometry", onGeom); await run("close_document", { doc: d.id, force: true }); }
+return out;
+"""),
+    ("blur_keeps_half_transparent_alpha", """
+// review_full_2026-11-12 filters/blur-backing-raises-alpha: the blur of a constant is that constant, alpha included: a
+// uniform alpha-128 area stays at 128 (a backing with the source raised it to 192), and an opaque picture stays opaque
+// at every pixel, also a picture smaller than the blur's reach (its mirrored pad is mirrored again)
+const F = await import("./editor/inpaint_filters.js");
+const fx = await import("/plugins/effects/common.js");
+const film = await import("/plugins/film/common.js");
+const mk = (w, h, fill) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.fillStyle = fill; x.fillRect(0, 0, w, h); return c; };
+const read = (c) => { const x = c.getContext ? c.getContext("2d") : null; return x.getImageData(0, 0, c.width, c.height).data; };
+const out = {};
+const blurs = { editor: (c, r) => F.applyFilter("blur", c, { radius: r }, { scale: 1, cpu: true }), effects: (c, r) => fx.blur(c, r), film: (c, r) => film.blur(c, r) };
+for (const [name, blur] of Object.entries(blurs)) {
+    const half = read(blur(mk(200, 150, "rgba(200,100,50,0.5)"), 6));
+    const a = half[(75 * 200 + 100) * 4 + 3], edge = half[(2 * 200 + 2) * 4 + 3];
+    if (Math.abs(a - 128) > 1 || Math.abs(edge - 128) > 1) throw new Error(name + ": a uniform alpha-128 area came out at " + a + " (centre), " + edge + " (corner)");
+    for (const [w, h, r] of [[300, 200, 4], [300, 200, 25], [40, 30, 30], [7, 5, 12]]) {
+        const d = read(blur(mk(w, h, "rgb(30,160,90)"), r));
+        let min = 255;
+        for (let i = 3; i < d.length; i += 4) if (d[i] < min) min = d[i];
+        if (min !== 255) throw new Error(name + ": an opaque " + w + " x " + h + " picture blurred by " + r + " has alpha down to " + min);
+    }
+    out[name] = { centre: a, corner: edge };
+}
 return out;
 """),
     ("filter_sizes_in_pixels_follow_a_resize", """
@@ -13412,7 +13740,7 @@ await run("close_document", { doc: d.id, force: true });
 return { align: fin.align, lastRowAlpha: last, insideAlpha: inside, k, calls };
 """),
     ("select_by_text_sends_the_inputs_the_node_requires", """
-// issue DenRakEiw/scumble#7 (2026-10-19): comfyui-rmbg's SAM3Segment now requires model_name, and the helper prompt
+// issue scumble-app/scumble#7 (2026-10-19): comfyui-rmbg's SAM3Segment now requires model_name, and the helper prompt
 // without it failed validation; the prompt gets every required input it left out at the node's own default, and an
 // older pack without the input is sent nothing more
 const d = await run("new_document");
@@ -13448,6 +13776,92 @@ if (a.prompt !== "the sky" || a.output_mode !== "Merged" || !Array.isArray(a.ima
 if (!b || "model_name" in b) throw new Error("an older pack got model_name: " + JSON.stringify(b));
 await run("close_document", { doc: d.id, force: true });
 return { current: a.model_name, older: Object.keys(b) };
+"""),
+    ("a_helper_job_comfyui_never_answers_ends_its_wait", """
+// issue scumble-app/scumble#15 (2026-11-17): SAM3 hung, ComfyUI was restarted, and the tab stayed on "Segmenting ..."
+// until Scumble was restarted; Cancel knew nothing of the job. A helper prompt's wait now ends on a Cancel, an
+// interrupt, a lost connection and a job the server no longer holds, and an output the socket missed is read from
+// /history (renderer/editor/host_helperwatch.js)
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 200, height: 120, doc: d.id });
+const { api } = await import("./editor/host.js");
+const types0 = host._types, queue0 = api.queuePrompt, fetch0 = api.fetchApi, server0 = host.server;
+let nextId = "";
+const held = new Set(), history = {}, posts = [];
+const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json" } });
+host._types = { ...(types0 || {}), InpaintCanvasLoadRef: { nodeData: { input: { required: {} } } }, InpaintCanvasMaskOut: { nodeData: { input: { required: {} } } },
+    SAM3Segment: { nodeData: { input: { required: { image: ["IMAGE"], prompt: ["STRING", { default: "" }], output_mode: [["Merged", "Separate"], { default: "Merged" }], confidence_threshold: ["FLOAT", { default: 0.5 }] } } } } };
+// the server takes each job and never answers it
+api.queuePrompt = async () => { held.add(nextId); return { prompt_id: nextId, node_errors: {} }; };
+api.fetchApi = async (path, init) => {
+    const m = (init && init.method) || "GET";
+    if (path === "/queue" && m === "GET") return json({ queue_running: [...held].map((id) => [0, id]), queue_pending: [] });
+    if (path.startsWith("/history/")) { const id = decodeURIComponent(path.slice(9)); return json(history[id] ? { [id]: history[id] } : {}); }
+    if (path.startsWith("/api/jobs/") || path === "/interrupt" || path === "/queue") { posts.push(m + " " + path); return json({ cancelled: true }); }
+    return fetch0.call(api, path, init);
+};
+const start = async (id) => {
+    nextId = id; ed.segInput.value = "the sky";
+    await ed.segmentByText();
+    if (!ed.segmentPending || !ed.segBtn.disabled) throw new Error(id + ": the selection did not start: " + ed.status);
+};
+const free = (what) => { if (ed.segmentPending || ed.segBtn.disabled) throw new Error(what + ": the document still waits: " + ed.status); };
+const until = async (fn, ms) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) return false; await wait(100); } return true; };
+const mask = (name) => ({ inpaint_mask: [{ filename: name, purpose: "segment", canvas_node: String(ed.node.id) }] });
+const out = {};
+try {
+    // a Cancel: the job is taken off ComfyUI by its id, the document is free at once, and its late mask lands nowhere
+    await start("h15-cancel");
+    const c = await run("cancel_run", { doc: d.id });
+    free("cancel_run");
+    if (c.cancelled.length !== 1 || c.cancelled[0].label !== "Selection by text" || !/^Selection by text cancelled/.test(ed.status)) throw new Error("cancel_run: " + JSON.stringify(c) + " / " + ed.status);
+    if (!posts.some((p) => p === "POST /api/jobs/h15-cancel/cancel")) throw new Error("the job was not taken off the server: " + posts.join(", "));
+    const said = ed.status;
+    api.dispatch("executed", { prompt_id: "h15-cancel", node: "seg_out", output: mask("late.png") });
+    await wait(200);
+    if (ed.status !== said) throw new Error("a cancelled job's late mask was taken: " + ed.status);
+    out.cancel = ed.status;
+    // an interrupt on the server
+    await start("h15-int");
+    api.dispatch("execution_interrupted", { prompt_id: "h15-int" });
+    free("interrupt");
+    if (!/was interrupted on your ComfyUI/.test(ed.status)) throw new Error("interrupt: " + ed.status);
+    // a job that ended while the socket was away: its output is in /history and goes to the editor as its event would
+    await start("h15-hist");
+    held.delete("h15-hist");
+    history["h15-hist"] = { outputs: { seg_out: mask("missing.png") }, status: { messages: [] } };
+    api.dispatch("execution_success", { prompt_id: "h15-hist" });
+    if (!(await until(() => !ed.segmentPending, 6000))) throw new Error("history: the wait did not end: " + ed.status);
+    if (!host._helperAnswered.has("h15-hist")) throw new Error("history: the output was not handed on: " + ed.status);
+    await until(() => !/^Segmenting/.test(ed.status || ""), 5000);
+    // the connection lost: the server the job was queued on is disconnected
+    host.setServerStatus({ state: "connected", url: "http://h15.invalid:8188" });
+    await start("h15-lost");
+    await wait(1200);   // the watch has seen the job on that server
+    host.setServerStatus({ state: "disconnected", url: "http://h15.invalid:8188" });
+    if (!(await until(() => !ed.segmentPending, 4000))) throw new Error("lost: the wait did not end: " + ed.status);
+    free("lost");
+    if (!/the connection to your ComfyUI was lost/.test(ed.status) || ed.statusKind !== "error") throw new Error("lost: " + ed.status + " (" + ed.statusKind + ")");
+    host.setServerStatus(server0);
+    // ComfyUI restarted: its queue and its history know nothing of the job
+    await start("h15-gone");
+    const row = await until(() => host.runsOf(ed).some((t) => t.helper && t.helper.id === "h15-gone"), 4000);
+    if (!row) throw new Error("the job got no row in the title row");
+    held.clear();
+    if (!(await until(() => !ed.segmentPending, 15000))) throw new Error("gone: the wait did not end: " + ed.status);
+    free("gone");
+    if (!/no longer holds its job/.test(ed.status) || ed.statusKind !== "error") throw new Error("gone: " + ed.status + " (" + ed.statusKind + ")");
+    if (host.runsOf(ed).length) throw new Error("gone: a row stayed in the title row");
+    if (host.generateNewBlocked(ed)) throw new Error("gone: the document is still held: " + host.generateNewBlocked(ed));
+    out.gone = ed.status;
+} finally {
+    host._types = types0; api.queuePrompt = queue0; api.fetchApi = fetch0; host.setServerStatus(server0);
+    ed.segmentPending = null; ed.segBtn.disabled = false;
+    await run("close_document", { doc: d.id, force: true });
+}
+return out;
 """),
     ("the_size_ceiling_refuses_before_it_costs", """
 const d = await run("new_document");
@@ -13930,6 +14344,778 @@ if (releaseDelta !== 1 || memAfterReleaseMB <= 0 || memAfterReleaseMB > 3) {
     throw new Error("window release check failed: " + JSON.stringify({ releaseDelta, memAfterReleaseMB }));
 }
 return { rustGrowBounds, rustShrinkBounds, rustGrowCalls, jsGrowCalls, releaseDelta, memAfterReleaseMB };
+"""),
+    # review 2026-11-12 (lane editor-a): canvas-core/ask-second-question-orphans-first. A second question (Frequency
+    # Separation from the native menu over an open dialog) answers the first with null and leaves one backdrop
+    ("a_second_question_closes_the_first", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+let first = "pending";
+ed.ask({ title: "one", message: "first" }).then((v) => { first = v === null ? "null" : "an answer"; });
+const second = ed.ask({ title: "two", message: "second" });
+await wait(50);
+const open = ed.root.querySelectorAll(".ipc-ask").length;
+ed.closeAsk();
+await second;
+await wait(20);
+const out = { first, open, left: ed.root.querySelectorAll(".ipc-ask").length, askOpen: !!ed.askOpen };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.first !== "null" || out.open !== 1 || out.left !== 0 || out.askOpen) throw new Error("the first question was orphaned: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-core/loadfile-during-setvalue-mixes-documents: a picture opened into a tab whose document is still being
+    # restored (setValue, seconds at 15k) waits instead of landing between the restore's steps
+    ("an_open_during_a_restore_waits_for_it", """
+const src = await run("new_document");
+const es = ednow(src.id);
+host.shell.activate(es);
+await run("new_canvas", { width: 400, height: 300, doc: src.id });
+for (const r of [[20, 20, 80, 60], [150, 100, 90, 70]]) {
+    await run("add_paint_layer", { doc: src.id });
+    await run("select_rect", { x: r[0], y: r[1], w: r[2], h: r[3], doc: src.id });
+    es.fillSelection();
+}
+await run("select_none", { doc: src.id });
+await es.syncLayers();
+const state = es.getValue();
+const nLayers = es.layers.length;
+const dst = await run("new_document");
+const ed = ednow(dst.id);
+host.shell.activate(ed);
+const c = document.createElement("canvas"); c.width = 64; c.height = 48;
+c.getContext("2d").fillStyle = "#3080ff"; c.getContext("2d").fillRect(0, 0, 64, 48);
+const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+const restoring = ed.setValue(state);              // not awaited: the open comes while it runs
+const wasLoading = !!ed._loading;
+await ed.loadFile(new File([blob], "other.png", { type: "image/png" }));
+const said = ed.status;
+await restoring;
+for (let i = 0; i < 100 && ed._loading; i++) await wait(50);
+const out = { wasLoading, said, size: [ed.width, ed.height], layers: ed.layers.length, want: nLayers };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: dst.id, force: true });
+await run("close_document", { doc: src.id, force: true });
+if (!out.wasLoading) throw new Error("setValue was not loading when the open came: " + JSON.stringify(out));
+if (!/still loading/.test(out.said || "")) throw new Error("the open did not wait for the restore: " + JSON.stringify(out));
+if (out.size[0] !== 400 || out.size[1] !== 300 || out.layers !== nLayers) throw new Error("the tab holds a mix of the two: " + JSON.stringify(out));
+return out;
+"""),
+    # tiles/flatten-commits-stale-composite: an edit that lands while Flatten encodes and uploads (here a layer added in
+    # the middle of its wait) is not dropped: Flatten refuses and says so
+    ("flatten_refuses_when_the_picture_changes_during_its_wait", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 320, height: 240, doc: doc.id });
+await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 30, y: 30, w: 100, h: 80, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+const base0 = ed.base, n0 = ed.undo.length;
+let added = null;
+const orig = ed.encodeComposite;
+ed.encodeComposite = async function (...args) {
+    const r = await orig.apply(this, args);
+    added = this.addPaintLayer();                    // a result or a new layer landing during the wait
+    return r;
+};
+try { await ed.flattenNow(); } finally { delete ed.encodeComposite; }
+const out = { kept: !!added && ed.layers.includes(added), baseKept: ed.base === base0, layers: ed.layers.length, said: ed.status, flattenPushed: ed.undo.some((s) => s.label === "Flatten") };
+// and without an edit it flattens as before
+await ed.flattenNow();
+out.flattenedAfter = ed.layers.length === 0 && ed.base !== base0;
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (!out.kept || !out.baseKept || out.flattenPushed || !/changed while/.test(out.said || "")) throw new Error("Flatten dropped what landed during its wait: " + JSON.stringify(out));
+if (!out.flattenedAfter) throw new Error("a plain Flatten did not flatten: " + JSON.stringify(out));
+return out;
+"""),
+    # review 2026-11-16 (nice) tiles/flatten-overwrites-composite-version: a layer hidden (no history step, only the
+    # composite moves) while Flatten encodes is not baked in: Flatten refuses, the layers stay
+    ("flatten_refuses_when_a_layer_is_hidden_during_its_encode", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 320, height: 240, doc: doc.id });
+const L = await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 30, y: 30, w: 100, h: 80, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+const base0 = ed.base;
+const orig = ed.encodeComposite;
+ed.encodeComposite = async function (...args) {
+    const r = await orig.apply(this, args);
+    const l = this.layers.find((x) => x.id === L.id);
+    l.visible = false;
+    this.uploaded.baseHash = null;   // what the eye does: the composite moves, no history step
+    return r;
+};
+try { await ed.flattenNow(); } finally { delete ed.encodeComposite; }
+const out = { layers: ed.layers.length, baseKept: ed.base === base0, said: ed.status, flattenPushed: ed.undo.some((s) => s.label === "Flatten") };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.layers !== 1 || !out.baseKept || out.flattenPushed || !/changed while/.test(out.said || "")) throw new Error("Flatten baked in a layer hidden during its encode: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-tools/bucket-fill-untracked-undo-race: Ctrl+Z pressed while the bucket floods waits for the fill and takes
+    # it back; the step below and its redo are not lost
+    ("an_undo_during_a_bucket_fill_waits_for_it", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 10, y: 10, w: 60, h: 40, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+const below = ed.undo[ed.undo.length - 1].label;
+let undoing = null;
+const orig = ed.floodRegion;
+ed.floodRegion = async function (...args) {
+    const r = await orig.apply(this, args);
+    undoing = this.undoStep();                       // Ctrl+Z while the flood runs
+    await wait(80);
+    return r;
+};
+ed.fillOpts = { tolerance: 32, contiguous: true, sample: "image" };
+try { await ed.bucketFill(200, 150); } finally { delete ed.floodRegion; }
+await undoing;
+await wait(50);
+const out = { below, top: ed.undo.length ? ed.undo[ed.undo.length - 1].label : null, redo: ed.redo.map((s) => s.label) };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.top !== below || out.redo.length !== 1 || out.redo[0] !== "Bucket fill") throw new Error("the undo did not wait for the fill: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-tools/extend-drops-hidden-layers (and the noise border): Extend keeps a hidden layer as a layer moved by the
+    # offset; the noise fills the border, the picture keeps its pixels
+    ("extend_keeps_hidden_layers_moved_with_the_picture", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+const H = await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 40, y: 30, w: 50, h: 40, doc: doc.id });
+ed.fillSelection();
+await run("set_layer", { doc: doc.id, layer: H.id, visible: false });
+const V = await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 150, y: 100, w: 30, h: 30, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+const fill0 = ed.extendFillSel ? ed.extendFillSel.value : null;
+if (ed.extendFillSel) ed.extendFillSel.value = "noise";
+try { await ed.extendCanvasNow({ top: 20, right: 10, bottom: 30, left: 25 }); } finally { if (ed.extendFillSel) ed.extendFillSel.value = fill0; }
+const hl = ed.layers.find((l) => l.id === H.id);
+const px = (p, x, y) => Array.from(p.readRect(x, y, 1, 1).data);
+const out = { size: [ed.width, ed.height], kept: !!hl, hidden: hl ? !hl.visible : null, visibleGone: !ed.layers.some((l) => l.id === V.id), said: ed.status };
+if (hl) { out.hiddenBox = [hl.x, hl.y, hl.w, hl.h]; out.movedPixel = px(hl.px, 40 + 25 - hl.x + 5, 30 + 20 - hl.y + 5); out.oldPlace = px(hl.px, 40 - hl.x + 2, 30 - hl.y + 2); }
+const b = ed.base.px;
+out.border = px(b, 3, 3); out.borderRight = px(b, ed.width - 2, 100); out.inside = px(b, 25 + 5, 20 + 5);
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (!out.kept || !out.hidden || !out.visibleGone) throw new Error("Extend dropped the hidden layer: " + JSON.stringify(out));
+if (out.movedPixel[3] !== 255 || out.oldPlace[3] !== 0) throw new Error("the hidden layer did not move with the picture: " + JSON.stringify(out));
+if (out.border[3] !== 255 || out.borderRight[3] !== 255) throw new Error("the noise left the border empty: " + JSON.stringify(out));
+if (out.inside.slice(0, 3).some((v) => v !== 255)) throw new Error("the picture is not white where it was: " + JSON.stringify(out));
+if (!/hidden layer/.test(out.said || "")) throw new Error("the status does not name the hidden layer: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-tools/noop-click-pushes-undo-clears-redo: a click with the transform tool that moves nothing pushes no step,
+    # so the redo of the step before stays
+    ("a_click_that_moves_nothing_keeps_the_redo", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 10, y: 10, w: 200, h: 150, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+await ed.undoStep();                                 // the deselect goes to redo
+const redo0 = ed.redo.map((s) => s.label), undo0 = ed.undo.length;
+ed.setTool("transform");
+ed.draw();
+const rect = ed.canvas.getBoundingClientRect();
+const client = (ix, iy) => { const [sx, sy] = ed.imageToScreen(ix, iy); return { clientX: rect.left + sx * rect.width / ed.canvas.width, clientY: rect.top + sy * rect.height / ed.canvas.height }; };
+const ev = (type, ix, iy) => new PointerEvent(type, Object.assign({ bubbles: true, cancelable: true, pointerId: 31, pointerType: "mouse", isPrimary: true, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1 }, client(ix, iy)));
+ed.canvas.dispatchEvent(ev("pointerdown", 100, 80));
+await wait(30);
+ed.canvas.dispatchEvent(ev("pointerup", 100, 80));
+await wait(30);
+const out = { redo0, redo: ed.redo.map((s) => s.label), undo: ed.undo.length - undo0 };
+// a real drag still moves and pushes its step
+ed.canvas.dispatchEvent(ev("pointerdown", 100, 80));
+ed.canvas.dispatchEvent(ev("pointermove", 120, 90));
+ed.canvas.dispatchEvent(ev("pointerup", 120, 90));
+await wait(30);
+out.dragPushed = ed.undo.length - undo0;
+ed.setTool("brush");
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.redo.length !== 1 || out.undo !== 0) throw new Error("a click that moved nothing pushed a step: " + JSON.stringify(out));
+if (out.dragPushed !== 1) throw new Error("a drag did not push its move: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-tools/noop-steps-left-after-1b2f05d7: a smudge click (it writes nothing before its first move) and a click on a
+    # handle of a pending rotation (it scales nothing) push no step either; a drag of each still does
+    ("a_smudge_or_rotate_handle_click_keeps_the_redo", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 10, y: 10, w: 200, h: 150, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+await ed.undoStep();                                 // the deselect goes to redo
+const redo0 = ed.redo.map((s) => s.label), undo0 = ed.undo.length;
+ed.draw();
+const rect = ed.canvas.getBoundingClientRect();
+const client = (ix, iy) => { const [sx, sy] = ed.imageToScreen(ix, iy); return { clientX: rect.left + sx * rect.width / ed.canvas.width, clientY: rect.top + sy * rect.height / ed.canvas.height }; };
+const ev = (type, ix, iy) => new PointerEvent(type, Object.assign({ bubbles: true, cancelable: true, pointerId: 32, pointerType: "mouse", isPrimary: true, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1 }, client(ix, iy)));
+const click = async (x, y) => { ed.canvas.dispatchEvent(ev("pointerdown", x, y)); await wait(30); ed.canvas.dispatchEvent(ev("pointerup", x, y)); await wait(30); };
+const drag = async (x, y, x1, y1) => { ed.canvas.dispatchEvent(ev("pointerdown", x, y)); ed.canvas.dispatchEvent(ev("pointermove", (x + x1) / 2, (y + y1) / 2)); ed.canvas.dispatchEvent(ev("pointermove", x1, y1)); ed.canvas.dispatchEvent(ev("pointerup", x1, y1)); await wait(30); };
+const out = { redo0 };
+ed.smudgeOpts.mode = "smudge";
+ed.setTool("smudge");
+await click(100, 80);
+out.smudgeClick = { redo: ed.redo.length, undo: ed.undo.length - undo0 };
+ed.setTool("transform");
+ed.startPending("rotate");
+const L = ed.activeLayer();
+await click(L.x + L.w, L.y + L.h);                   // the bottom right handle
+out.rotateClick = { pending: !!ed.pending, redo: ed.redo.length, undo: ed.undo.length - undo0 };
+await drag(L.x + L.w, L.y + L.h, L.x + L.w - 30, L.y + L.h - 20);
+out.rotateDrag = { undo: ed.undo.length - undo0, top: ed.undo[ed.undo.length - 1].label };
+ed.cancelPending();
+ed.setTool("smudge");
+await drag(60, 60, 140, 100);
+out.smudgeDrag = { undo: ed.undo.length - undo0, top: ed.undo[ed.undo.length - 1].label };
+ed.setTool("brush");
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.smudgeClick.redo !== 1 || out.smudgeClick.undo !== 0) throw new Error("a smudge click pushed a step: " + JSON.stringify(out));
+if (!out.rotateClick.pending || out.rotateClick.redo !== 1 || out.rotateClick.undo !== 0) throw new Error("a click on a rotation's handle pushed a step: " + JSON.stringify(out));
+if (out.rotateDrag.undo !== 1 || out.rotateDrag.top !== "Scale") throw new Error("a drag of a rotation's handle did not push its step: " + JSON.stringify(out));
+if (out.smudgeDrag.undo !== 2 || out.smudgeDrag.top !== "Smudge") throw new Error("a smudge drag did not push its step: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-select/selection-from-layer-full-canvas-and-filter-wipe: Selection > Layer reads the layer's box in bands (a
+    # layer moved partly off the picture gives exactly its opaque part on it), and a filter layer without pixels is refused
+    # with the selection kept
+    ("selection_from_layer_takes_its_box_and_refuses_a_filter", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 300, height: 200, doc: doc.id });
+const P = await run("add_paint_layer", { doc: doc.id });
+await run("select_rect", { x: 20, y: 30, w: 100, h: 60, doc: doc.id });
+ed.fillSelection();
+await run("select_none", { doc: doc.id });
+const pid = P.id || ed.activeLayerId;
+await run("set_layer", { layer: pid, x: -40, y: 10, doc: doc.id });
+const undo0 = ed.undo.length;
+const r = await run("select_from_layer", { layer: pid, doc: doc.id });
+const a = ed.sel.readRect(0, 0, 300, 200).data;
+let wrong = 0, on = 0;
+for (let y = 0; y < 200; y++) for (let x = 0; x < 300; x++) {
+    const v = a[(y * 300 + x) * 4 + 3], want = x < 80 && y >= 40 && y < 100 ? 255 : 0;
+    if (v) on++;
+    if (v !== want) wrong++;
+}
+const out = { r, wrong, on, steps: ed.undo.length - undo0, top: ed.undo[ed.undo.length - 1].label };
+await run("select_rect", { x: 200, y: 20, w: 50, h: 40, doc: doc.id });
+const F = await run("add_filter", { type: "levels", doc: doc.id });
+const before = ed.undo.length;
+await run("select_from_layer", { layer: F.id || ed.activeLayerId, doc: doc.id });
+out.filter = { steps: ed.undo.length - before, bounds: ed.getBounds(), said: ed.status };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.wrong || out.on !== 80 * 60) throw new Error("the selection is not the layer's opaque part on the picture: " + JSON.stringify(out));
+if (out.steps !== 1 || out.top !== "Selection from layer") throw new Error("not one step: " + JSON.stringify(out));
+const fb = out.filter.bounds;
+if (out.filter.steps !== 0 || !fb || fb[0] !== 200 || fb[1] !== 20 || !/filter layer/.test(out.filter.said || "")) throw new Error("a filter layer wiped the selection or was not refused: " + JSON.stringify(out));
+return out;
+"""),
+    # canvas-tools/stale-text-undo-snapshot: focusing the text field and leaving it without typing keeps no step; a later
+    # edit through the field is its own step, so its undo does not take back the Bold made in between
+    ("a_text_field_left_unchanged_keeps_no_stale_step", """
+const doc = await run("new_document");
+const ed = ednow(doc.id);
+host.shell.activate(ed);
+await run("new_canvas", { width: 400, height: 200, doc: doc.id });
+const T = await run("add_text", { doc: doc.id, text: "abc", x: 20, y: 20, size: 30 });
+await wait(300);
+ed.activeLayerId = T.id; ed.renderLayers(); await wait(50);
+const field = () => Array.from(ed.root.querySelectorAll(".ipc-text textarea")).find((t) => t.value === "abc" || t.value === "abcd");
+let ta = field();
+if (!ta) throw new Error("no text field for the layer");
+ta.dispatchEvent(new FocusEvent("focus")); ta.dispatchEvent(new FocusEvent("blur"));      // in and out, nothing typed
+Array.from(ta.closest(".ipc-text").querySelectorAll("button")).find((b) => b.title === "Bold").click();
+await wait(300);
+ta = field();
+ta.dispatchEvent(new FocusEvent("focus"));
+ta.value = "abcd"; ta.dispatchEvent(new Event("input")); ta.dispatchEvent(new Event("change")); ta.dispatchEvent(new FocusEvent("blur"));
+await wait(300);
+const labels = ed.undo.slice(-2).map((s) => s.label);
+await ed.undoStep();
+await wait(300);
+const L = ed.layers.find((l) => l.id === T.id);
+const out = { labels, content: L.text.content, bold: !!L.text.bold, top: ed.undo.length ? ed.undo[ed.undo.length - 1].label : null };
+host.shell.activate(ednow(window.__t));
+await run("close_document", { doc: doc.id, force: true });
+if (out.content !== "abc" || !out.bold || out.top !== "Bold") throw new Error("the text edit's undo took back more than the edit: " + JSON.stringify(out));
+return out;
+"""),
+    # item 61 (docs/PLAN_0_1_57.md): Layer > Add Contact Shadow. An opaque rectangle on the white canvas gets a multiply
+    # layer directly under it, darkest right under its bottom edge, nothing far away or up behind it; the rectangle is not
+    # touched and one undo takes the shadow away. A depth map farther than the foot fades it; the dialog's preview leaves
+    # nothing behind on Cancel and Apply makes one step; the refusals answer as errors
+    ("contact_shadow_under_a_cut_out", """
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+const doc = d.id;
+const out = { tiles: !!ed.tileMode };
+const keepDepth = ed.maps ? ed.maps.depth : undefined;
+try {
+    await run("new_canvas", { width: 800, height: 400, doc });
+    const c = document.createElement("canvas"); c.width = 200; c.height = 100;
+    const x = c.getContext("2d"); x.fillStyle = "#c04020"; x.fillRect(0, 0, 200, 100);
+    const L0 = ed.addLayer({ name: "Box", kind: "paint", px: ed.pixels.Layer.fromCanvas(c), x: 300, y: 150, w: 200, h: 100, dirty: true });
+    // an undo puts copies of the layers back: the rectangle is looked up by its id each time
+    const live = () => ed.layers.find((l) => l.id === L0.id);
+    const live2 = (l) => ed.layers.find((x) => x.id === l.id) || l;
+    let L = L0;
+    const own = () => Array.from(live().px.readRect(0, 0, 200, 100).data).join(",");
+    const before = own(), place = [L.x, L.y, L.w, L.h].join(",");
+    const n0 = ed.layers.length, u0 = ed.undo.length;
+    const r = await run("contact_shadow", { layer: L.id, doc });
+    const S = ed.layers.find((l) => l.id === r.id);
+    if (!S) throw new Error("contact_shadow made no layer: " + JSON.stringify(r));
+    // the shadow's alpha at an image pixel (0 outside its box)
+    const a = (X, Y) => (X < S.x || Y < S.y || X >= S.x + S.w || Y >= S.y + S.h ? 0 : S.px.readRect(Math.floor((X - S.x) * S.px.width / S.w), Math.floor((Y - S.y) * S.px.height / S.h), 1, 1).data[3]);
+    const col = []; for (let y = 230; y < 320; y++) col.push(a(400, y));
+    let best = -1, at = -1; for (let y = 250; y < 320; y++) { const v = a(400, y); if (v > best) { best = v; at = y; } }
+    out.made = { name: S.name, index: ed.layers.indexOf(S), source: ed.layers.indexOf(L), blend: S.blend, opacity: S.opacity, kind: S.kind, box: [S.x, S.y, S.w, S.h], best, at, ms: r.ms };
+    if (S.name !== "Box shadow" || S.blend !== "multiply" || S.kind !== "paint" || Math.abs(S.opacity - 0.8) > 1e-9) throw new Error("the shadow layer: " + JSON.stringify(out.made));
+    if (ed.layers.indexOf(S) !== ed.layers.indexOf(live()) - 1 || ed.layers.length !== n0 + 1) throw new Error("the shadow is not directly under the layer: " + JSON.stringify(ed.layers.map((l) => l.name)));
+    if (at > 252 || best < 200) throw new Error("the darkest place is not right under the bottom edge: " + JSON.stringify(out.made) + " column " + col.join(" "));
+    // it fades with the distance, and is nothing far below, far beside, or up behind the box
+    if (!(a(400, 251) > a(400, 265) && a(400, 265) > a(400, 280) && a(400, 280) > 0)) throw new Error("the shadow does not fade away from the foot: " + col.join(" "));
+    out.far = [a(400, 330), a(400, 390), a(100, 255), a(700, 255), a(400, 170), a(400, 200)];
+    if (out.far.some((v) => v !== 0)) throw new Error("the shadow reaches too far: " + JSON.stringify(out.far));
+    const rgb = Array.from(S.px.readRect(Math.floor((400 - S.x) * S.px.width / S.w), Math.floor((252 - S.y) * S.px.height / S.h), 1, 1).data);
+    if (rgb[0] || rgb[1] || rgb[2]) throw new Error("the shadow is not black: " + rgb);
+    L = live();
+    if (own() !== before || [L.x, L.y, L.w, L.h].join(",") !== place) throw new Error("the rectangle changed");
+    if (ed.undo.length !== u0 + 1 || ed.undo[ed.undo.length - 1].label !== "Contact shadow") throw new Error("not one undo step: " + JSON.stringify(ed.undo.slice(u0).map((s) => s.label)));
+    await run("undo", { doc });
+    if (ed.layers.some((l) => l.id === S.id) || ed.layers.length !== n0 || !ed.layers.some((l) => l.id === L.id)) throw new Error("undo did not take the shadow away: " + JSON.stringify(ed.layers.map((l) => l.name)));
+    if (own() !== before) throw new Error("undo changed the rectangle");
+    // the parameters: a longer reach goes farther, a skew to the right shifts the far end
+    const r2 = await run("contact_shadow", { layer: L.id, distance: 80, softness: 0, skew: 100, opacity: 0.5, doc });
+    const S2 = ed.layers.find((l) => l.id === r2.id);
+    const b = (X, Y) => (X < S2.x || Y < S2.y || X >= S2.x + S2.w || Y >= S2.y + S2.h ? 0 : S2.px.readRect(Math.floor((X - S2.x) * S2.px.width / S2.w), Math.floor((Y - S2.y) * S2.px.height / S2.h), 1, 1).data[3]);
+    out.params = { opacity: S2.opacity, box: [S2.x, S2.y, S2.w, S2.h], right: b(540, 300), left: b(320, 300) };
+    if (S2.opacity !== 0.5 || !(S2.y + S2.h > 320) || !(out.params.right > 0) || out.params.left !== 0) throw new Error("distance / skew / opacity: " + JSON.stringify(out.params));
+    await run("undo", { doc });
+    // a depth map: the ground right of x 450 lies far behind the foot, the shadow fades there and stays on the left
+    const dd = new Uint16Array(800 * 400);
+    for (let y = 0; y < 400; y++) for (let X = 0; X < 800; X++) dd[y * 800 + X] = Math.round(65535 * (y >= 245 && X >= 450 ? 0.9 : 0.3));
+    ed.maps = ed.maps || {};
+    ed.maps.depth = { data: dd, w: 800, h: 400 };
+    const r3 = await run("contact_shadow", { layer: L.id, doc });
+    const S3 = ed.layers.find((l) => l.id === r3.id);
+    const c3 = (X, Y) => (X < S3.x || Y < S3.y || X >= S3.x + S3.w || Y >= S3.y + S3.h ? 0 : S3.px.readRect(Math.floor((X - S3.x) * S3.px.width / S3.w), Math.floor((Y - S3.y) * S3.px.height / S3.h), 1, 1).data[3]);
+    out.depth = { near: c3(350, 252), far: c3(480, 252), status: r3.status };
+    if (!(out.depth.near > 150) || out.depth.far !== 0 || !/depth map/.test(r3.status)) throw new Error("the depth map does not fade the shadow: " + JSON.stringify(out.depth));
+    await run("undo", { doc });
+    ed.maps.depth = keepDepth;
+    // refusals: a filter layer, a layer with nothing opaque
+    const f = await run("add_filter", { type: "grain", doc });
+    const rf = await commands.call("contact_shadow", { layer: f.id, doc });
+    const E = ed.addLayer({ name: "Empty", kind: "paint", px: ed.pixels.Layer.empty(800, 400), x: 0, y: 0, w: 800, h: 400, dirty: true });
+    const re = await commands.call("contact_shadow", { layer: E.id, doc });
+    out.refused = [rf.ok ? "made" : rf.error, re.ok ? "made" : re.error];
+    if (rf.ok || !/filter layer/.test(rf.error) || re.ok || !/no opaque part/.test(re.error)) throw new Error("refusals: " + JSON.stringify(out.refused));
+    // the dialog: its preview is drawn over the screen only, never a layer: the document (getValue, the layer list) holds
+    // none while it is open, a step taken meanwhile (an agent's command) and its undo bring none back; Cancel leaves
+    // nothing, Apply makes one step
+    const u1 = ed.undo.length, n1 = ed.layers.length;
+    L = live();
+    const button = (label) => Array.from(ed.askOpen.querySelectorAll("button")).find((x) => x.textContent === label);
+    let p = ed.contactShadowDialog(L);
+    await wait(150);
+    const ov = ed._shadowOverlay, ovh = ov ? ov.h : 0;
+    const docNow = JSON.stringify(ed.getValue());
+    if (!ed.askOpen || !ov || ed.layers.length !== n1 || ed.undo.length !== u1 || /shadow/i.test(docNow)) throw new Error("the dialog's preview is not a screen overlay alone: " + JSON.stringify({ ask: !!ed.askOpen, overlay: !!ov, layers: ed.layers.map((l) => l.name), steps: ed.undo.length - u1, inDoc: /shadow/i.test(docNow), status: ed.status }));
+    const slider = ed.askOpen.querySelector("input[type=range]");
+    slider.value = "60"; slider.dispatchEvent(new Event("input"));
+    await wait(200);
+    if (!ed._shadowOverlay || !(ed._shadowOverlay.h > ovh + 20)) throw new Error("the preview did not follow the distance: " + JSON.stringify([ovh, ed._shadowOverlay && ed._shadowOverlay.h]));
+    await run("select_rect", { x: 10, y: 10, w: 50, h: 50, doc });
+    button("Cancel").click();
+    if ((await p) !== null || ed._shadowOverlay || ed.layers.length !== n1) throw new Error("Cancel left something: " + JSON.stringify(ed.layers.map((l) => l.name)));
+    await run("undo", { doc });
+    if (ed.layers.length !== n1 || ed.layers.some((l) => /shadow/i.test(l.name)) || ed.undo.length !== u1) throw new Error("the undo of a step taken during the dialog brought something back: " + JSON.stringify(ed.layers.map((l) => l.name)));
+    p = ed.contactShadowDialog(L);
+    await wait(150);
+    button("Apply").click();
+    const made = await p;
+    out.dialog = { made: made && made.name, layers: ed.layers.length - n1, steps: ed.undo.length - u1, label: ed.undo[ed.undo.length - 1].label };
+    if (!made || ed.layers.length !== n1 + 1 || ed.undo.length !== u1 + 1 || out.dialog.label !== "Contact shadow" || ed._shadowOverlay) throw new Error("Apply: " + JSON.stringify(out.dialog));
+    if (ed.layers.indexOf(made) !== ed.layers.indexOf(live()) - 1) throw new Error("the dialog's shadow is not under the layer");
+    await run("undo", { doc });
+    // the review's must: the widest parameters on a tall layer stay within the grid's cap and land in seconds (they
+    // asked for a grid of about 13,000 x 14,000 cells before); the preview at the same values too
+    await run("remove_layer", { layer: E.id, doc });
+    await run("remove_layer", { layer: f.id, doc });
+    const tall = document.createElement("canvas"); tall.width = 120; tall.height = 380;
+    tall.getContext("2d").fillRect(0, 0, 120, 380);
+    const T = ed.addLayer({ name: "Tall", kind: "paint", px: ed.pixels.Layer.fromCanvas(tall), x: 60, y: 10, w: 120, h: 380, dirty: true });
+    const big = { distance: 300, softness: 100, skew: 100 };
+    const t0 = performance.now();
+    const rt = await commands.call("contact_shadow", { layer: T.id, ...big, doc });
+    const tBig = Math.round(performance.now() - t0);
+    const srcT = ed.shadowSource(live2(T), 2048), gT = ed.shadowGrid(srcT, big);
+    out.wide = { ok: rt.ok, ms: tBig, cells: gT.grid.w * gT.grid.h, error: rt.ok ? null : rt.error };
+    if (!rt.ok || tBig > 8000 || gT.grid.w * gT.grid.h > 4e6) throw new Error("the widest parameters: " + JSON.stringify(out.wide));
+    p = ed.contactShadowDialog(live2(T));
+    await wait(150);
+    for (const [i, v] of [[0, 300], [1, 100], [3, 100]]) { const s = ed.askOpen.querySelectorAll("input[type=range]")[i]; s.value = String(v); s.dispatchEvent(new Event("input")); }
+    await wait(1500);
+    out.wide.preview = !!ed._shadowOverlay;
+    if (!ed._shadowOverlay || ed.statusKind === "error") throw new Error("the preview at the widest parameters: " + ed.status);
+    button("Cancel").click();
+    await p;
+    await run("undo", { doc });
+    // tiles: the coverage is read from the region canvases, no display mirror of the whole layer is made
+    if (ed.tileMode) {
+        const Lp = live().px;
+        const had = !!Lp._mirror;
+        const rm = await run("contact_shadow", { layer: L.id, doc });
+        out.mirror = { before: had, after: !!live().px._mirror };
+        if (!had && live().px._mirror) throw new Error("the shadow made a display mirror of the whole layer");
+        await run("undo", { doc });
+        void rm;
+    }
+    // a clipped layer: its shadow never becomes the base it clips to. Clipped over a filter layer (a clip without
+    // effect): the shadow goes under the filter, which stays the target; clipped with nothing under it in its group: the
+    // shadow is clipped too and the clip stays without effect
+    const g = await run("add_filter", { type: "grain", doc });
+    const G = ed.layers.find((l) => l.id === g.id);
+    ed.layers.splice(ed.layers.indexOf(G), 1); ed.layers.splice(ed.layers.indexOf(live()), 0, G);
+    live().clip = true; ed.layersRestacked();
+    if (ed.clipTargetOf(live()) !== G || ed.clipBaseOf(live()) !== null) throw new Error("the clip over a filter is not set up");
+    const rc = await run("contact_shadow", { layer: L.id, doc });
+    const SC = ed.layers.find((l) => l.id === rc.id);
+    out.clip = { stack: ed.layers.map((l) => l.name), target: ed.clipTargetOf(live()) && ed.clipTargetOf(live()).name, base: ed.clipBaseOf(live()) && ed.clipBaseOf(live()).name };
+    if (ed.clipTargetOf(live()) !== ed.layers.find((l) => l.id === G.id) || ed.clipBaseOf(live()) !== null || ed.layers.indexOf(SC) >= ed.layers.indexOf(ed.layers.find((l) => l.id === G.id))) throw new Error("the shadow became the clipped layer's base: " + JSON.stringify(out.clip));
+    await run("undo", { doc });
+    await run("remove_layer", { layer: G.id, doc });
+    // with the filter gone the clipped box is the bottom layer: nothing to clip to
+    const B = live();
+    ed.layers.splice(ed.layers.indexOf(B), 1); ed.layers.unshift(B); ed.layersRestacked();
+    const rb = await run("contact_shadow", { layer: L.id, doc });
+    const SB = ed.layers.find((l) => l.id === rb.id);
+    out.clip.bottom = { stack: ed.layers.map((l) => l.name + (l.clip ? " (clip)" : "")), base: ed.clipBaseOf(live()) && ed.clipBaseOf(live()).name };
+    if (ed.clipBaseOf(live()) !== null || !SB.clip || ed.layers.indexOf(SB) !== ed.layers.indexOf(live()) - 1) throw new Error("the clip with nothing under it: " + JSON.stringify(out.clip.bottom));
+    await run("undo", { doc });
+} finally {
+    if (ed.askOpen) { const c = Array.from(ed.askOpen.querySelectorAll("button")).find((x) => x.textContent === "Cancel"); if (c) c.click(); }
+    if (ed.maps) ed.maps.depth = keepDepth;
+    host.shell.activate(ednow(window.__t) || host.editor);
+    await run("close_document", { doc, force: true });
+}
+return out;
+"""),
+    # item 62 (docs/PLAN_0_1_57.md, Florence-2): new layers named from a caption, the model stubbed (host.vlmModel,
+    # host.describeImage). A paste and a "Result" get the short name a moment later, no undo step, a later step's undo
+    # keeps it; a name typed meanwhile, a name that says something, the switch off, no model: nothing changes
+    ("florence2_names_new_layers", """
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+const doc = d.id;
+const out = { tiles: !!ed.tileMode };
+const keep = { vlmModel: host.vlmModel, describeImage: host.describeImage, autoName: host.helpers.autoName };
+const asked = [];
+let release = null;
+try {
+    await run("new_canvas", { width: 640, height: 400, doc });
+    host.vlmModel = () => ({ id: "florence2_base_ft", label: "Florence-2 base", kind: "vlm", present: true });
+    host.helpers.autoName = true;
+    host.describeImage = async (image, o) => { asked.push({ n: image.length, detailed: !!(o && o.detailed) }); if (release) await release.p; return { text: "A red apple on a wooden table.", provider: "stub" }; };
+    if (typeof ed.layerLanded !== "function") throw new Error("the app did not set the editor's layerLanded hook");
+    // a paste of the visible picture is "Paste n"
+    await run("select_rect", { x: 100, y: 50, width: 200, height: 150, doc });
+    ed.copySelection({ merged: true });
+    const u0 = ed.undo.length;
+    const P = ed.pasteClipboard();
+    out.pasted = P.name;
+    for (let i = 0; i < 50 && ed.layers.find((l) => l.id === P.id).name === out.pasted; i++) await wait(40);
+    const P1 = ed.layers.find((l) => l.id === P.id);
+    out.named = P1.name;
+    if (P1.name !== "Red apple on a wooden table") throw new Error("the paste was not named: " + JSON.stringify({ name: P1.name, asked }));
+    if (!asked.length || asked[0].n !== 768 * 768 * 4 || asked[0].detailed) throw new Error("the model's input: " + JSON.stringify(asked));
+    if (ed.undo.length !== u0) throw new Error("the name made an undo step: " + JSON.stringify(ed.undo.slice(u0).map((s) => s.label)));
+    const square = (name) => ed.addLayer({ name, kind: "result", px: ed.pixels.Layer.fromCanvas(Object.assign(document.createElement("canvas"), { width: 64, height: 64 })), x: 10, y: 10, w: 64, h: 64, dirty: true });
+    const hold = () => { let open; release = { p: new Promise((r) => { open = r; }) }; return () => { release = null; open(); }; };
+    const entered = async (n) => { for (let i = 0; i < 150 && asked.length === n; i++) await wait(20); if (asked.length === n) throw new Error("the stub was never asked"); };
+    // a layers step taken while the model runs holds the old name: its undo after the name landed keeps the new one
+    let open = hold();
+    const Q = square("Result 9");
+    let n = asked.length;
+    const pq = host.autoNameLayer(ed, Q, "result");
+    await entered(n);
+    await run("duplicate_layer", { layer: Q.id, doc });   // a layers step: it holds every layer's name
+    open();
+    await pq;
+    await run("undo", { doc });
+    out.afterUndo = ed.layers.find((l) => l.id === Q.id).name;
+    if (out.afterUndo !== "Red apple on a wooden table") throw new Error("an undo brought the old name back: " + out.afterUndo);
+    // a name typed while the model runs stays
+    open = hold();
+    const R = square("Result 7");
+    n = asked.length;
+    const pr = host.autoNameLayer(ed, R, "result");
+    await entered(n);
+    ed.layers.find((l) => l.id === R.id).name = "my apple";
+    open();
+    out.typed = [await pr, ed.layers.find((l) => l.id === R.id).name];
+    if (out.typed[0] !== null || out.typed[1] !== "my apple") throw new Error("a typed name was overwritten: " + JSON.stringify(out.typed));
+    const R2 = square("Result 8");
+    out.result = await host.autoNameLayer(ed, R2, "result");
+    if (out.result !== "Red apple on a wooden table") throw new Error("the result was not named: " + out.result);
+    // Cancel (cancel_run, a tab's close: host.cancelRuns): the name running and the one waiting never land
+    open = hold();
+    const A = square("Result 11"), B = square("Result 12");
+    n = asked.length;
+    const pa = host.autoNameLayer(ed, A, "result"), pb = host.autoNameLayer(ed, B, "result");
+    await entered(n);
+    host.cancelRuns(ed);
+    open();
+    out.cancelled = [await pa, await pb, asked.length - n, ed.layers.find((l) => l.id === A.id).name, ed.layers.find((l) => l.id === B.id).name];
+    if (out.cancelled[0] !== null || out.cancelled[1] !== null || out.cancelled[2] !== 1 || out.cancelled[3] !== "Result 11" || out.cancelled[4] !== "Result 12") throw new Error("a cancelled name landed: " + JSON.stringify(out.cancelled));
+    // a name that says something, the switch off, no model: left alone, nothing asked
+    const n0 = asked.length;
+    const K = ed.addLayer({ name: "jacket", kind: "image", px: ed.pixels.Layer.fromCanvas(Object.assign(document.createElement("canvas"), { width: 8, height: 8 })), x: 0, y: 0, w: 8, h: 8, dirty: true });
+    out.kept = [await host.autoNameLayer(ed, K, "reference")];
+    host.helpers.autoName = false;
+    out.kept.push(await host.autoNameLayer(ed, R2, "result"));
+    host.helpers.autoName = true;
+    host.vlmModel = () => null;
+    out.kept.push(await host.autoNameLayer(ed, P1, "paste"));
+    if (out.kept.some((v) => v !== null) || asked.length !== n0 || K.name !== "jacket") throw new Error("a name was replaced that should stay: " + JSON.stringify({ kept: out.kept, asked: asked.length - n0 }));
+} finally {
+    host.vlmModel = keep.vlmModel; host.describeImage = keep.describeImage; host.helpers.autoName = keep.autoName;
+    host.shell.activate(ednow(window.__t) || host.editor);
+    await run("close_document", { doc, force: true });
+}
+return out;
+"""),
+    # item 62: Describe selection (host.describeArea, MCP describe) with the model stubbed: the selection's box as
+    # 768 x 768, the text in the status line and with to_prompt in the prompt field; without the model a refusal that
+    # names the download
+    ("florence2_describe_selection", """
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+const doc = d.id;
+const out = { tiles: !!ed.tileMode };
+const keep = { vlmModel: host.vlmModel, describeImage: host.describeImage };
+const asked = [];
+try {
+    await run("new_canvas", { width: 600, height: 400, doc });
+    host.vlmModel = () => ({ id: "florence2_base_ft", label: "Florence-2 base", kind: "vlm", present: true });
+    host.describeImage = async (image, o) => {
+        // the picture's middle pixel: the selection's box is red, the rest white
+        const i = 4 * (384 * 768 + 384);
+        asked.push({ n: image.length, detailed: !!o.detailed, mid: [image[i], image[i + 1], image[i + 2]], timeoutMs: o.timeoutMs });
+        return { text: o.detailed ? "In this image we can see a red square." : "A red square.", seconds: 0.2, provider: "stub", model: "florence2_base_ft" };
+    };
+    await run("select_rect", { x: 200, y: 100, width: 120, height: 80, doc });
+    const c = document.createElement("canvas"); c.width = 600; c.height = 400;
+    const x = c.getContext("2d"); x.fillStyle = "#ffffff"; x.fillRect(0, 0, 600, 400); x.fillStyle = "#ff0000"; x.fillRect(200, 100, 120, 80);
+    ed.addLayer({ name: "Square", kind: "paint", px: ed.pixels.Layer.fromCanvas(c), x: 0, y: 0, w: 600, h: 400, dirty: true });
+    const r = await run("describe", { doc });
+    out.plain = { text: r.text, area: r.area, box: r.box, status: ed.status };
+    if (r.text !== "A red square." || r.area !== "selection" || !Array.isArray(r.box) || r.box.join() !== "200,100,320,180") throw new Error("describe: " + JSON.stringify(out.plain));
+    if (asked[0].n !== 768 * 768 * 4 || asked[0].detailed || asked[0].timeoutMs !== 120000 || !(asked[0].mid[0] > 200 && asked[0].mid[1] < 60)) throw new Error("the model's input: " + JSON.stringify(asked[0]));
+    if (!/^Selection: A red square\\./.test(ed.status || "")) throw new Error("the status line: " + ed.status);
+    const p0 = ed.promptText;
+    const r2 = await run("describe", { detailed: true, to_prompt: true, doc });
+    out.prompt = { text: r2.text, prompt: ed.promptText };
+    if (!asked[1].detailed || ed.promptText !== "In this image we can see a red square." || r2.detailed !== true) throw new Error("to_prompt / detailed: " + JSON.stringify(out.prompt));
+    ed.setPromptText(p0);
+    await run("select_none", { doc });
+    const r3 = await run("describe", { doc });
+    out.picture = r3.area;
+    if (r3.area !== "picture" || r3.box !== null) throw new Error("without a selection: " + JSON.stringify(r3));
+    host.vlmModel = () => null;
+    const r4 = await commands.call("describe", { doc });
+    out.refused = r4.ok ? "ran" : r4.error;
+    if (r4.ok || !/Florence-2: download it in Settings/.test(r4.error)) throw new Error("no model: " + JSON.stringify(r4));
+} finally {
+    host.vlmModel = keep.vlmModel; host.describeImage = keep.describeImage;
+    host.shell.activate(ednow(window.__t) || host.editor);
+    await run("close_document", { doc, force: true });
+}
+return out;
+"""),
+    # docs/BUGS.md "A landed Generate result may not be one Ctrl+Z away": a landing is an undo step of its own. Before it
+    # was none, and one Ctrl+Z after a result took back (a) a layers step from before it together with the result, (b) a
+    # fill from before it with the result left, (c) the selection with the result left. Now one Ctrl+Z takes exactly the
+    # result back after each, Ctrl+Y brings it back, and a result that lands after the user went on working (a fill made
+    # while the run went) is taken back alone, the fill with the next Ctrl+Z
+    ("one_ctrl_z_takes_a_landed_result_back", """
+const doc = (await run("new_document")).id;
+const ed = ednow(doc);
+host.shell.activate(ed);
+const prev = host.recipe;
+const LOOP = { id: "loopback_undo", kind: "provider", provider: "loopback", providerLabel: "Loopback", model: "loopback", input: "edit", name: "Loopback", settings: [] };
+const key = async (k, shift) => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: "Key" + k.toUpperCase(), ctrlKey: true, shiftKey: !!shift, bubbles: true, cancelable: true }));
+    await wait(50);
+    while (ed._historyQueue) await ed._historyQueue;
+    await wait(50);
+};
+const names = () => ed.layers.map((l) => l.name).join(",");
+const sum = (l) => { const d = l.px.readRect(0, 0, l.px.width, l.px.height).data; let s = 0; for (let i = 3; i < d.length; i += 4) s += d[i]; return s; };
+const out = {};
+try {
+    host.setRecipe(LOOP);
+    for (const kase of ["a", "b", "c"]) {
+        await run("new_canvas", { width: 320, height: 200, doc });
+        await run("set_crop", { doc, fill: "none", withOriginal: false });
+        await run("set_prompt", { doc, prompt: "a test" });
+        await run("select_rect", { doc, x: 20, y: 20, w: 120, h: 90 });
+        let paint = null;
+        if (kase === "a") { const p = ed.addPaintLayer(); await run("remove_layer", { doc, layer: p.id }); }
+        if (kase === "b") { paint = ed.addPaintLayer(); ed.activeLayerId = paint.id; ed.fillSelection(); }
+        const before = names(), undo0 = ed.undo.map((s) => s.label), filled = paint ? sum(paint) : 0;
+        if (kase === "b" && !filled) throw new Error("the fill painted nothing");
+        const g = await run("generate", { doc, timeout: 60 });
+        const R = g.layer && g.layer.id;
+        if (!R || !ed.layers.some((l) => l.id === R)) throw new Error(kase + ": no result landed: " + ed.status);
+        const top = ed.undo[ed.undo.length - 1];
+        if (!top || top.kind !== "layers" || top.label !== g.layer.name || ed.undo.length !== undo0.length + 1) throw new Error(kase + ": the landing is not one step on top: " + JSON.stringify(ed.undo.map((s) => s.label)));
+        await key("z");
+        const undone = names();
+        if (ed.layers.some((l) => l.id === R) || undone !== before || ed.undo.map((s) => s.label).join() !== undo0.join()) throw new Error(kase + ": one Ctrl+Z took " + JSON.stringify({ before, undone, undo: ed.undo.map((s) => s.label), undo0 }));
+        if (paint && sum(ed.layers.find((l) => l.id === paint.id)) !== filled) throw new Error(kase + ": the Ctrl+Z took the fill back too");
+        await key("y");
+        if (!ed.layers.some((l) => l.id === R) || ed.undo.length !== undo0.length + 1 || ed.redo.length) throw new Error(kase + ": Ctrl+Y did not bring the result back: " + names());
+        out[kase] = { before, after: names(), undo: ed.undo.map((s) => s.label) };
+    }
+    // a late landing: the fill is made while the run goes, so the result lands after it and its step is pushed on top;
+    // one Ctrl+Z takes the result alone, the next the fill
+    await run("new_canvas", { width: 320, height: 200, doc });
+    await run("set_crop", { doc, fill: "none", withOriginal: false });
+    await run("set_prompt", { doc, prompt: "a test" });
+    await run("select_rect", { doc, x: 20, y: 20, w: 120, h: 90 });
+    const paint = ed.addPaintLayer();
+    const cur = () => ed.layers.find((l) => l.id === paint.id);
+    ed.activeLayerId = paint.id;
+    // the answer is held at the landing until the fill is made (the run itself is the loopback's, which answers at once)
+    let release = null, reached = false;
+    const gate = new Promise((r) => { release = r; });
+    const add0 = ed.addResults;
+    ed.addResults = async (rs) => { reached = true; await gate; return add0.call(ed, rs); };
+    let g;
+    try {
+        const going = run("generate", { doc, timeout: 60 });
+        for (let i = 0; i < 400 && !reached; i++) await wait(25);
+        if (!reached) throw new Error("the run never reached its landing: " + ed.status);
+        ed.fillSelection();
+        release();
+        g = await going;
+    } finally { release(); delete ed.addResults; }
+    const filled = sum(cur());
+    if (!filled) throw new Error("the fill during the run painted nothing");
+    const labels = ed.undo.map((s) => s.label);
+    if (labels.slice(-2).join() !== "Fill selection," + g.layer.name) throw new Error("the late landing's steps: " + labels);
+    await key("z");
+    if (ed.layers.some((l) => l.id === g.layer.id) || !cur() || sum(cur()) !== filled) throw new Error("the late result's Ctrl+Z: " + names() + " / " + (cur() && sum(cur())));
+    await key("z");
+    if (sum(cur()) !== 0) throw new Error("the second Ctrl+Z did not take the fill back");
+    await key("z", true);
+    await key("z", true);
+    if (!ed.layers.some((l) => l.id === g.layer.id) || sum(cur()) !== filled) throw new Error("two redos: " + names());
+    out.late = labels.slice(-2);
+    // a result that lands while a text is being typed on the canvas: its step records the text as it was before the edit
+    // (never half typed), the edit goes on; Esc cancels it, and the Ctrl+Z of the result leaves the text as T0
+    const T0 = "T0";
+    const tl = await run("add_text", { doc, text: T0, x: 30, y: 30, size: 40 });
+    const TL = () => ed.layers.find((l) => l.id === tl.id);
+    await wait(300);
+    const px0 = sum(TL());
+    let release2 = null, reached2 = false;
+    const gate2 = new Promise((r) => { release2 = r; });
+    ed.addResults = async (rs) => { reached2 = true; await gate2; return add0.call(ed, rs); };
+    let g2;
+    try {
+        const going = run("generate", { doc, timeout: 60 });
+        for (let i = 0; i < 400 && !reached2; i++) await wait(25);
+        if (!reached2) throw new Error("the second run never reached its landing: " + ed.status);
+        ed.beginTextEdit(TL());
+        const ta = ed.textEdit.ta;
+        ta.value = "T0 and more typed";
+        ta.dispatchEvent(new Event("input"));
+        await wait(300);
+        release2();
+        g2 = await going;
+    } finally { release2(); delete ed.addResults; }
+    if (!ed.textEdit || TL().text.content !== "T0 and more typed") throw new Error("the landing ended the text edit: " + (TL() && TL().text.content));
+    const rec = ed.undo[ed.undo.length - 1].layers.find((l) => l.id === tl.id);
+    if (ed.undo[ed.undo.length - 1].label !== g2.layer.name || !rec || rec.text.content !== T0) throw new Error("the landing's step holds the text " + JSON.stringify(rec && rec.text.content));
+    ed.textEdit.ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await wait(300);
+    if (TL().text.content !== T0) throw new Error("Esc left " + TL().text.content);
+    await key("z");
+    await wait(300);
+    if (ed.layers.some((l) => l.id === g2.layer.id) || TL().text.content !== T0 || sum(TL()) !== px0) throw new Error("the result's Ctrl+Z after Esc: " + JSON.stringify({ text: TL().text.content, px: [sum(TL()), px0] }));
+    out.text = { recorded: rec.text.content, after: TL().text.content };
+} finally {
+    host.setRecipe(prev);
+    host.shell.activate(ednow(window.__t) || host.editor);
+    await run("close_document", { doc, force: true });
+}
+return out;
+"""),
+    ("a_filter_layers_store_follows_the_canvas", """
+// review 2026-11-16 (canvas-tools/filter-layer-stale-empty-px-after-geometry): a plain filter layer's empty px is the
+// canvas size after a resize, a turn and an extend, so a mask made from the selection afterwards is the canvas size too
+const d = await run("new_document");
+const ed = ednow(d.id);
+host.shell.activate(ed);
+const out = {};
+try {
+    const bc = document.createElement("canvas"); bc.width = 200; bc.height = 120;
+    const bx = bc.getContext("2d"); bx.fillStyle = "#808080"; bx.fillRect(0, 0, 200, 120);
+    await ed.setBaseFromCanvas(bc);
+    const f = await run("add_filter", { type: "blur", params: { radius: 2 }, doc: d.id });
+    const L = () => ed.layers.find((l) => l.id === f.id);
+    const same = (what) => { const l = L(); if (l.px.width !== ed.width || l.px.height !== ed.height) throw new Error(what + ": px " + l.px.width + " x " + l.px.height + ", canvas " + ed.width + " x " + ed.height); };
+    await run("resize_image", { percent: 200, doc: d.id }); same("after the resize");
+    await run("rotate_canvas", { angle: 90, doc: d.id }); same("after the turn");
+    await run("set_layer", { layer: f.id, visible: false, doc: d.id });
+    await run("extend_canvas", { left: 20, top: 10, doc: d.id }); same("after the extend");
+    if (L().dirty) throw new Error("the extend marked the plain filter layer dirty (its empty px would be uploaded)");
+    await run("select_rect", { x: 10, y: 10, w: 50, h: 40, doc: d.id });
+    await run("set_mask", { layer: f.id, op: "from_selection", doc: d.id });
+    const m = L().maskPx;
+    if (!m || m.width !== ed.width || m.height !== ed.height) throw new Error("the mask is " + (m ? m.width + " x " + m.height : "missing") + ", the canvas " + ed.width + " x " + ed.height);
+    out.size = [ed.width, ed.height];
+} finally {
+    host.shell.activate(ednow(window.__t) || host.editor);
+    await run("close_document", { doc: d.id, force: true });
+}
+return out;
 """),
     ("cleanup", """
 for (const id of [window.__tv, window.__t3, window.__t2, window.__t]) { try { await run("close_document", { doc: id }); } catch (_) { /* gone */ } }

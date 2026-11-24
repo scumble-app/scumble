@@ -18,6 +18,13 @@ import { FREQ_MAX_PX, cpuDab, makeCanvas } from "./inpaint_consts.js";
 import { DISSOLVE_CLIP_SHADER, DISSOLVE_SHADER, EMULATED_BLEND_CLIP_SHADER, EMULATED_BLEND_SHADER, RANGE_PREVIEW_SHADER } from "./inpaint_shaders.js";
 import { UploadCache, sourceTag } from "./inpaint_strokebuf.js";
 import { canvasRows, loadImageEl, viewUrl } from "./inpaint_load.js";
+import { defaultLight, normalizeLights } from "./inpaint_relight.js";
+import { wrapBox, wrapDecal, wrapGrow } from "./inpaint_wrap.js";
+import { surfaceRegion } from "./inpaint_surface.js";
+import { xfInv } from "./inpaint_resample.js";
+
+/** The most picture pixels one wrap covers (its box): about 24 bytes each are live at once. */
+const WRAP_MAX_PX = 36e6;
 
 export class FiltersPart {
     /**
@@ -178,7 +185,15 @@ export class FiltersPart {
         const r = radius > 0 ? Math.max(1, Math.min(200, Math.round(radius))) : Math.max(2, Math.round(Math.min(this.width, this.height) * 0.004));
         markStep("freqsep", "start", { w, h, radius: r });   // the K0b harness (docs/PLAN_WASM_BUILD.md §4.9): read, split (the blur in it since K27), written
         this.setStatus(`Frequency separation (${r} px) ...`);
+        // the picture as it was when the box was taken: a crop, a turn, an undo or a new picture during the read moves
+        // the box off what it was cut from (an undo can bring the size back, so the size and the base count too)
+        const seq = this.geometrySeq, W0 = this.width, H0 = this.height, base0 = this.base;
         const src = await this.readBoxBytes(box, { forRun: true });
+        if (this.geometrySeq !== seq || this.width !== W0 || this.height !== H0 || this.base !== base0) {
+            markStep("freqsep", "done");
+            this.setStatus("Frequency separation stopped: the picture changed while it was read. Run it again.");
+            return null;
+        }
         const I = new Uint8ClampedArray(w * h * 4);
         I.set(src.data.subarray ? src.data.subarray(0, w * h * 4) : src.data);
         markStep("freqsep", "read");
@@ -319,6 +334,8 @@ export class FiltersPart {
         if (id === "relight") {
             const relightConf = host.getRelightSettings ? host.getRelightSettings() : null;
             params.route = "app";
+            // SP6: a picture with surface maps lights its own colour (docs/PLAN_SURFACE_PAINT.md); a layer made before stays
+            if (this.hasSurfaceMaps && this.hasSurfaceMaps()) params.surface = true;
             if (relightConf) {
                 if (relightConf.strength !== undefined) params.strength = relightConf.strength;
                 if (relightConf.style !== undefined) params.style = relightConf.style;
@@ -339,8 +356,297 @@ export class FiltersPart {
         return layer;
     }
 
+    /**
+     * A Deep paint layer (docs/PLAN_SURFACE_PAINT.md SP4): a filter layer `surface` over the whole picture whose own
+     * pixels are the paint. Needs the surface maps. -> the layer, or null (the status line says why)
+     */
+    addSurfaceLayer() {
+        if (!this.width) { this.setStatus("Load an image first."); return null; }
+        if (!this.hasSurfaceMaps()) { this.setStatus("Deep paint needs the surface maps: Image › Surface Maps › Compute Surface Maps.", "warn"); return null; }
+        const layer = this.addFilterLayer("surface");
+        if (!layer) return null;
+        layer.name = `Deep paint ${this.filterCounter}`;
+        this.renderLayers();
+        this.setStatus(`${layer.name} added. What you paint on it takes the picture's light and reflections.`);
+        return layer;
+    }
+
+    /**
+     * *Layer › New Deep Paint Layer* (SP5): the surface maps first when the picture has none (Compute Surface Maps' run,
+     * with its sentences), then the layer, active, with the brush picked. Null when the maps could not be made (the status
+     * line says why).
+     */
+    async newDeepPaintLayer() {
+        if (!this.width) { this.setStatus("Load an image first."); return null; }
+        if (!this.hasSurfaceMaps()) {
+            try { await this.computeSurfaceMaps(); } catch (_) { return null; }   // the status line says why
+            if (!this.hasSurfaceMaps()) return null;   // dropped by a turn or a crop meanwhile
+        }
+        const layer = this.addSurfaceLayer();
+        if (!layer) return null;
+        this.activeLayerId = layer.id;
+        this.setTool("paint");
+        this.renderLayers();
+        this.setStatus(`${layer.name} added. Paint on it: the colour takes the picture's light and reflections. Alt+click picks the surface's own colour.`);
+        return layer;
+    }
+
+    /**
+     * *Layer › New Light Brush Layer* (SP6): a relight layer with one warm sun from the upper left and a mask that hides
+     * all of it, the mask in edit and the brush picked, so painting brings the light in where it is painted (the light
+     * follows the surfaces' facing from the depth map, and with the surface maps it lights the picture's own colour and
+     * keeps its reflections). The depth map is made by the relight layer as before. One undo step that takes the layer
+     * away (before: the mask's own step, whose undo left the sun lighting the whole picture).
+     */
+    newLightBrushLayer() {
+        if (!this.width) { this.setStatus("Load an image first."); return null; }
+        this.pushUndo({ kind: "layers", label: "Light brush layer" });
+        const layer = this.addFilterLayer("relight");
+        if (!layer) return null;
+        layer.name = `Light brush ${this.filterCounter}`;
+        const size = { width: this.width, height: this.height };
+        const sun = { ...defaultLight(0, size), type: "sun", x: Math.round(this.width * 0.25), y: Math.round(this.height * 0.2), color: 4500, intensity: 120 };
+        layer.params = { ...layer.params, lights: normalizeLights([sun], size) };
+        layer.maskPx = this.pixels.Mask.empty(layer.px.width, layer.px.height);   // hides all
+        layer.maskOff = false;
+        this.markMaskChanged(layer);
+        layer.maskEdit = true;
+        this.activeLayerId = layer.id;
+        this.setTool("paint");
+        this.markFilterChanged(layer);
+        this.renderLayers();
+        this.setStatus(`${layer.name} added. Paint where the light should fall (the brush paints its mask, E takes the light away); the Lights tool (L) moves the light, its colour and strength are in the layer list.`);
+        return layer;
+    }
+
+    /**
+     * *Layer › Wrap onto Surface* (SP7, `inpaint_wrap.js`): the layer's picture, as it is placed (its centre and size;
+     * `angle` degrees clockwise on top), laid onto the surface by arc length from its centre and baked into a new Deep
+     * paint layer above it, so it takes the picture's light and reflections; within the selection when there is one.
+     * The layer itself is hidden and stays active with the Transform tool: moving or scaling it wraps it again live
+     * (`syncWraps`; the wrap layer keeps `wrap`, its source and placement). One undo step ("layers"). Null with a
+     * status line when it cannot.
+     */
+    wrapLayer(layer, { angle = 0 } = {}) {
+        if (!this.width) { this.setStatus("Load an image first."); return null; }
+        if (!layer || !layer.px || layer.kind === "filter") { this.setStatus("Select a picture, paint or text layer to wrap (a logo, a pattern, a word)."); return null; }
+        if (!this.hasSurfaceMaps() || !(this.maps && this.maps.normals && this.maps.normals.data)) { this.setStatus("Wrap needs the surface maps: Image › Surface Maps › Compute Surface Maps.", "warn"); return null; }
+        if (this.pending && this.pending.layer === layer) { this.setStatus(`Apply or cancel the transform of ${layer.name} first.`); return null; }
+        const t0 = performance.now();
+        const made = this.wrapPixels(layer, Number(angle) || 0);
+        if (!made || made.error) { this.setStatus(made ? made.error : `${layer.name} lies outside the picture: nothing to wrap.`); return null; }
+        this.pushUndo({ kind: "layers", label: "Wrap onto surface" });
+        const out = this.addSurfaceLayer();
+        if (!out) return null;
+        out.name = `Wrap: ${layer.name}`;
+        // above the source layer, not on top of the stack
+        const at = this.layers.indexOf(layer), now = this.layers.indexOf(out);
+        if (at >= 0 && now > at + 1) { this.layers.splice(now, 1); this.layers.splice(at + 1, 0, out); }
+        if (layer.group) out.group = layer.group;
+        this.putWrap(out, layer, made);
+        layer.visible = false;
+        // a wrap within a selection is a bake: wrapping it again later could only use the selection of that moment
+        if (made.limited) out.wrap = null;
+        // the hidden source stays active with the Transform tool: moving it wraps it again (syncWraps)
+        this.activeLayerId = layer.id;
+        if (this.setTool) this.setTool("transform");
+        this.uploaded.baseHash = null;
+        this.sceneSig = null;
+        this.renderLayers();
+        this.draw();
+        this.setStatus(`${layer.name} wrapped onto the surface in ${Math.round(performance.now() - t0)} ms, as ${out.name}: it takes the picture's light and reflections. ` + (out.wrap ? `Move or scale ${layer.name} with the Transform tool and the wrap follows.` : "Wrapped within the selection, it stays as it is: to move it, undo and wrap again."));
+        return out;
+    }
+
+    /**
+     * The wrapped pixels of `src` at its placement now: `{ box, data, place }`, `{ error }` when the selection does not
+     * reach it, null outside the picture. The selection of this moment limits it, as a fresh wrap.
+     */
+    wrapPixels(src, angle, { useSelection = true } = {}) {
+        // the painted part of the layer, not its box: a paint layer is the whole canvas, and wrapping that read and
+        // unwrapped the whole picture round its middle (3.6 GB at 15k; the review of 2026-11-16,
+        // wrap-paint-layer-full-canvas-15k). Kept per pixel version: a live wrap asks again at every move
+        const pw = src.px.width, ph = src.px.height;
+        let pb = src.px._wrapBounds && src.px._wrapBounds.ver === (src.px.version || 0) ? src.px._wrapBounds.b : undefined;
+        if (pb === undefined) { pb = src.px.bounds(); src.px._wrapBounds = { ver: src.px.version || 0, b: pb }; }
+        if (!pb) return { error: `${src.name} has no pixels: nothing to wrap.` };
+        const ux = src.w / pw, uy = src.h / ph;
+        const place = { cx: src.x + (pb[0] + pb[2]) / 2 * ux, cy: src.y + (pb[1] + pb[3]) / 2 * uy, w: (pb[2] - pb[0]) * ux, h: (pb[3] - pb[1]) * uy, angle };
+        const box = wrapBox(place, this.width, this.height, this.maps.points ? wrapGrow(this.maps.points, place.cx, place.cy) : 1);
+        if (!box) return null;
+        const [x0, y0, x1, y1] = box, bw = x1 - x0, bh = y1 - y0;
+        // about 24 bytes a pixel live at once (the slopes, the coordinates, the decal and the result)
+        if (bw * bh > WRAP_MAX_PX) return { error: `${src.name} would wrap over ${bw} × ${bh} px of the picture, more than wrap handles at once (${Math.round(WRAP_MAX_PX / 1e6)} MP): wrap a smaller part, or scale the layer down first.` };
+        let sel = null;
+        if (useSelection && this.sel && this.getBounds()) {
+            const a = this.sel.readRect(x0, y0, bw, bh).data;
+            sel = new Uint8Array(bw * bh);
+            let any = false;
+            for (let i = 0; i < sel.length; i++) { sel[i] = a[4 * i + 3]; if (sel[i]) any = true; }
+            if (!any) return { error: "The selection does not reach the layer: nothing to wrap." };
+        }
+        const decal = src.px.readRect(pb[0], pb[1], pb[2] - pb[0], pb[3] - pb[1]);
+        return { box, place, limited: !!sel, data: wrapDecal({ map: this.maps.normals, box, decal, place, sel, points: this.maps.points || null }) };
+    }
+
+    /** `made` (wrapPixels) into the wrap layer `out`: the box of the wrap before cleared, the new one written; no undo. */
+    putWrap(out, src, made) {
+        const old = out.wrap && out.wrap.box;
+        let changed = made ? made.box.slice() : null;
+        if (old) {
+            const ow = old[2] - old[0], oh = old[3] - old[1];
+            if (ow > 0 && oh > 0) out.px.writeRect({ data: new Uint8ClampedArray(ow * oh * 4), width: ow, height: oh }, old[0], old[1], "copy");
+            changed = changed ? [Math.min(changed[0], old[0]), Math.min(changed[1], old[1]), Math.max(changed[2], old[2]), Math.max(changed[3], old[3])] : old.slice();
+        }
+        if (made && made.data) {
+            const [x0, y0, x1, y1] = made.box;
+            out.px.writeRect({ data: made.data, width: x1 - x0, height: y1 - y0 }, x0, y0, "copy");
+        }
+        // geo: the document's geometry the link is in (a turn, crop, resize or extend leaves the wrap as it is)
+        // a new object: an undo step's copy of the layer keeps its own. The pixels are written in place, so the same
+        // number goes on them and on the link: an undo step that puts back an older link over these pixels shows as a
+        // mismatch and is wrapped again (syncWraps)
+        const stamp = (this._wrapSeq = (this._wrapSeq || 0) + 1);
+        out.px._wrapStamp = stamp;
+        // the source's pixels as they were wrapped, on the wrap's own pixels (never saved): a recolour, a flip or a stroke
+        // on the source in the same box wraps again too (review 2026-11-16 p1-deeppaint-maps/wrap-live-follow-ignores-source-pixel-edits)
+        out.px._wrapSrc = src.px || null;
+        out.px._wrapSrcVer = src.px ? src.px.version || 0 : 0;
+        out.wrap = { source: src.id, angle: made && made.place ? made.place.angle : (out.wrap ? out.wrap.angle : 0), x: src.x, y: src.y, w: src.w, h: src.h, box: made ? made.box.slice() : null, stamp, geo: this.wrapGeo() };
+        out.dirty = true;
+        // markLayerChanged drops the link of a wrap changed by any other hand (the brush, Fill, Delete): not for this write
+        this._wrapWriting = true;
+        try { if (changed) this.markLayerChanged(out, changed); } finally { this._wrapWriting = false; }
+    }
+
+    /**
+     * Every wrap layer whose source was moved, scaled, undone or redone since it was made is wrapped again from the
+     * source's placement now (no undo step of its own: the source's step is the change, and an undo of it brings the
+     * wrap back with it). A source that is gone leaves its wrap as it is. `live`: during a drag, skipped for a decal
+     * above about 6 MP (it lands on the release).
+     */
+    /**
+     * The document's geometry as a wrap link records it: its map from the picture as opened (`docXf`), which an undo of a
+     * turn, crop, resize or extend puts back. `geometrySeq` only ever counts up, so an undo of a crop cut the link it
+     * restored (review 2026-11-16 p1-deeppaint-layer/geometry-undo-drops-live-wrap-link).
+     */
+    wrapGeo() {
+        return Array.from(this.docXf || []).join(",");
+    }
+
+    syncWraps({ live = false } = {}) {
+        if (this._syncingWraps || !this.layers) return false;
+        // the picture turned, cropped, resized or extended since a link was made: the wrap stays as that operation left it.
+        // Checked with or without the surface maps, so a link of the old geometry is never saved (a link read from a file
+        // or the autosave takes the document's geometry as it is now)
+        const geo = this.wrapGeo();
+        for (const l of this.layers) {
+            const w = l.wrap;
+            if (!w || l.kind !== "filter") continue;
+            if (w.geo === undefined) w.geo = geo;
+            if (w.geo !== geo) l.wrap = null;
+        }
+        if (!this.maps || !this.maps.normals) return false;
+        this._syncingWraps = true;
+        let any = false;
+        try {
+            for (const l of this.layers) {
+                const w = l.wrap;
+                if (!w || l.kind !== "filter") continue;
+                const src = this.layers.find((x) => x.id === w.source);
+                if (!src || !src.px || (this.pending && this.pending.layer === src)) continue;
+                const stale = l.px && l.px._wrapStamp !== undefined && w.stamp !== undefined && l.px._wrapStamp !== w.stamp;
+                const srcChanged = !!(l.px && l.px._wrapSrc !== undefined && (l.px._wrapSrc !== src.px || l.px._wrapSrcVer !== (src.px.version || 0)));
+                if (!stale && !srcChanged && src.x === w.x && src.y === w.y && src.w === w.w && src.h === w.h) continue;
+                if (live && src.w * src.h > 6e6) continue;
+                const made = this.wrapPixels(src, w.angle || 0, { useSelection: false });
+                this.putWrap(l, src, made && !made.error ? made : null);
+                any = true;
+            }
+        } finally {
+            this._syncingWraps = false;
+        }
+        if (any) { this.uploaded.baseHash = null; this.sceneSig = null; }
+        return any;
+    }
+
+    /** During a move or scale of a wrap's source: wrap it again at most every 40 ms, drawn when it lands. */
+    syncWrapsSoon() {
+        if (this._wrapTimer || !this.layers.some((l) => l.wrap)) return;
+        this._wrapTimer = setTimeout(() => {
+            this._wrapTimer = null;
+            if (this.syncWraps({ live: true })) this.draw();
+        }, 40);
+    }
+
+    /** A filter layer whose own pixels are an input (Deep paint): the brush and the eraser paint into its `px`. */
+    hasOwnPixels(layer) {
+        return !!(layer && layer.kind === "filter" && layer.px && FILTERS[layer.filter] && FILTERS[layer.filter].ownPixels);
+    }
+
+    /**
+     * Stay on surface (Deep paint's brush and eraser, the options bar's switch): the surface under the stroke's first
+     * point, from the surface maps' points (surfaceRegion), as the stroke's second clip beside the selection: paint
+     * lands on the wall the stroke began on and not on the arm in front of it. `{ canvas, xf, w, h, count }`: the
+     * region at the map's size (its border repeated one pixel, so the scaled draw does not fade at the picture's
+     * edge) and the map's place in the document; null when the switch is off, the layer is no Deep paint layer or
+     * the document has no points (maps made before them, or a model's answer without).
+     */
+    surfaceClipAt(layer, ix, iy) {
+        if (this.surfaceStay === false || !this.hasOwnPixels(layer)) return null;
+        const pm = this.maps && this.maps.points, nm = this.maps && this.maps.normals;
+        if (!pm || !pm.data) return null;
+        const xf = pm.xf || [this.width, 0, 0, this.height, 0, 0];
+        const inv = xfInv(xf);
+        const mx = (inv[0] * ix + inv[2] * iy + inv[4]) * pm.w, my = (inv[1] * ix + inv[3] * iy + inv[5]) * pm.h;
+        // a start right on a border between two surfaces belongs to neither (a region of a pixel or two): the first
+        // of the points two map pixels around it that lies on one; none, and the stroke is not limited
+        let r = null;
+        for (const [ox, oy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+            const t = surfaceRegion(pm, nm && nm.data ? nm : null, mx + ox, my + oy);
+            if (!t) return null;
+            if (t.count >= 32) { r = t; break; }
+        }
+        if (!r) return null;
+        const w = r.w, h = r.h, W = w + 2, H = h + 2;
+        const img = new ImageData(W, H), o = img.data;
+        // the region's border smoothed over its neighbours (1 2 1 a side) and steepened again, so a slanted border is
+        // not a staircase of map pixels once it is scaled to the picture; a straight one stays where it is
+        const m = r.mask, at = (x, y) => m[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+        for (let y = 0; y < H; y++) {
+            const my = y - 1;
+            for (let x = 0; x < W; x++) {
+                const mx = x - 1;
+                const sum = at(mx - 1, my - 1) + 2 * at(mx, my - 1) + at(mx + 1, my - 1) + 2 * at(mx - 1, my) + 4 * at(mx, my) + 2 * at(mx + 1, my)
+                    + at(mx - 1, my + 1) + 2 * at(mx, my + 1) + at(mx + 1, my + 1);
+                const a = Math.round(1.5 * (sum / 16) - 64);
+                if (a > 0) { const k = 4 * (y * W + x); o[k] = 255; o[k + 3] = a > 255 ? 255 : a; }
+            }
+        }
+        const canvas = makeCanvas(W, H);
+        canvas.getContext("2d").putImageData(img, 0, 0);
+        return { canvas, xf, w, h, count: r.count };
+    }
+
+    /**
+     * A stroke's surface clip (surfaceClipAt) over a context whose pixel is (a x + e, d y + f) for the document's
+     * (x, y): what the context holds stays only on the surface. destination-in over the whole context, so the
+     * context is a scratch of exactly the rectangle that is clipped, as for the selection's clip.
+     */
+    surfaceClipInto(ctx, surf, a, d, e, f) {
+        const xf = surf.xf;
+        ctx.save();
+        ctx.setTransform(a * xf[0] / surf.w, d * xf[1] / surf.w, a * xf[2] / surf.h, d * xf[3] / surf.h, a * xf[4] + e, d * xf[5] + f);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(surf.canvas, -1, -1);
+        ctx.restore();
+    }
+
     setFilterType(layer, id) {
         if (!FILTERS[id] || layer.filter === id) return;
+        if (FILTERS[id].ownPixels || (FILTERS[layer.filter] && FILTERS[layer.filter].ownPixels)) return;   // Deep paint keeps its type
         this.pushUndo({ kind: "filter", id: layer.id, label: "Filter type" });
         // a fill switched to a gradient keeps its colour (to transparent) and back; other types start in the paint colour
         const was = layer.filter, prev = layer.params || {};
@@ -432,27 +738,42 @@ export class FiltersPart {
         this.notifyChanged();
     }
 
-    async loadLutFile(layer, file) {
-        if (!file) return;
+    /**
+     * A LUT or grain plate file read, uploaded and set on the layer: an edit Ctrl+Z waits for (trackEdit), set on the
+     * layer of that id as it is when the file is in (an undo meanwhile may have put a copy in its place), not at all when
+     * the layer or the tab is gone.
+     */
+    loadLutFile(layer, file) {
+        if (!file) return Promise.resolve();
+        return this.trackEdit(this.loadLutFileNow(layer, file));
+    }
+
+    async loadLutFileNow(layer, file) {
         try {
             this.setStatus(`Reading ${file.name} ...`);
             const lut = lutFromCube(await file.text());
             const up = await uploadCanvas(lutToCanvas(lut), `n${this.node.id}_lut`);
-            this.pushUndo({ kind: "filter", id: layer.id, label: "Load LUT" });
+            layer = this.liveLayer(layer);
+            if (!layer) { this.setStatus(`${file.name}: the layer is gone, nothing loaded.`); return; }
+            this.pushUndoSnapshot(this.snapshot({ kind: "filter", id: layer.id }), { tracked: true, label: "Load LUT" });
             layer.lut = { name: file.name, size: lut.size, ref: up.ref };
             layer._lutData = lut;
             if (/^LUT/.test(layer.name || "") || !layer.name) layer.name = file.name.replace(/\.cube$/i, "");
             this.markFilterChanged(layer);
             this.renderLayers();
-            this.setStatus(`${file.name} loaded (${lut.size}³ LUT).`);
+            this.setStatus(`${file.name} loaded (${lut.size}³ LUT${lut.from ? `, resampled from its ${lut.from}³` : ""}).`);
         } catch (err) {
             console.error(err);
             this.setStatus("Could not load the LUT: " + (err.message || err), failKind(err));
         }
     }
 
-    async loadPlateFile(layer, file) {
-        if (!file) return;
+    loadPlateFile(layer, file) {
+        if (!file) return Promise.resolve();
+        return this.trackEdit(this.loadPlateFileNow(layer, file));
+    }
+
+    async loadPlateFileNow(layer, file) {
         try {
             this.setStatus(`Uploading ${file.name} ...`);
             const ext = ((file.name || "").match(/\.[a-z0-9]+$/i) || [".png"])[0];
@@ -460,7 +781,9 @@ export class FiltersPart {
             const ref = await uploadBlob(file, stem + ext, { overwrite: false });
             const img = await loadImageEl(viewUrl(ref));
             const st = plateStats(img);
-            this.pushUndo({ kind: "filter", id: layer.id, label: "Load grain plate" });
+            layer = this.liveLayer(layer);
+            if (!layer) { this.setStatus(`${file.name}: the layer is gone, nothing loaded.`); return; }
+            this.pushUndoSnapshot(this.snapshot({ kind: "filter", id: layer.id }), { tracked: true, label: "Load grain plate" });
             layer.plate = { name: file.name, ref, w: img.naturalWidth, h: img.naturalHeight, mean: Math.round(st.mean * 10) / 10, std: Math.round(st.std * 10) / 10 };
             layer._plateImg = img;
             this.markFilterChanged(layer);
@@ -470,6 +793,12 @@ export class FiltersPart {
             console.error(err);
             this.setStatus("Could not load the plate: " + (err.message || err), failKind(err));
         }
+    }
+
+    /** The layer of `layer`'s id in the document now (an undo of a layers step puts copies in place), or null. */
+    liveLayer(layer) {
+        if (this._destroyed || !layer) return null;
+        return this.layers.find((l) => l.id === layer.id) || null;
     }
 
     removePlate(layer) {
@@ -501,6 +830,14 @@ export class FiltersPart {
         const readsMap = typeof this.mapsOf === "function" ? this.mapsOf(layer).length > 0 : (layer.params && layer.params.limit && (layer.params.limit.source === "depth" || layer.params.limit.source === "map"));
         if (readsMap) {
             baseKey.push(this.mapsVersion || 0);
+        }
+        if (FILTERS[layer.filter] && FILTERS[layer.filter].ownPixels) {
+            baseKey.push(layer.px ? layer.px.version : -1);
+            // a screen pass draws coarse cells of tiles whose chains are still in the worker (`ownPixelsFor`): their
+            // landing moves the pixels' chainEpoch, and the pass is made again with them
+            if (vp && (vp.screen || vp.display) && layer.px) baseKey.push("chains", layer.px.chainEpoch || 0);
+            // a stroke on the layer is drawn over its pixels per pass (`ownPixelsFor`): every dab moves `pixelVersion`
+            if (!forRun && this.liveStrokeOn(layer)) baseKey.push("stroke", this.pixelVersion);
         }
         const isEffectView = this.effectViewOf(layer, forRun);
         if (isEffectView) baseKey.push(true);
@@ -541,6 +878,9 @@ export class FiltersPart {
             if (!this._lastFilterInfoBySite) this._lastFilterInfoBySite = {};
             this._lastFilterInfoBySite[pass.site] = info;
         }
+        // a layer whose own pixels are an input (Deep paint): its pixels for the pass, asked for once the filter knows
+        // its input's size (a scratch of that size with the pass's transform, as the filter mask's region view)
+        if (def && def.ownPixels) info.own = (w, h) => this.ownPixelsFor(layer, pass, w, h);
         if (layer.filter === "relight") {
             info.layer = layer;
             info.relight = layer._relight;
@@ -550,6 +890,50 @@ export class FiltersPart {
         }
         if (this._filterInfoHook) this._filterInfoHook(info, layer, pass);
         return info;
+    }
+
+    /**
+     * A filter layer's own pixels (Deep paint's paint) for a pass `w` x `h` whose corner is `pass.origin` in the
+     * picture at `pass.full` / the picture's size: straight RGBA8 `{ data, width, height }`, from the tiles at the pass's
+     * level (the region view's way) or the canvas backend's pixels. Read back once per pass and filter.
+     */
+    ownPixelsFor(layer, pass, w, h) {
+        const W = this.width, H = this.height;
+        if (!layer.px || !(w > 0) || !(h > 0) || !W || !H) return null;
+        const full = pass.full || [w, h];
+        const sx = full[0] / W, sy = full[1] / H;
+        const o = pass.origin || [0, 0];
+        const x0 = o[0] / sx, y0 = o[1] / sy;
+        const c = this.passScratch("_ownPixels", w, h);
+        const ctx = c.getContext("2d");
+        // the screen during a brush or eraser stroke on this layer: the stroke over the layer's pixels, as the filter
+        // mask's stroke in `applyFilterLayer` (a run and an export never see a stroke that is not committed)
+        const p = !pass.forRun && this.liveStrokeOn(layer) && this.pointer.kind === "layerpaint" ? this.pointer : null;
+        const op = p ? (p.erase ? "destination-out" : (layer.alphaLock ? "source-atop" : "source-over")) : null;
+        ctx.save();
+        try {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = "source-over";
+            ctx.clearRect(0, 0, w, h);
+            if (isTilePixels(layer.px)) {
+                // a pass for the screen reads as the screen's layers do: a tile without its chain shows a coarse cell
+                // and asks the mips worker for it (C6 b), instead of building it here (up to 2,360 chains in one frame at
+                // 15k; the review of 2026-11-16, own-pixels-mips-block-main-thread)
+                const cur = pass.forRun ? null : this.viewPass;
+                const vp = { x: x0, y: y0, w: w / sx, h: h / sy, sx, sy, screen: !!(cur && cur.screen), display: !!(cur && cur.display) };
+                ctx.setTransform(sx, 0, 0, sy, -x0 * sx, -y0 * sy);
+                this.drawTilesInto(ctx, layer.px, 0, 0, W, H, vp);
+                if (p) this.drawStrokeInto(ctx, { x: 0, y: 0, w: W, h: H }, layer.px, op, vp, [0, 0, w, h]);
+            } else if (p) {
+                ctx.drawImage(this.layerWithStroke(layer), x0, y0, w / sx, h / sy, 0, 0, w, h);   // as `drawTo` draws
+            } else {
+                layer.px.drawTo(ctx, x0, y0, w / sx, h / sy, 0, 0, w, h);
+            }
+        } finally {
+            ctx.restore();
+        }
+        return ctx.getImageData(0, 0, w, h);
     }
 
     /**
@@ -1210,12 +1594,14 @@ export class FiltersPart {
     // once the filter has run: its input's statistics may walk the stack again): the result goes over the picture where the
     // base is, `mix(in, filtered, baseAlpha)`
     applyFilterLayer(ctx, layer, index, forRun, chain = null, more = false, clip = null) {
-        if (!forRun) {
+        if (!forRun && !this.isFillLayer(layer)) {
             // While something below the filter is being painted or moved, the cached
             // result would hide the live change: show the layers unfiltered instead.
+            // A fill layer reads nothing below it, so it stays (it vanished during the gesture before).
             const p = this.pointer;
             const gestureLayer = (p && p.layer) || (this.pending && this.pending.layer) || null;
-            if (gestureLayer && gestureLayer !== layer) {
+            // a hidden layer changes nothing below: the filter stays (a wrap's source moved while its wrap follows)
+            if (gestureLayer && gestureLayer !== layer && this.shown(gestureLayer)) {
                 const gi = this.layers.indexOf(gestureLayer);
                 if (gi >= 0 && gi < index) return chain;
             }

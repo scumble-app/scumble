@@ -1049,6 +1049,12 @@ async function main() {
                 && !cutNote.includes('L0 "Layer number 0')
                 && /\.\.\. \(60 layers; call list_layers for the rest\)/.test(cutNote),
                 short(note3));
+            // review of 2026-11-12: the undone and stopped lines survive the cut of a long layer list
+            const cutFlags = stateNote(docs, many, { pin: 1, undone: true, stopped: true });
+            check("state_note_keeps_undone_and_stopped_when_cut",
+                /\.\.\. \(60 layers; call list_layers for the rest\)/.test(cutFlags)
+                && /The user undid your last turn\./.test(cutFlags) && /your previous answer was stopped/.test(cutFlags),
+                cutFlags.slice(-200));
         }
         {
             const editor = new FakeEditor();
@@ -1133,6 +1139,94 @@ async function main() {
     // ---- 4. stop, caps and timeouts -------------------------------------------------------
     await section("4. stop, caps and timeouts", async () => {
         {
+            // review of 2026-11-12: Stop while an ask card waits is a stop, not the user's decline of that call, and the
+            // next note says the answer was stopped; a chat deleted while its turn runs is not written back at its end
+            const editor = new FakeEditor();
+            const { a, events } = assistantOn(editor, [
+                anthropicStream([{ type: "tool_use", id: "c1", name: "flatten", input: { doc: 1 } }]),
+            ]);
+            const saved = [], removed = [];
+            a.deps.store = { save: async (chat) => { saved.push(chat.id); return {}; }, prune: async () => {}, remove: async (id) => { removed.push(id); } };
+            await a.connect();
+            a.chat = await a.newChat();
+            const id = a.chat.id;
+            const chat = a.chat;
+            const turn = a.send("flatten it");
+            await waitFor(() => events.some((e) => e.type === "ask"));
+            await a.deleteChat(id);
+            a.stop();
+            const out = await turn;
+            await new Promise((r) => setTimeout(r, 20));
+            const answer = lastResults(chat.history)[0];
+            const text = answer && answer.content && answer.content[0] ? answer.content[0].text : "";
+            check("stop_at_an_ask_is_no_decline_and_marks_the_chat_stopped",
+                out.reason === "stopped" && !/declined/.test(text) && /stopped/.test(text) && chat.stopped === true && !editor.calls.some((c) => c.name === "flatten"),
+                `${out.reason}, ${text}, stopped ${chat.stopped}`);
+            check("a_chat_deleted_during_its_turn_is_not_saved_again",
+                removed.includes(id) && !saved.includes(id), `saved ${JSON.stringify(saved)}, removed ${JSON.stringify(removed)}`);
+            // the events kept for a replay: no stream chunk, no picture, at most 2000 with the first message kept
+            a.events = [];
+            const seen = events.length;
+            a.emit("user", { text: "first" });
+            a.emit("text_delta", { text: "chunk" });
+            a.emit("tool_end", { call: "c9", name: "screenshot", image: "data:image/jpeg;base64,QUJD" });
+            for (let i = 0; i < 2100; i++) a.emit("note", { text: "n" + i });
+            const live = events.slice(seen);
+            check("the_kept_events_drop_chunks_and_pictures_and_are_capped",
+                a.events.length === 2000 && a.events[0].type === "user" && !a.events.some((e) => e.type === "text_delta")
+                && !a.events.some((e) => e.image) && a.events[a.events.length - 1].text === "n2099"
+                && live.some((e) => e.type === "text_delta") && live.some((e) => e.image),
+                `${a.events.length} kept, first ${a.events[0] && a.events[0].type}`);
+            await a.close();
+        }
+        {
+            // (review p1-review-fixes/assistant-delete-chat-leaves-turn-running-and-resurrects-after-reset) deleting a
+            // chat ends the turn running in it: no Stop first, no further call, nothing written back. `detached` is
+            // the chat a New chat left behind when its wait for the turn ran out (reset() after 5 s): no longer a.chat
+            for (const detached of [false, true]) {
+                const editor = new FakeEditor();
+                let release;
+                const held = new Promise((r) => { release = r; });
+                editor.onRun = async (name) => { if (name === "add_paint_layer") await held; };
+                const { a } = assistantOn(editor, [
+                    anthropicStream([{ type: "tool_use", id: "c1", name: "add_paint_layer", input: { doc: 1 } }]),
+                    anthropicStream([{ type: "tool_use", id: "c2", name: "add_paint_layer", input: { doc: 1 } }]),
+                    anthropicStream([{ type: "text", text: "two layers" }]),
+                ]);
+                const saved = [], removed = [];
+                a.deps.store = { save: async (chat) => { saved.push(chat.id); return {}; }, prune: async () => {}, remove: async (id) => { removed.push(id); } };
+                await a.connect();
+                a.chat = await a.newChat();
+                const id = a.chat.id;
+                const chat = a.chat;
+                const turn = a.send("add two layers");
+                await waitFor(() => editor.calls.some((c) => c.name === "add_paint_layer"));
+                if (detached) { a.chat = null; a.events = []; }
+                const gone = a.deleteChat(id);
+                release();
+                await gone;
+                const out = await turn;
+                await new Promise((r) => setTimeout(r, 20));
+                const adds = editor.calls.filter((c) => c.name === "add_paint_layer").length;
+                check(detached ? "deleting_a_chat_a_new_chat_left_behind_stops_its_turn_and_never_writes_it_back" : "deleting_the_running_chat_stops_its_turn_and_clears_the_panels_events",
+                    out.reason === "stopped" && adds === 1 && chat.deleted === true && a.turn === null && a.chat === null && removed.includes(id) && !saved.includes(id) && (detached || a.events.length === 0),
+                    JSON.stringify({ reason: out.reason, adds, deleted: chat.deleted, chat: a.chat && a.chat.id, events: a.events.length, saved, removed }));
+                // a chat that is not the running one is deleted without touching the turn
+                const editor2 = new FakeEditor();
+                const { a: b } = assistantOn(editor2, [anthropicStream([{ type: "text", text: "hello" }])]);
+                b.deps.store = { save: async () => ({}), prune: async () => {}, remove: async () => {} };
+                let stops = 0;
+                const stop = b.stop.bind(b);
+                b.stop = () => { stops++; return stop(); };
+                await b.connect();
+                b.chat = await b.newChat();
+                await b.deleteChat("some-other-chat");
+                if (!detached) check("deleting_another_chat_stops_nothing", stops === 0 && b.chat && !b.chat.deleted, `${stops} stops`);
+                await b.close();
+                await a.close();
+            }
+        }
+        {
             // Stop while a tool call is in flight: every open call still gets an answer
             const editor = new FakeEditor();
             let release;
@@ -1207,12 +1301,86 @@ async function main() {
             check("the_step_cap_ends_the_turn_with_a_valid_history",
                 out.reason === "cap" && out.steps === 3 && last.role === "user" && last.content[0].type === "tool_result",
                 `${out.reason} after ${out.steps} steps`);
+            // the next message tells the model that the turn was cut short, once
+            a.deps.fetchImpl = scriptedFetch([anthropicStream([{ type: "text", text: "done" }]), anthropicStream([{ type: "text", text: "ok" }])]);
+            const capped = a.chat.capped;
+            await a.send("Continue.");
+            const told = () => (JSON.stringify(a.chat.history).match(/ended at the step limit of 3 tool calls/g) || []).length;
+            const first = told();
+            await a.send("thanks");
+            check("the_message_after_a_step_cap_tells_the_model_once",
+                capped === 3 && first === 1 && told() === 1 && !a.chat.capped,
+                `capped ${capped}, told ${first} then ${told()}`);
+            await a.close();
+        }
+        {
+            // "Approve everything" (item 75): what would ask runs unasked and its card says why it would have asked; a paid
+            // run past the turn's limit asks as before; switching it on answers the question that waits; off in a new chat
+            const editor = new FakeEditor();
+            const { a, events } = assistantOn(editor, [
+                anthropicStream([{ type: "tool_use", id: "c1", name: "flatten", input: { doc: 1 } }]),
+                anthropicStream([{ type: "tool_use", id: "c2", name: "generate", input: { doc: 1 } }]),
+                anthropicStream([{ type: "tool_use", id: "c3", name: "generate", input: { doc: 1 } }]),
+                anthropicStream([{ type: "text", text: "done" }]),
+            ], { assistant: { autoRuns: 1 } });
+            await a.connect();
+            a.chat = await a.newChat();
+            const on = a.setApproveAll(true);
+            const stopAnswers = answerAsks(a, events, false);          // the one question left is declined
+            const out = await a.send("flatten, then render twice");
+            stopAnswers();
+            const callOf = (id) => events.find((e) => e.type === "call" && e.call === id) || {};
+            const asks = events.filter((e) => e.type === "ask");
+            const runs = (name) => editor.calls.filter((c) => c.name === name).length;
+            check("approve_everything_runs_what_would_ask_and_says_why",
+                on.approveAll === true && on.autoRuns === 1 && out.reason === "end" && runs("flatten") === 1
+                && callOf("c1").action === "approved" && /bakes|base/.test(callOf("c1").reason || "")
+                && callOf("c2").action === "approved" && events.some((e) => e.type === "note" && /Approve everything is on/.test(e.text)),
+                `${out.reason}, c1 ${callOf("c1").action} "${callOf("c1").reason}", c2 ${callOf("c2").action}`);
+            check("approve_everything_asks_again_past_its_runs_per_turn",
+                asks.length === 1 && asks[0].callId === "c3" && /its limit/.test(asks[0].reason) && runs("generate") === 1,
+                `${asks.length} asks (${asks.map((e) => e.callId)}), ${runs("generate")} generate`);
+
+            // switched on while a question waits: the question is answered, the call runs
+            a.setApproveAll(false);
+            a.deps.fetchImpl = scriptedFetch([
+                anthropicStream([{ type: "tool_use", id: "c5", name: "flatten", input: { doc: 1 } }]),
+                anthropicStream([{ type: "text", text: "flat" }]),
+            ]);
+            const before = events.length;
+            const turn = a.send("flatten again");
+            await waitFor(() => events.slice(before).some((e) => e.type === "ask"));
+            const waited = runs("flatten");
+            a.setApproveAll(true);
+            const again = await turn;
+            check("switching_approve_everything_on_answers_the_waiting_question",
+                waited === 1 && again.reason === "end" && runs("flatten") === 2 && callOf("c5").action === "allowed",
+                `${again.reason}, flatten ${waited} then ${runs("flatten")}, c5 ${callOf("c5").action}`);
+            await a.reset();
+            check("a_new_chat_starts_with_approve_everything_off", a.approveAll === false && (await a.state()).approveAll === false);
+            await a.close();
+        }
+        {
+            // what the policy refuses stays refused with everything approved: a run on a document that is rendering
+            const editor = new FakeEditor({ busy: true });
+            const { a, events } = assistantOn(editor, [
+                anthropicStream([{ type: "tool_use", id: "c1", name: "generate", input: { doc: 1 } }]),
+                anthropicStream([{ type: "text", text: "it is busy" }]),
+            ]);
+            await a.connect();
+            a.chat = await a.newChat();
+            a.setApproveAll(true);
+            const out = await a.send("render");
+            const call = events.find((e) => e.type === "call" && e.call === "c1") || {};
+            check("approve_everything_leaves_a_refusal_refused",
+                out.reason === "end" && call.action === "refuse" && !editor.calls.some((c) => c.name === "generate") && !events.some((e) => e.type === "ask"),
+                `${out.reason}, ${call.action}, ${call.reason}`);
             await a.close();
         }
         {
             const editor = new FakeEditor();
             const { a } = assistantOn(editor, [anthropicStream([{ type: "text", text: "hi" }])], { assistant: { base: "http://127.0.0.1:5599" } });
-            check("a_partial_assistant_setting_keeps_the_defaults", a.settings().maxSteps === 25 && a.settings().keepImages === 3 && a.settings().maxTokens === 32000,
+            check("a_partial_assistant_setting_keeps_the_defaults", a.settings().maxSteps === 100 && a.settings().keepImages === 3 && a.settings().maxTokens === 32000 && a.settings().autoRuns === 30,
                 JSON.stringify(a.settings()));
             await a.close();
         }
@@ -1333,6 +1501,7 @@ async function main() {
                 { id: "Llocked", name: "Locked", active: false, locked: true },
                 { id: "Lyours", name: "Sketch", active: false },
                 { id: "Lmine", name: "Result 1", active: true },
+                { id: "Lgrouped", name: "In a locked group", active: false, locked_by_group: true },
             ],
             ...extra,
         });
@@ -1347,6 +1516,9 @@ async function main() {
             ["set_layer", { layer: "Lyours", opacity: 50 }, "ask"],
             ["set_layer", { layer: "Lmine", match: 60, match_source: "below" }, "auto"],
             ["set_layer", { layer: "Lyours", match: 60 }, "ask"],
+            ["set_layer", { layer: "Lmine", clip: true }, "auto"],
+            ["set_layer", { layer: "Lyours", clip: true }, "ask"],
+            ["set_layer", { layer: "Lyours", clip: false }, "ask"],
             ["set_layer", { layer: "Lyours", x: 10 }, "auto"],
             ["set_layer", { layer: "Llocked", x: 10 }, "ask"],
             ["set_layer", { layer: "Lmine", locked: false }, "ask"],
@@ -1366,8 +1538,13 @@ async function main() {
             ["rotate_canvas", { angle: 90 }, "ask"], ["flip_canvas", { axis: "horizontal" }, "ask"], ["straighten_canvas", { angle: 3 }, "ask"],
             ["extend_canvas", { left: 100 }, "ask"],
             ["extend_canvas", { left: -100 }, "ask"],
+            ["extend_canvas", { left: 100, generate: true }, "ask"],
             ["glb_edit", { layer: "Lmine", depth_layer: false }, "auto"],
             ["glb_edit", { layer: "Lyours", depth_layer: false }, "ask"],
+            // (review 2026-11-16, nice) a 3D object the user placed is not redrawn unasked; a layer locked by its group
+            // is not moved unasked
+            ["glb_edit", { layer: "Lyours", yaw: 30 }, "ask"], ["glb_edit", { layer: "Lmine", yaw: 30, pose_layer: false }, "auto"],
+            ["set_layer", { layer: "Lgrouped", x: 10 }, "ask"],
             ["add_image_layer", { filename: "x.png" }, "auto"],
             ["add_image_layer", { path: "C:/x.png" }, "ask"],
             ["cutout_layer", {}, "ask"], ["upsample_prompt", {}, "ask"],
@@ -1411,6 +1588,39 @@ async function main() {
             if (got !== want) wrong.push(`${name}(${JSON.stringify(args)}): ${got}, wanted ${want}`);
         }
         check("every_row_of_the_table", !wrong.length, wrong.join("; ") || `${rows.length} rows`);
+
+        {
+            // (review 2026-11-16, nice) the layers a call made are the chat's: a contact shadow, a dodge and burn layer,
+            // a surface layer, a wrap's Deep paint, a frequency separation's two, an extend's generated border
+            const { _idsNamedBy } = require(path.join(ROOT, "electron", "main", "assistant", "index.js"));
+            const got = [
+                _idsNamedBy("contact_shadow", { id: "S1", under: "L1" }), _idsNamedBy("dodge_burn_layer", { id: "D1" }),
+                _idsNamedBy("add_surface_layer", { id: "P1" }), _idsNamedBy("wrap_layer", { id: "W1", hidden: "L1" }),
+                _idsNamedBy("frequency_separation", { low: "F1", high: "F2" }),
+                _idsNamedBy("extend_canvas", { width: 10, generated: { layer: { id: "G1" } } }), _idsNamedBy("extend_canvas", { width: 10 }),
+            ];
+            check("the_layers_a_shadow_a_wrap_a_separation_and_an_extend_made_are_named", JSON.stringify(got) === JSON.stringify([["S1"], ["D1"], ["P1"], ["W1"], ["F1", "F2"], ["G1"], []]), JSON.stringify(got));
+        }
+        {
+            // (review 2026-11-16, nice) two saves of one chat one after the other: the second waits for the first, each
+            // with the events of the moment it was asked
+            const { Assistant } = require(path.join(ROOT, "electron", "main", "assistant", "index.js"));
+            let open = 0, most = 0;
+            const order = [];
+            const store = {
+                save: async (chat, { events }) => { open++; most = Math.max(most, open); order.push(events.length); await new Promise((r) => setTimeout(r, 20)); open--; return true; },
+                prune: async () => {},
+            };
+            const a = new Assistant({ bridge: null, keys: { get: () => "" }, settings: { get: () => ({ assistant: {} }) }, emit: () => {}, fetchImpl: async () => { throw new Error("no"); }, store });
+            const chat = { id: "c1", history: [] };
+            a.events = [1];
+            const s1 = a.saveChat(chat);
+            a.events = [1, 2];
+            const s2 = a.saveChat(chat);
+            await Promise.all([s1, s2]);
+            await a.savesDone();
+            check("two_saves_of_a_chat_never_overlap", most === 1 && JSON.stringify(order) === "[1,2]" && a.saves.size === 0, JSON.stringify({ most, order, left: a.saves.size }));
+        }
 
         {
             // set_mask on the user's layer: the card says what the mask is now and what the call does to it; the editor
@@ -1481,6 +1691,22 @@ async function main() {
                 JSON.stringify({ paid: paid.reason, local: local.reason, free: free.reason, one: one.action, nine: nine.action, unknown: unknown.reason }));
         }
         check("a_busy_document_refuses_a_run", policy.decide({ name: "generate", args: {} }, facts({ busy: true })).action === "refuse");
+        {
+            // item 63: extend_canvas with generate renders, so a busy document refuses it; a plain extend still asks, and
+            // the render card is filled from the facts as generate's
+            const fb = facts({ busy: true, mode: "api", settings: [{ label: "Steps", value: 8 }] });
+            fb.tools.add("extend_canvas");
+            const gen = policy.decide({ name: "extend_canvas", args: { right: 64, generate: true } }, fb);
+            const plain = policy.decide({ name: "extend_canvas", args: { right: 64 } }, fb);
+            const idle = facts({ mode: "api", settings: [{ label: "Steps", value: 8 }] });
+            idle.tools.add("extend_canvas");
+            const asked = policy.decide({ name: "extend_canvas", args: { right: 64, generate: true } }, idle);
+            check("extend_canvas_with_generate_renders",
+                gen.action === "refuse" && /already rendering/.test(gen.reason) && plain.action === "ask"
+                && asked.action === "ask" && /renders the new border/.test(asked.reason) && asked.card && asked.card.mode === "api" && asked.card.settings.length === 1
+                && policy.renders({ name: "extend_canvas", args: { right: 64, generate: true } }) && !policy.renders({ name: "extend_canvas", args: { left: -64, generate: true } }),
+                JSON.stringify({ gen, plain, asked }));
+        }
         check("export_without_a_path_is_refused", policy.decide({ name: "export", args: {} }, facts()).action === "refuse");
         check("an_export_whose_extension_disagrees_is_refused",
             policy.decide({ name: "export", args: { path: "C:/a.jpg", format: "png" } }, facts({ file: { ext: ".jpg", exists: false } })).action === "refuse"
@@ -1520,12 +1746,20 @@ async function main() {
             [...policy.EXCLUDED].join(", "));
 
         const steps = [
-            ["add_paint_layer", {}, "layers"], ["add_filter", {}, "layers"], ["generate", {}, "layers"],
+            ["add_paint_layer", {}, "layers"], ["add_filter", {}, "layers"],
+            // the result's landing is a step of its own (addResults): a step before it would be an empty one
+            ["generate", {}, null], ["generate", { each_area: true }, null], ["upscale", {}, null], ["upscale", { scope: "document" }, null],
             ["set_layer", { match: 60 }, "match"], ["set_layer", { match: 60, match_source: "below" }, "match"],
             ["set_layer", { match: 60, opacity: 50 }, "layers"], ["set_layer", { x: 10 }, null],
+            // (review assistant-glb/set-layer-clip-auto-and-role-double-undo) the editor's setLayerRole pushes its own step:
+            // role alone gets none from the shell (a second was an empty one), beside another soft field the field's step
+            ["set_layer", { role: "reference" }, null], ["set_layer", { role: "reference", opacity: 50 }, "layers"], ["set_layer", { role: "none", match: 60 }, "match"],
+            ["set_layer", { clip: true }, null], ["set_layer", { clip: true, opacity: 50 }, "layers"],
+            // (review p1-lanes-bce/assistant-describe-not-in-reads) describe writes nothing the editor undoes, with to_prompt or without
+            ["describe", {}, null], ["describe", { to_prompt: true }, null],
             // F2b: set_filter pushes its own step (the type's, or the parameters')
             ["set_filter", { params: { a: 1 } }, null], ["set_filter", { type: "blur", params: { a: 1 } }, null],
-            ["set_text", { text: "x" }, "text"], ["set_text", { angle: 30 }, "layers"], ["set_prompt", { prompt: "x" }, null],
+            ["set_text", { text: "x" }, null], ["set_text", { angle: 30 }, null], ["set_prompt", { prompt: "x" }, null],
             ["list_layers", {}, null], ["screenshot", {}, null],
             // they push their own step
             ["duplicate_layer", {}, null], ["frequency_separation", {}, null], ["dodge_burn_layer", {}, null],
@@ -2310,6 +2544,10 @@ async function main() {
 
         const local = models.costOf("compat", "llama", usage);
         check("a local model costs nothing", local.amount === 0 && local.note === "local");
+
+        // (review 2026-11-16, nice) ToAPIs is priced in credits; the chat's total and the panel count dollars
+        const to = models.costOf("toapis", "claude-sonnet-5", { input: 100000, output: 10000 });
+        check("toapis_credits_are_turned_into_dollars", Math.abs(to.amount - 0.135 / 200) < 1e-12 && to.currency === "USD" && Math.abs(to.credits - 0.135) < 1e-12 && /0\.135 ToAPIs credits, 200 credits = \$1/.test(to.note), JSON.stringify(to));
     });
 
     // ---- 11. the Chat Completions dialects: the shapes (A2) -------------------------------
@@ -3279,6 +3517,19 @@ async function main() {
             && or.amount === 0.0123 && local.amount === 0,
             [ds, ms, or, local].map((x) => JSON.stringify(x)).join(" "));
         {
+            // review of 2026-11-12: the Responses and Gemini totals include the cached tokens, Gemini's candidates leave
+            // out the thoughts (billed as output): a cached token is priced once, at the cache rate, and thoughts are priced
+            const ru = require(path.join(ROOT, "electron", "main", "assistant", "responses.js"))._usageOf({ input_tokens: 100000, input_tokens_details: { cached_tokens: 90000 }, output_tokens: 1000, output_tokens_details: { reasoning_tokens: 200 } });
+            const gu = require(path.join(ROOT, "electron", "main", "assistant", "gemini.js"))._usageOf({ promptTokenCount: 100000, cachedContentTokenCount: 90000, candidatesTokenCount: 1000, thoughtsTokenCount: 500 });
+            const rc = models.costOf("openai", "gpt-5.6-terra", ru), gc = models.costOf("gemini", "gemini-3.1-pro-preview", gu);
+            check("responses_and_gemini_usage_count_a_cached_token_once",
+                eq(ru, { input: 10000, cacheRead: 90000, cacheWrite: 0, output: 1000, reasoning: 200 })
+                && eq(gu, { input: 10000, cacheRead: 90000, cacheWrite: 0, output: 1500, reasoning: 500 })
+                && Math.abs(rc.amount - (10000 * 2 + 1000 * 12 + 90000 * 0.20) / 1e6) < 1e-12
+                && Math.abs(gc.amount - (10000 * 2 + 1500 * 12 + 90000 * 0.20) / 1e6) < 1e-12,
+                [ru, gu, rc, gc].map((x) => JSON.stringify(x)).join(" "));
+        }
+        {
             // the chat's running total takes the cost OpenRouter reported
             const editor = new FakeEditor();
             const { a } = chatOn(editor, [chatStream([{ type: "text", text: "hi" }], { usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.002 } })], CHAT[0]);
@@ -3384,6 +3635,39 @@ async function main() {
             check("a_read_only_turn_leaves_no_last_turn",
                 afterRead === null && afterWrite && afterWrite.steps === 1 && eq(afterWrite.docs, [1]),
                 `${JSON.stringify(afterRead)} then ${JSON.stringify(afterWrite && afterWrite.docs)}`);
+            await a.close();
+        }
+        {
+            // (review p1-lanes-bce/assistant-describe-not-in-reads) describe only looks at the picture unless to_prompt
+            // puts its text into the prompt field: a read takes no wait, no turn and no layer reads, and leaves no
+            // "Undo this turn"; with to_prompt it is a write as before
+            const reads = [["describe", {}], ["describe", { detailed: true }], ["describe", { to_prompt: false }], ["describe", { to_prompt: "false" }], ["list_layers", {}], ["film_looks", {}]];
+            const writes = [["describe", { to_prompt: true }], ["describe", { to_prompt: "true", detailed: true }], ["set_prompt", { prompt: "x" }], ["add_paint_layer", {}]];
+            const off = reads.filter(([n, x]) => policy.isRead(n, x) !== true).concat(writes.filter(([n, x]) => policy.isRead(n, x) !== false)).map(([n, x]) => `${n} ${JSON.stringify(x)}`);
+            check("describe_is_a_read_unless_it_writes_the_prompt", !off.length && policy.isRead("describe") === true && !policy.READS.has("describe"), off.join("; "));
+            const editor = new FakeEditor();
+            editor.describe = async () => ALL_COMMANDS.concat([{ name: "describe", description: "Describe the picture.", params: { doc: { type: "integer", description: "document id" }, detailed: { type: "boolean", description: "a few sentences" }, to_prompt: { type: "boolean", description: "into the prompt field" } } }]);
+            const { a } = assistantOn(editor, [
+                anthropicStream([{ type: "tool_use", id: "c1", name: "describe", input: { doc: 1, detailed: true } }]),
+                anthropicStream([{ type: "text", text: "a door" }]),
+                anthropicStream([{ type: "tool_use", id: "c2", name: "describe", input: { doc: 1, to_prompt: true } }]),
+                anthropicStream([{ type: "text", text: "in the prompt now" }]),
+            ]);
+            await a.send("what is in the picture?");
+            const afterRead = a.lastTurn;
+            const m1 = editor.metas[editor.calls.findIndex((c) => c.name === "describe")];
+            const layerReads1 = editor.calls.filter((c) => c.name === "list_layers").length;
+            await a.send("put it into the prompt");
+            const afterWrite = a.lastTurn;
+            const m2 = editor.metas[editor.calls.findLastIndex((c) => c.name === "describe")];
+            const layerReads2 = editor.calls.filter((c) => c.name === "list_layers").length - layerReads1;
+            check("a_plain_describe_turn_takes_no_snapshot_and_leaves_no_last_turn",
+                afterRead === null && m1 && m1.wait === false && m1.turn === undefined && m1.undo === undefined,
+                JSON.stringify({ afterRead, m1: m1 && { wait: m1.wait, turn: m1.turn, undo: m1.undo } }));
+            // the write reads the layers before and after its call (the canonical call, the ownership), the read neither
+            check("describe_with_to_prompt_is_a_write_of_the_turn",
+                afterWrite && eq(afterWrite.docs, [1]) && m2 && m2.wait === true && typeof m2.turn === "string" && layerReads2 === layerReads1 + 2,
+                JSON.stringify({ afterWrite, m2: m2 && { wait: m2.wait, turn: m2.turn }, layerReads1, layerReads2 }));
             await a.close();
         }
         {
@@ -3574,7 +3858,8 @@ async function main() {
                 && fetchImpl.sent[0].headers["x-goog-api-key"] === "test-gemini-0000"
                 && contents[0].role === "user" && contents[0].parts[0].text
                 && events.some((e) => e.type === "assistant:text" && /One layer/.test(e.text))
-                && a.chat.usage.input === 200 && a.chat.usage.output === 40 && a.chat.usage.reasoning === 10,
+                // output holds the thoughts too (candidatesTokenCount leaves them out): 2 x (20 + 5)
+                && a.chat.usage.input === 200 && a.chat.usage.output === 50 && a.chat.usage.reasoning === 10,
                 `${out.reason}, ${out.steps} step, ${fetchImpl.sent.length} requests`);
             check("thought_signatures_go_back_unchanged",
                 model.role === "model" && model.parts.length === 2
@@ -4279,15 +4564,46 @@ async function main() {
         const marker = saved.history[1].content[0].content[0].source.data;   // "$image:<n>.jpg|<prefix>"
         fs.rmSync(path.join(store.folder("ctest1"), marker.slice("$image:".length).split("|")[0]));
         const gone = await store.load("ctest1");
+        const goneBlock = gone.history[1].content[0].content[0];
         check("a_missing_picture_becomes_a_line",
-            /no longer attached/.test(gone.history[1].content[0].content[0].source.data),
-            short(gone.history[1].content[0].content[0].source.data));
+            goneBlock.type === "text" && /no longer attached/.test(goneBlock.text) && !goneBlock.source,
+            short(goneBlock));
+
+        // review of 2026-11-16: long strings that only look like base64 come back as they were, and a lost Gemini
+        // picture leaves its functionResponse without the part (a text part there is refused), as prune does
+        {
+            const paths = Array.from({ length: 40 }, (_, i) => `foo/bar${i}`).join("\n");
+            const sig = "Ab9+/".repeat(61) + "Ab";                 // 307 characters, no padding: not canonical
+            const odd = { id: "codd", provider: "openai", family: "responses", created: 1, history: [
+                { type: "reasoning", encrypted_content: sig },
+                { role: "user", content: [{ type: "input_text", text: paths }] },
+                { role: "user", parts: [{ functionResponse: { id: "g1", name: "screenshot", response: { ok: true, screenshot: { $ref: "shot" } }, parts: [{ inlineData: { mimeType: "image/jpeg", data: big, displayName: "shot" } }] } }] },
+            ] };
+            await store.save(odd, { events: [] });
+            const kept = fs.readdirSync(store.folder("codd"));
+            const b1 = await store.load("codd");
+            const textsKept = b1.history[0].encrypted_content === sig && b1.history[1].content[0].text === paths && kept.length === 1;
+            fs.rmSync(path.join(store.folder("codd"), kept[0]));
+            const b2 = await store.load("codd");
+            const fr = b2.history[2].parts[0].functionResponse;
+            check("base64_lookalikes_round_trip_and_a_lost_gemini_picture_leaves_its_part",
+                textsKept && !fr.parts && !fr.response.screenshot && /no longer attached/.test(fr.response.screenshot_removed),
+                JSON.stringify({ textsKept, files: kept, fr: short(fr) }));
+            await store.remove("codd");
+        }
 
         // a file that does not parse is a row with a delete button
         fs.writeFileSync(path.join(store.chats, "cbroken.json"), "{not json");
         const rows = await store.list();
         const broken = rows.find((r) => r.id === "cbroken");
         check("a_broken_file_is_a_row_not_a_throw", !!broken && broken.broken === true && rows.length === 2, JSON.stringify(rows.map((r) => r.id)));
+
+        // review of 2026-11-12: a save that holds fewer pictures than the last one takes the leftover files away
+        await store.save({ ...chat, history: history.slice(0, 2) }, { events: [events[0]] });
+        const shrunk = fs.readdirSync(store.folder("ctest1"));
+        const reread = await store.load("ctest1");
+        check("a_save_with_fewer_pictures_leaves_no_stale_files",
+            shrunk.length === 1 && eq(reread.history, history.slice(0, 2)), shrunk.join(", "));
 
         // the oldest goes above the limit, with its folder
         for (let i = 2; i <= 4; i++) {

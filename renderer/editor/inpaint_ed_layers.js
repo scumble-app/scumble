@@ -24,6 +24,8 @@ export class LayersPart {
     async addImageLayers(files, role = "reference", { place = "cascade", at = null, blank = false } = {}) {
         files = Array.from(files || []).filter((f) => f && ((f.type && f.type.startsWith("image/")) || LAYERED_EXT.test(f.name || "") || TIFF_EXT.test(f.name || "")));
         if (!files.length) return;
+        // a document still restoring (setValue) would put its remaining layers around these (loadFile refuses the same way)
+        if (this._loading) { this.setStatus("The document is still loading: add the pictures when it is in.", "info"); return; }
         if (!this.width && blank && role === "reference" && host.refTokens) {
             await this.newCanvas("1024x1024");
             if (!this.width) return;
@@ -107,6 +109,7 @@ export class LayersPart {
                 }
                 last = this.addLayer({ name: (file.name || "image").replace(/\.[a-z0-9]+$/i, ""), kind: "image", role, ref, px, x: lx, y: ly, w: lw, h: lh, dirty: !ref });
                 added.push(last);
+                if (this.layerLanded) this.layerLanded(last, role === "reference" ? "reference" : "paste");
                 n++;
             } catch (err) {
                 console.error(err);
@@ -218,6 +221,7 @@ export class LayersPart {
     renameLayerInline(layer, nameEl) {
         const input = document.createElement("input");
         input.type = "text";
+        input.className = "ipc-rename";   // host_vlm's renameQuietly leaves a list with one of these alone
         input.value = layer.name;
         input.title = "Layer name";
         let done = false;
@@ -302,10 +306,12 @@ export class LayersPart {
         if (!layer) { this.setStatus("Select a layer to duplicate."); return null; }
         this.pushUndo({ kind: "layers", label: "Duplicate layer" });
         this.layerCounter += 1;
+        // a layer whose upload is still running has new pixels and the old file: the copy stores its own (syncLayersOnce)
+        const pxDirty = !!layer.dirty || !!layer._uploading, maskDirty = !!layer.maskDirty || !!layer._maskUploading;
         const copy = {
             ...layer, id: "L" + Date.now().toString(36) + this.layerCounter, name: layer.name + " copy",
-            ref: layer.dirty ? null : layer.ref, dirty: !!layer.dirty || !layer.ref, exportRef: null, locked: false,
-            maskRef: layer.maskDirty ? null : layer.maskRef, maskDirty: !!layer.maskPx && (!!layer.maskDirty || !layer.maskRef), maskEdit: false,
+            ref: pxDirty ? null : layer.ref, dirty: pxDirty || !layer.ref, exportRef: null, locked: false,
+            maskRef: maskDirty ? null : layer.maskRef, maskDirty: !!layer.maskPx && (maskDirty || !layer.maskRef), maskEdit: false,
             _masked: null, _maskedValid: false, _mcache: null, _fcache: null, _fxCache: null, _textUndo: null, _undoPending: null,
             _relight: null, _bstats: null, _bstatsRun: null,
         };
@@ -322,7 +328,7 @@ export class LayersPart {
         if (layer.match) copy.match = { ...layer.match };
         if (layer.lut) copy.lut = { ...layer.lut };
         if (layer.plate) copy.plate = { ...layer.plate };
-        if (layer.kind === "filter") copy.dirty = false;
+        if (layer.kind === "filter" && !(FILTERS[layer.filter] && FILTERS[layer.filter].ownPixels)) copy.dirty = false;   // Deep paint's paint is its own file
         // the copy of a reference goes below the lowest reference, so it takes the next number and none of the others moves
         const below = host.refTokens && this.isReference(layer);
         const i = below ? this.layers.findIndex((l) => this.isReference(l)) : this.layers.indexOf(layer) + 1;
@@ -332,6 +338,8 @@ export class LayersPart {
         this.uploaded.controlHash = null;
         this.refsMutated();
         this.renderLayers(); this.draw(); this.drawThumb(); this.notifyChanged();
+        // the copy has no file yet (its pixels were dirty, or Deep paint's own): stored like an edit, not only at the next one
+        if ((copy.dirty || copy.maskDirty) && typeof this.scheduleAutosave === "function") this.scheduleAutosave();
         const label = below ? this.refLabels().get(copy.id) : null;
         this.setStatus(below ? `${copy.name} added${label ? ` as @img${label}` : ""}, below the other references.` : `${copy.name} added above ${layer.name}.`);
         return copy;
@@ -354,6 +362,9 @@ export class LayersPart {
             try {
                 this.setStatus(`Merging ${layer.name} into the base ...`);
                 before = this.snapshot({ kind: "canvas" });
+                // what the step and the new base are of: an edit or a landing result during the upload is in neither, so
+                // the commit below would drop it (as in flattenNow)
+                const gen = this.historyGen, ver = this.compositeVersion, ids = this.layers.map((l) => l.id).join(",");
                 const c = makeCanvas(this.width, this.height);
                 const ctx = c.getContext("2d");
                 this.drawBaseInto(ctx, 0, 0, this.width, this.height);
@@ -366,6 +377,11 @@ export class LayersPart {
                 ctx.globalAlpha = 1;
                 ctx.globalCompositeOperation = "source-over";
                 const { ref } = await uploadCanvas(c, `n${this.node.id}_base`);
+                if (this.historyGen !== gen || this.compositeVersion !== ver || this.layers.map((l) => l.id).join(",") !== ids || this.gestureHeld()) {
+                    this.releaseSnapshot(before); before = null;
+                    this.setStatus(`The picture changed while ${layer.name} was being merged, so nothing was merged. Merge it again.`, "warn");
+                    return;
+                }
                 const px = this.pixels.Layer.fromCanvas(c);   // C6 (d): not the upload decoded again
                 pushed = true;
                 this.pushUndoSnapshot(before, { tracked: true, label: "Merge into base" });
@@ -525,7 +541,7 @@ export class LayersPart {
         if (!layer.maskPx) { layer.maskRef = null; layer.maskDirty = false; layer.maskEdit = false; layer.maskOff = false; }
         else layer.maskOff = !!layer.maskOff;
         if (!layer.match) layer.match = { strength: 0, source: "surroundings" };
-        this.historyGen++;   // no undo step, but a waiting restore of the layer list must not drop it
+        this.historyGen++;   // no undo step here (a caller that lands a layer pushes its own), but a waiting restore of the layer list must not drop it
         // a new reference goes below the others, so it takes the next number and none of them is renumbered
         const lowest = host.refTokens && layer.role === "reference" ? this.layers.findIndex((l) => this.isReference(l)) : -1;
         if (lowest >= 0) this.layers.splice(lowest, 0, layer);
@@ -630,6 +646,30 @@ export class LayersPart {
         return true;
     }
 
+    /**
+     * An edit of the layer list still in progress becomes its own undo step now: a text typed in a row (its field has the
+     * focus), a colour match slider held, a filter slider held (its row has the focus). A result landing rebuilds the list,
+     * which ends such an edit without its change event; the result's step would hold the edit's "before", and its undo
+     * would take the edit back with the result.
+     */
+    settlePanelEdits() {
+        const act = typeof document !== "undefined" ? document.activeElement : null;
+        const focused = (l) => {
+            const row = act && this.layerList ? this.layerList.querySelector(`[data-layer="${l.id}"]`) : null;
+            return !!(row && row !== act && row.contains(act));
+        };
+        for (const l of this.layers || []) {
+            if (l._textUndo && l._textUndo.kind === "text" && focused(l)) this.settleTextUndo(l);
+            if (l._matchUndo) { this.pushUndoSnapshot(l._matchUndo, { label: "Colour match strength" }); l._matchUndo = null; }
+            if (l.kind === "filter" && this.previewShown(l) && !l._hoverSnap && focused(l)) {
+                this.pushUndoSnapshot(l._undoPending, { label: "Filter" });
+                l._undoPending = null;
+                this.filterPreview = null;
+                this.markFilterChanged(l);
+            }
+        }
+    }
+
     async addResults(results) {
         for (const r of results || []) {
             if (!r || !r.filename) continue;
@@ -644,7 +684,13 @@ export class LayersPart {
                     continue;
                 }
                 const n = this.history.length + 1;
-                const layer = this.addLayer({ name: "Result " + n, kind: "result", ref, px: this.pixels.Layer.fromImage(img), x: r.x || 0, y: r.y || 0, w: r.width || img.naturalWidth, h: r.height || img.naturalHeight });
+                const px = this.pixels.Layer.fromImage(img);
+                // the landing is an undo step of its own (docs/PLAN_VARIANTS.md Q19), taken now: a run that lands late is
+                // pushed on top of whatever was done while it ran, so one Ctrl+Z takes exactly this result back and
+                // nothing before it, and Ctrl+Y brings it back (each area's result is a step of its own the same way)
+                this.settlePanelEdits();
+                this.pushUndo({ kind: "layers", label: "Result " + n });
+                const layer = this.addLayer({ name: "Result " + n, kind: "result", ref, px, x: r.x || 0, y: r.y || 0, w: r.width || img.naturalWidth, h: r.height || img.naturalHeight });
                 // a provider run says which seed the model got (null: none went, FLUX 3 Image); a local result is the editor's
                 // the texts of the click when the host kept them (S4), else the field's as the result lands (the node)
                 const refsNow = () => { const o = {}; for (const [id, k] of this.refLabels()) o["img" + k] = id; return Object.keys(o).length ? o : null; };
@@ -659,6 +705,7 @@ export class LayersPart {
                 this.renderHistory();
                 const al = r.align && r.align.aligned ? ` · aligned (shift ${r.align.shift[0]}, ${r.align.shift[1]} px, scale ${r.align.scale[0]}, ${r.align.scale[1]})` : "";
                 this.setStatus(`Result ${n} added (${r.width} × ${r.height} at ${r.x}, ${r.y})${r.via ? " · " + r.via : ""}${al}`);
+                if (this.layerLanded) this.layerLanded(layer, "result");
             } catch (err) {
                 console.error(err);
                 this.setStatus(String(err.message || err), failKind(err));
@@ -671,6 +718,7 @@ export class LayersPart {
             this.setTool("select");
         }
         this.normalizeGroups();
+        if (this.syncSurfaceStayRow) this.syncSurfaceStayRow();   // the active layer may have changed (Deep paint's switch)
         if (!this.layerList) return;
         const list = this.layerList;
         // a menu opened from a row (the mask row's) belongs to the row that is about to be rebuilt
@@ -1021,10 +1069,10 @@ export class LayersPart {
         const editBtn = miniButton("maskEdit", "Edit the mask with the paint (reveal) and erase (hide) tools", () => this.toggleMaskEdit(layer), layer.maskEdit ? "ipc-on" : "");
         editBtn.disabled = !layer.maskPx;
         maskRow.appendChild(editBtn);
-        const applyBtn = miniButton("check", "Apply the mask to the pixels", () => this.applyMask(layer));
+        const applyBtn = miniButton("check", "Apply the mask to the pixels", () => this.maskOp(layer, "apply"));   // maskOp: a text layer becomes pixels first, a pending transform refuses
         applyBtn.disabled = !layer.maskPx || isFx;
         maskRow.appendChild(applyBtn);
-        const delMask = miniButton("trash", "Remove the mask (the pixels stay)", () => this.removeMask(layer), "ipc-del");
+        const delMask = miniButton("trash", "Remove the mask (the pixels stay)", () => this.maskOp(layer, "remove"), "ipc-del");
         delMask.disabled = !layer.maskPx;
         maskRow.appendChild(delMask);
         return maskRow;
@@ -1158,7 +1206,7 @@ export class LayersPart {
             if (p.key === "preset" || whenNames.has(p.key)) {
                 this.renderLayers();
             } else {
-                const row = this.root && this.root.querySelector(`.ipc-layer[data-id="${layer.id}"]`);
+                const row = this.root && this.root.querySelector(`.ipc-layer[data-layer="${CSS.escape(String(layer.id))}"]`);
                 if (row) {
                     const sel = row.querySelector(`select.ipc-sel[data-param="${p.key}"]`);
                     if (sel && sel.value !== choice.id) sel.value = choice.id;
@@ -1220,6 +1268,39 @@ export class LayersPart {
      * @param {any} p
      * @param {HTMLElement} anchor
      */
+    /**
+     * A small list of actions under a button (`items`: { label, title, run }), placed as the choice lists are; a click
+     * runs one and closes the list, a click outside or the button again closes it.
+     */
+    openActionList(anchor, items) {
+        if (this.flyout && this.flyout.group && this.flyout.group.btn === anchor) { this.closeFlyout(); return; }
+        this.closeFlyout();
+        const fly = el("div", "ipc-flyout ipc-choices");
+        for (const it of items) {
+            const row = el("button", "ipc-choice-item ipc-choice-row");
+            row.type = "button";
+            row.textContent = it.label;
+            row.title = it.title || it.label;
+            row.addEventListener("click", (e) => { e.stopPropagation(); this.closeFlyout(); it.run(); });
+            fly.appendChild(row);
+        }
+        for (const type of ["pointerdown", "mousedown", "click", "wheel"]) fly.addEventListener(type, (e) => e.stopPropagation());
+        this.root.appendChild(fly);
+        const r = anchor.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
+        let left = r.right - rr.left + 6;
+        if (left + fly.offsetWidth > rr.width - 4) left = Math.max(4, r.left - rr.left - fly.offsetWidth - 6);
+        fly.style.left = `${left}px`;
+        fly.style.top = `${Math.max(4, Math.min(r.top - rr.top, rr.height - fly.offsetHeight - 8))}px`;
+        this.flyout = { el: fly, group: { btn: anchor }, onClose: () => {} };
+        if (!this._flyDocDown) {
+            this._flyDocDown = (e) => {
+                const t = e.target instanceof Node ? e.target : null;
+                if (this.flyout && (!t || (!this.flyout.el.contains(t) && !(this.flyout.group && this.flyout.group.btn && this.flyout.group.btn.contains(t))))) this.closeFlyout();
+            };
+            window.addEventListener("pointerdown", this._flyDocDown, true);
+        }
+    }
+
     openChoiceList(layer, p, anchor) {
         if (this.flyout && this.flyout.group && this.flyout.group.btn === anchor) {
             this.closeFlyout();

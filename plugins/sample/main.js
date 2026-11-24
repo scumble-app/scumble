@@ -95,6 +95,7 @@ export function activate(scumble) {
 
     // ---- tool: colour probe ---------------------------------------------------------------------
     const TILE = 256;
+    const PROBE_TILES = 16;   // the squares kept (256 KB each): the last ones the cursor went over, the oldest dropped first
     const probe = (doc, ev) => {
         if (!doc.loaded || !ev.inside) return;
         if (!probeCache || probeCache.doc !== doc.id) probeCache = { doc: doc.id, tiles: new Map() };
@@ -102,11 +103,13 @@ export function activate(scumble) {
         // one read per 256 px square the cursor enters, not the whole picture per change and not one pixel per hover
         const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), key = tx + "," + ty;
         let img = probeCache.tiles.get(key);
-        if (!img) {
+        if (img) probeCache.tiles.delete(key);   // to the back of the Map's order: the most recent
+        else {
             const box = [tx * TILE, ty * TILE, Math.min(doc.width, (tx + 1) * TILE), Math.min(doc.height, (ty + 1) * TILE)];
             img = doc.flatten({ box, exact: true }).getContext("2d").getImageData(0, 0, box[2] - box[0], box[3] - box[1]);
-            probeCache.tiles.set(key, img);
+            while (probeCache.tiles.size >= PROBE_TILES) probeCache.tiles.delete(probeCache.tiles.keys().next().value);
         }
+        probeCache.tiles.set(key, img);
         const i = ((y - ty * TILE) * img.width + (x - tx * TILE)) * 4, d = img.data;
         const hex = "#" + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, "0")).join("");
         doc.status(`${x}, ${y}: rgb(${d[i]}, ${d[i + 1]}, ${d[i + 2]}) ${hex}${ev.button === 0 && ev.raw.type === "pointerdown" ? " (copied)" : ""}`);
@@ -132,14 +135,20 @@ export function activate(scumble) {
         needsImage: true,
         readOnly: true,   // the MCP hint; without it the server would judge the command by its name
         run(doc) {
-            // with a selection only its bounds are read (the whole picture without one)
-            const got = selectionBox(doc);
-            const sel = got && got.sel;
-            const flat = got ? got.flat : doc.getPixels().data.data;
+            // with a selection only its bounds are read (the whole picture without one), in strips of 256 rows: a whole
+            // flatten of a 15k picture was 1.2 GB at once on the window's thread, and past a canvas's limit it threw
+            const sel = doc.selection({ box: true });
+            const { x, y, w, h } = sel ? sel.bounds : { x: 0, y: 0, w: doc.width, h: doc.height };
             let r = 0, g = 0, b = 0, n = 0;
-            for (let i = 0, j = 0; i < flat.length; i += 4, j++) {
-                if (sel && !sel.mask[j]) continue;
-                r += flat[i]; g += flat[i + 1]; b += flat[i + 2]; n++;
+            for (let y0 = y; y0 < y + h; y0 += 256) {
+                const y1 = Math.min(y + h, y0 + 256);
+                const strip = doc.flatten({ box: [x, y0, x + w, y1], exact: true });
+                const flat = strip.getContext("2d").getImageData(0, 0, w, y1 - y0).data;
+                strip.width = strip.height = 0;
+                for (let i = 0, j = (y0 - y) * w; i < flat.length; i += 4, j++) {
+                    if (sel && !sel.mask[j]) continue;
+                    r += flat[i]; g += flat[i + 1]; b += flat[i + 2]; n++;
+                }
             }
             if (!n) return { pixels: 0 };
             const c = [r, g, b].map((v) => Math.round(v / n));

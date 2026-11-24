@@ -183,9 +183,14 @@ export class HistoryPanelPart {
      * (hidden ones too), every other layer goes (26f). Returns { width, height, kept, dropped } (layers).
      */
     async setBaseFromCanvas(canvas, { keepLayers = false, keepRefs = false } = {}) {
+        // a document still restoring (setValue) goes on after each await: the new base (a paid answer, often) waits for it
+        // instead of being mixed into it, before the upload and again after it
+        const untilLoaded = async () => { while (this._loading && !this._destroyed) await new Promise((r) => setTimeout(r, 100)); };
+        await untilLoaded();
         if (this.pending) this.cancelPending();
         if (this.textEdit) this.endTextEdit(false);
         const { ref } = await uploadCanvas(canvas, `n${this.node.id}_base`);
+        await untilLoaded();
         // C6 (d): a copy of the caller's canvas (the canvas backend adopts a canvas it is given), not the upload decoded again
         const px = this.pixels.Layer.fromImage(canvas, canvas.width, canvas.height);
         const keep = keepRefs && !keepLayers ? this.layers.filter((l) => this.isReference(l)) : null;
@@ -195,11 +200,10 @@ export class HistoryPanelPart {
             this.activeLayerId = null;
             this.history = [];
             this.savedSelections = [];
-            this.maps = {};
-            this.mapsVersion++;
+            this.docMaps.replaceAll(null);
             this.guides = { x: [], y: [] };
             this.compare = null;
-            this.sel = null;
+            this.selState.replace(null);
         }
         await this.setBasePixels(ref, px, { keepLayers, keep });
         this.clearUndo();
@@ -354,6 +358,8 @@ export class HistoryPanelPart {
      * leaves the preset to the caller.
      */
     async newCanvas(size = null, { keepRefs = false } = {}) {
+        // a restore in flight would put the old document's layers over the new canvas (see loadFile)
+        if (this._loading) { this.setStatus("The document is still loading: make the new canvas when it is in.", "info"); return; }
         const curW = this.width || 1024, curH = this.height || 1024;
         const what = this.base ? `This discards the current image, ${this.layers.length} layer${this.layers.length === 1 ? "" : "s"}, the selection and ${this.history.length} history entr${this.history.length === 1 ? "y" : "ies"} in this editor.` : "";
         let w, h;
@@ -382,6 +388,7 @@ export class HistoryPanelPart {
         }
         if (!(w >= 16) || !(h >= 16)) { this.setStatus("Width and height must be at least 16 pixels.", "warn"); return; }
         w = Math.min(16384, Math.round(w)); h = Math.min(16384, Math.round(h));
+        if (this._loading) { this.setStatus("The document is still loading: make the new canvas when it is in.", "info"); return; }
         try {
             this.setStatus(`Creating a ${w} × ${h} canvas ...`);
             if (this.pending) this.cancelPending();
@@ -397,11 +404,10 @@ export class HistoryPanelPart {
             this.activeLayerId = null;
             this.history = [];
             this.savedSelections = [];
-            this.maps = {};
-            this.mapsVersion++;
+            this.docMaps.replaceAll(null);
             this.guides = { x: [], y: [] };
             this.compare = null;
-            this.sel = null;
+            this.selState.replace(null);
             await this.setBasePixels(ref, px, { keepLayers: false, keep });
             this._blankBase = true;
             this.clearUndo();
@@ -464,10 +470,13 @@ export class HistoryPanelPart {
                 const inv = xfMul(xfScale(fw, fh), xfMul(xfInv(h.xf), [rect[2] / npw, 0, 0, rect[3] / nph, rect[0], rect[1]]));
                 const turned = px.transformed(pixelMap(inv), npw, nph);
                 px.release();
+                this.pushUndo({ kind: "layers", label: `Restore ${h.name}` });
                 layer = this.addLayer({ name: h.name, kind: "result", ref: null, px: turned, x: rect[0], y: rect[1], w: rect[2], h: rect[3], dirty: true });
             } else {
                 for (const op of orientOps(h.orient)) px = px.turned(op);
                 const up = orientIsUp(h.orient);
+                // a result put back from the history is an undo step, as its landing was
+                this.pushUndo({ kind: "layers", label: `Restore ${h.name}` });
                 layer = this.addLayer({ name: h.name, kind: "result", ref: up ? h.ref : null, px, x: h.x, y: h.y, w: h.w, h: h.h, ...(up ? {} : { dirty: true }) });
             }
             h.layerId = layer.id;

@@ -41,7 +41,7 @@
 
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
-const { readError, sleep, num, closestAspect, editAspect, fitPixels } = require("./util");
+const { readError, sleep, num, closestAspect, editAspect, fitPixels, uploadUrlOk, downloadImage } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
 
 const BASE = "https://cloud.comfy.org";
@@ -83,12 +83,16 @@ const KREA3_SEEDS = NODE_SEEDS;
 // Seedream 5.5 on ByteDanceSeedreamNodeV3 (its option "seedream 5.5"): the custom size the node checks
 const SEEDREAM55 = /^seedream 5\.5$/;
 const SEEDREAM55_SIZE = { step: 2, max: 8594, minPixels: 921600, maxPixels: 4624220, maxRatio: 16 };
+// Seedream 5.0 on the same node: what its execute() takes in all, [least, most] pixels (comfy_api_nodes/nodes_bytedance.py
+// of ComfyUI v0.45.2, read 2026-11-18: pro 0.92 to 4.62 MP, lite 3.68 to 16.78 MP). The sides stay as they were.
+const SEEDREAM50_PIXELS = { pro: [921600, 4624220], lite: [3686400, 16777216] };
 
 // How each partner node is wired. `g` is the graph builder: g.crop / g.refs are [node id, 0]
 // image links, g.mask() a MASK link (null without a mask), g.set(key, value) writes an input.
 const SHAPES = {
     OpenAIGPTImageNodeV2(g, v) {
-        g.set("prompt", v.prompt); g.set("model", v.model); g.set("n", 1); g.set("seed", v.seed);
+        // the node's seed tops out at 2147483647 as Krea's and Seedream's (tools/refs/comfy_cloud/nodes/OpenAIGPTImageNodeV2.json)
+        g.set("prompt", v.prompt); g.set("model", v.model); g.set("n", 1); g.set("seed", v.seed % NODE_SEEDS);
         g.set("model.size", "auto"); g.set("model.background", "auto"); g.set("model.quality", "medium");
         // the node's default; a Complexity row overrides it, and AFTER_PARAMS holds the row to the rule
         if (GPT26.test(v.model)) g.set("model.complexity", "high");
@@ -128,7 +132,13 @@ const SHAPES = {
         }
         const pro = /pro/.test(v.model);
         g.set("prompt", v.prompt); g.set("model", v.model); g.set("model.seed", v.seed % NODE_SEEDS); g.set("model.watermark", false); g.set("model.thinking", true);
-        const [w, h] = fit(v.width, v.height, 1024, pro ? 2496 : 4992, 2);
+        const side = pro ? 2496 : 4992;
+        let [w, h] = fit(v.width, v.height, 1024, side, 2);
+        // the sides alone let a near-square crop past the model's area (2496 x 2496 is 6.2 MP, 4992 x 4992 24.9 MP) and a
+        // small one under lite's floor (1024 x 1024 is 1.05 MP): the node refused both after the uploads. The recipe's
+        // limits plan the crop inside the range; this holds a size that comes another way.
+        const [least, most] = SEEDREAM50_PIXELS[pro ? "pro" : "lite"];
+        if (w * h > most || w * h < least) [w, h] = fitPixels(w, h, { step: 2, max: side, minPixels: least, maxPixels: most, maxRatio: 0 });
         g.set("model.size_preset", "Custom"); g.set("model.width", w); g.set("model.height", h);
         if (pro) g.set("model.prompt_optimization", "standard"); else { g.set("model.max_images", 1); g.set("model.fail_on_partial", false); }
         g.images("model.images.image_", [g.crop, ...g.refs]);
@@ -145,8 +155,11 @@ const SHAPES = {
         g.set("model", v.model); g.set("model.prompt", v.prompt);
         g.set("model.resolution", "2K"); g.set("model.thinking_mode", "fast"); g.set("model.precise_edit", false);
         g.set("model.seed", v.seed % KREA3_SEEDS);
-        g.set("model.aspect_ratio", g.crop
-            ? editAspect(v, { ratios: KREA3_ASPECTS }).aspect
+        // an edit's preset a little off the crop comes back in the preset's shape: the stitch stretches it back (fit)
+        const near = g.crop ? editAspect(v, { ratios: KREA3_ASPECTS }) : null;
+        if (near && near.fit) g.fit = { input: "model.aspect_ratio", value: near.aspect, fit: near.fit };
+        g.set("model.aspect_ratio", near
+            ? near.aspect
             : (KREA3_ASPECTS.includes(v.aspect) ? v.aspect : closestAspect(Math.max(1, +v.width || 1024), Math.max(1, +v.height || 1024), KREA3_ASPECTS)));
         g.images(KREA3_IMAGE, g.crop ? [g.crop, ...g.refs] : g.refs, 0);
     },
@@ -305,7 +318,7 @@ async function upload(ctx, bytes, name) {
     fd.append("type", "input");
     fd.append("overwrite", "true");
     const r = await ctx.fetch(BASE + "/api/upload/image", { method: "POST", headers: { "X-API-Key": ctx.key }, body: fd });
-    if (!r.ok) throw new Error(`Comfy Cloud upload (${name}): ${await readError(r)}`);
+    if (!r.ok) throw new Error(`Comfy Cloud upload (${name}): ${await readError(r, ctx.key)}`);
     const d = await r.json();
     if (!d.name) throw new Error("Comfy Cloud upload answered without a name: " + JSON.stringify(d).slice(0, 200));
     return d.subfolder ? `${d.subfolder}/${d.name}` : d.name;
@@ -348,7 +361,7 @@ async function cloudInfo(ctx, base = BASE) {
     const hit = infoCache.get(ctx.key);
     if (hit && Date.now() - hit.at < INFO_TTL_MS) return hit;
     const r = await keyedGet(ctx, base + "/api/object_info", "Comfy Cloud node list");
-    if (!r.ok) throw new Error(`Comfy Cloud node list: ${await readError(r)}`);
+    if (!r.ok) throw new Error(`Comfy Cloud node list: ${await readError(r, ctx.key)}`);
     const j = await r.json();
     const info = j && typeof j === "object" && !Array.isArray(j) ? j : {};
     const entry = { at: Date.now(), info, classes: new Set(Object.keys(info)) };
@@ -532,10 +545,15 @@ function withLoras(req, info) {
     if (!l || !Array.isArray(l.rows) || !l.rows.length || !req.options || !req.options.graph) return { req, applied: [], notes: [] };
     const m = lorasModule();
     const graph = JSON.parse(JSON.stringify(req.options.graph));
-    const got = m.spliceLoras(graph, { loras: l.declared, save: req.options.save }, l.rows, info || null);
+    const decl = { loras: l.declared, save: req.options.save };
+    const got = m.spliceLoras(graph, decl, l.rows, info || null);
+    if (!got.applied.length) {
+        // a route whose graph takes no rows (its LoRAs section is hidden, e.g. cloud_ideogram_4 after rows were stored on
+        // another variant): the plain line the local route gives (host loraPlan, HINT_NOTE), never the red one
+        const src = got.note ? m.modelSource(graph, decl, info || null) : null;
+        return { req, applied: [], notes: src && !("node" in src) ? [`The LoRA rows stored for this recipe stayed out: ${m.noSourceWords(src)}.`] : got.note ? [got.note] : [] };
+    }
     const notes = [];
-    if (got.note) notes.push(got.note);
-    if (!got.applied.length) return { req, applied: [], notes };
     notes.push(`LoRAs: ${m.loraWords(got.applied)}.`);
     // the chain's class joins the classes the node list must hold
     const added = Object.keys(graph).filter((id) => !Object.prototype.hasOwnProperty.call(req.options.graph, id)).map((id) => graph[id].class_type);
@@ -558,7 +576,7 @@ async function assetNames(ctx, base, own) {
     const names = [];
     for (let offset = 0, pages = 0; pages < 20; pages++, offset += 500) {
         const r = await keyedGet(ctx, `${base}/api/assets?include_tags=models,loras${own ? "&include_public=false" : ""}&limit=500&offset=${offset}`, "Comfy Cloud model list");
-        if (!r.ok) throw new Error(`Comfy Cloud model list: ${await readError(r)}`);
+        if (!r.ok) throw new Error(`Comfy Cloud model list: ${await readError(r, ctx.key)}`);
         const j = await r.json();
         const list = j && Array.isArray(j.assets) ? j.assets : [];
         for (const a of list) {
@@ -702,6 +720,8 @@ async function buildGraph(req, ctx, node) {
     for (const [k, v] of Object.entries(req.params)) { if (k === "random_seed" || k === "model" || v === "" || v == null || v === "auto") continue; partner.inputs[k] = v; }
     if (AFTER_PARAMS[node]) AFTER_PARAMS[node](partner.inputs, vals);
     const pid = String(++n);
+    // the answer's fit when the shape chose a preset off the crop and no row changed it (not part of the graph sent)
+    if (g.fit && partner.inputs[g.fit.input] === g.fit.value) Object.defineProperty(graph, "fit", { value: g.fit.fit });
     graph[pid] = partner;
     graph[String(++n)] = { class_type: "SaveImage", inputs: { images: [pid, 0], filename_prefix: "scumble" } };
     return graph;
@@ -719,15 +739,19 @@ function layout(req) {
 
 async function download(ctx, file) {
     const q = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder || "", type: file.type || "output" });
-    const r = await ctx.fetch(`${BASE}/api/view?${q}`, { headers: { "X-API-Key": ctx.key }, redirect: "manual" });
+    const view = `${BASE}/api/view?${q}`;
+    const r = await ctx.fetch(view, { headers: { "X-API-Key": ctx.key }, redirect: "manual" });
     if (r.status >= 300 && r.status < 400) {
         const loc = r.headers.get("location");
         if (!loc) throw new Error("Comfy Cloud view: redirect without location");
-        const s = await ctx.fetch(loc);   // signed URL, no key
-        if (!s.ok) throw new Error(`Comfy Cloud download: ${s.status}`);
-        return { bytes: Buffer.from(await s.arrayBuffer()), mime: s.headers.get("content-type") || "image/png" };
+        // the signed URL, fetched without the key: resolved against the view's URL (a relative one is the cloud's own),
+        // HTTPS to a public host only, and tried again like any paid picture
+        let next = null;
+        try { next = new URL(loc, view).href; } catch (_) { next = null; }
+        if (!next || !uploadUrlOk(next)) throw new Error("Comfy Cloud view: refused a redirect that is not HTTPS to a public host");
+        return downloadImage(next, ctx, { who: "Comfy Cloud" });
     }
-    if (!r.ok) throw new Error(`Comfy Cloud view: ${await readError(r)}`);
+    if (!r.ok) throw new Error(`Comfy Cloud view: ${await readError(r, ctx.key)}`);
     return { bytes: Buffer.from(await r.arrayBuffer()), mime: r.headers.get("content-type") || "image/png" };
 }
 
@@ -842,7 +866,7 @@ async function run(req, ctx, waitMs) {
         const saveId = !detached ? null : req.options.save && graph[req.options.save] ? String(req.options.save)
             : Object.keys(graph).find((id) => graph[id] && graph[id].class_type === "SaveImage" && /^scumble_save/.test(id));
         const submit = await ctx.fetch(BASE + "/api/prompt", { method: "POST", headers, body: JSON.stringify({ prompt: graph, client_id: "scumble" }) });
-        if (!submit.ok) throw await failed(`Comfy Cloud prompt: ${await readError(submit)}`);
+        if (!submit.ok) throw await failed(`Comfy Cloud prompt: ${await readError(submit, ctx.key)}`);
         const job = await submit.json();
         const id = job.prompt_id;
         if (!id) throw new Error("Comfy Cloud answered without prompt_id: " + JSON.stringify(job).slice(0, 300));
@@ -853,7 +877,7 @@ async function run(req, ctx, waitMs) {
             if (Date.now() - t0 > waitMs) throw new Error(`Comfy Cloud: timed out after ${Math.round(waitMs / 60000)} minutes`);
             await pause(POLL_MS);
             const r = await ctx.fetch(`${BASE}/api/job/${id}/status`, { headers: { "X-API-Key": ctx.key } });
-            if (!r.ok) throw new Error(`Comfy Cloud status: ${await readError(r)}`);
+            if (!r.ok) throw new Error(`Comfy Cloud status: ${await readError(r, ctx.key)}`);
             info = await r.json();
             status = String(info.status || "").toLowerCase();
         }
@@ -863,7 +887,7 @@ async function run(req, ctx, waitMs) {
         for (let tries = 0; !file && tries < 4; tries++) {
             if (tries) await pause(POLL_MS);
             const h = await jobDetails(ctx, id);
-            if (!h.ok) throw new Error(`Comfy Cloud job: ${await readError(h)}`);
+            if (!h.ok) throw new Error(`Comfy Cloud job: ${await readError(h, ctx.key)}`);
             const job = await h.json();
             entry = (job && job[id]) || job || {};
             // a recipe graph may hold more image outputs (a preview): its own SaveImage answers first
@@ -876,7 +900,7 @@ async function run(req, ctx, waitMs) {
             throw new Error("Comfy Cloud: the job finished without an image (" + JSON.stringify(rest).slice(0, 300) + ")");
         }
         const got = await download(ctx, file);
-        return { bytes: got.bytes, mime: got.mime, seed: num(req.seed, null), info: { node, model: req.model, prompt_id: id }, loras: loras.applied, notes: [...loras.notes, ...maskNotes(node, req)] };
+        return { bytes: got.bytes, mime: got.mime, seed: num(req.seed, null), info: { node, model: req.model, prompt_id: id, ...(graph.fit ? { fit: graph.fit } : {}) }, loras: loras.applied, notes: [...loras.notes, ...maskNotes(node, req)] };
 }
 
 // ---- the Comfy API v2 through the SDK (docs/PLAN_COMFY_SDK.md 3.3, 3.6, 10) ------------------------------------------
@@ -1014,6 +1038,7 @@ async function runV2(req, ctx, waitMs) {
         return a;
     };
     const graph = await buildGraph(req, { ...ctx, upload }, node);
+    if (graph.fit) info.fit = graph.fit;   // a preset off the crop: the stitch stretches the answer back
     for (const [k, v] of files.fixes) {
         const i = k.indexOf("|"), n = graph[k.slice(0, i)];
         if (n && n.inputs) n.inputs[k.slice(i + 1)] = v;

@@ -128,7 +128,15 @@ function bundle(tag, pics, empty = 0) {
         await check("the_generations_name_their_mirror_files", () => {
             const keys = autosave.referencedKeys(dir);
             for (const k of ["input/inpaint_canvas/a_layer_1.png", "input/inpaint_canvas/b_base_0.png", "input/inpaint_canvas/d_layer_0.png", "input/inpaint_canvas/f_layer_0.png"]) assert(keys.includes(k), "missing " + k + ": " + keys.join(", "));
-            assert(!keys.some((k) => /^input\/inpaint_canvas\/c_/.test(k)), "the current autosave's files are counted as a generation's");
+            assert(!keys.some((k) => /^input\/inpaint_canvas\/c_/.test(k)), "a state no file holds any more is counted");
+            // review of 2026-11-16: the current autosave counts too (a session the window did not restore), and a
+            // subfolder written with backslashes or doubled slashes names the mirror's own key
+            const cur = fs.mkdtempSync(path.join(os.tmpdir(), "scumble-refs-"));
+            const ref = { filename: "z.png", subfolder: "inpaint_canvas\\sub//", type: "input" };
+            autosave.save(cur, JSON.stringify({ version: 2, active: 1, nextId: 2, docs: [{ id: 1, state: JSON.stringify({ base: { ref } }) }] }));
+            const curKeys = autosave.referencedKeys(cur);
+            fs.rmSync(cur, { recursive: true, force: true });
+            assert(curKeys.includes("input/inpaint_canvas/sub/z.png"), "the current autosave's files are not kept as the mirror names them: " + curKeys.join(", "));
             return `${keys.length} keys`;
         });
         await check("stores_fsync_retry_busy_and_keep_damaged_files", () => {
@@ -299,11 +307,14 @@ function bundle(tag, pics, empty = 0) {
                 readBusyLeft = 0;
                 const diskSettingsAfterBusy = JSON.parse(origReadFile.call(fs, settingsFile, "utf8"));
                 assert(diskSettingsAfterBusy.recipe === "sdxl_inpaint" && diskSettingsAfterBusy.apiSize === undefined, "persistent read error must not overwrite settings.json");
-                // Recovery via get() alone writes the pending patch merged with stored settings
+                // Recovery via get() alone writes the pending patch merged with stored settings: the writes were made from a
+                // view of the defaults, so a key stored at a value of its own keeps it (the recipe), one stored at its
+                // default or not at all takes the pending value (apiSize), a map joins entry by entry (review finding
+                // main-docs/settings-pending-clobbers-stored-maps)
                 const recovered = settings.get();
-                assert(recovered.recipe === "flux3_klein_local" && recovered.apiSize === "x2" && recovered.history.steps === 50, "recovered get() merges stored + pending");
+                assert(recovered.recipe === "sdxl_inpaint" && recovered.apiSize === "x2" && recovered.history.steps === 50, "recovered get() merges stored + pending, a stored value of the user's kept: " + JSON.stringify({ recipe: recovered.recipe, apiSize: recovered.apiSize }));
                 const freshAfterGetRecovery = freshStore("settings.js");
-                assert(freshAfterGetRecovery.get().recipe === "flux3_klein_local" && freshAfterGetRecovery.get().apiSize === "x2" && freshAfterGetRecovery.get().history.steps === 50, "get() recovery must persist pending patches to disk");
+                assert(freshAfterGetRecovery.get().recipe === "sdxl_inpaint" && freshAfterGetRecovery.get().apiSize === "x2" && freshAfterGetRecovery.get().history.steps === 50, "get() recovery must persist pending patches to disk");
 
                 // Persistent EBUSY on secrets.json: keys.get returns "", cooldown avoids repeated retry sleeps, and set / clear / set(name, "") all refuse
                 keys = freshStore("keys.js");
@@ -439,7 +450,7 @@ function bundle(tag, pics, empty = 0) {
             assert(prevent > guard && flush > prevent && close > flush, "the close is not prevented, saved, then closed again");
             assert(/if \(what === "allow"\) return;/.test(b), "an allowed close does not go through");
             assert(b.indexOf("mirror.localOnly = true") > prevent && b.indexOf("mirror.localOnly = true") < flush, "the close does not keep uploads local while it saves");
-            assert(/if \(forAgents && \(agentMode \|\| local\.clients\.size \|\| windowVisible\(\)\)\) \{[^}]*quitGuard\.reset\(\); return; \}/.test(b), "an agent's quit does not re-check after the save");
+            assert(/if \(forAgents && \(agentMode \|\| local\.clients\.size \|\| windowVisible\(\)\)\) \{[^}]*quitting = false;[^}]*quitGuard\.reset\(\); dropRunQuit\(\); return; \}/.test(b), "an agent's quit does not re-check after the save and release both quit states");
             // flushAll: the window's save, then the .scumble saves in flight (docs/PLAN_DOCUMENTS.md §4.5)
             const fa = bodyAfter(main, /async function flushAll\(reason\) /);
             assert(fa && fa.indexOf("await flushWindow(reason)") >= 0 && fa.indexOf("await documents.idle()") > fa.indexOf("await flushWindow(reason)"), "the close does not wait for the document saves after the window's save");
@@ -457,8 +468,9 @@ function bundle(tag, pics, empty = 0) {
             assert(run >= 0 && install > run, "the install does not come after the awaited save");
             const io = bodyAfter(main, /function installOrReset\(\) /);
             assert(io && /const ok = updater\.install\(\);/.test(io) && /if \(!ok\) \{[^}]*quitGuard\.reset\(\)/.test(io) && /if \(!quitting\) \{[^}]*quitGuard\.reset\(\)/.test(io), "an install that does not quit leaves the guard latched");
-            const r = bodyAfter(main, /ipcMain\.handle\("app:relaunch", \(\) => /);
+            const r = bodyAfter(main, /ipcMain\.handle\("app:relaunch", async \(\) => /);
             assert(r && r.indexOf("quitGuard.release()") >= 0 && r.indexOf("quitGuard.release()") < r.indexOf("installOrReset()"), "a restart does not release the guard before it installs");
+            assert(r.indexOf("await documents.idle()") >= 0 && r.indexOf("await documents.idle()") < r.indexOf("quitGuard.release()"), "a restart does not wait for a .scumble save before it quits");
             return "save, then install";
         });
         await check("a_crashed_window_is_reloaded_and_a_windowed_start_rotates", () => {
@@ -492,7 +504,7 @@ function bundle(tag, pics, empty = 0) {
             assert(bu && /this\._rawStates\.get\(ed\)/.test(bu), "the bundle drops a document that waits for ComfyUI");
             const ed = srcfind.familyText("renderer/editor/inpaint_canvas.js");
             const once = bodyAfter(ed, /\n    async syncLayersOnce\(\) /);
-            assert(once && /layer\.dirty = false;\s*try \{\s*const \{ ref \} = await uploadPixels\(layer\.px/.test(once) && /catch \(err\) \{\s*layer\.dirty = true;/.test(once), "a layer is not marked clean before its upload, or not again when it fails");
+            assert(once && /layer\.dirty = false;\s*layer\._uploading = true;\s*try \{\s*const \{ ref \} = await uploadPixels\(layer\.px/.test(once) && /finally \{\s*delete layer\._uploading;/.test(once) && /catch \(err\) \{\s*layer\.dirty = true;/.test(once), "a layer is not marked clean (and in flight) before its upload, or not again when it fails");
             assert(/syncLayers\(\) \{\s*const pass = \(this\._syncing \|\| Promise\.resolve\(\)\)/.test(ed), "syncLayers does not run one pass at a time");
             return "onFlush, startMode, restore holds the autosave, one upload pass at a time";
         });

@@ -71,6 +71,8 @@ const { QuitGuard, CrashGuard, isCrash } = require("./quit");
 const { Documents, isDocumentPath, pathKey, documentArgs } = require("./documents");
 const docfile = require("./docfile");
 const { FileSaves } = require("./filesaves");
+const { VideoFiles, isVideoPath } = require("./videofiles");
+const { GrantedFiles } = require("./grantedfiles");
 const registration = require("./mcp/registration");
 const { ComfyView } = require("./comfyview");
 const { openHttp, appPage } = require("./links");
@@ -164,6 +166,13 @@ const documents = new Documents({
 });
 // an export comes from the window in pieces (filesaves.js: one IPC message of about 512 MiB ends the renderer), into a
 // temporary file of the same temp list
+// File › Open's videos (videofiles.js): one token per file chosen, served to the frame picker with ranges
+const videoFiles = new VideoFiles();
+// File › Open's pictures, PSD / ORA / TIFF files and load_image's paths (grantedfiles.js): a token per open, served to
+// the window with ranges and released by it once its File is made; never the bytes in one IPC message
+// up to 256 tokens: agents read pictures by path side by side (nine add_image_layer calls at once lost the first one's
+// token to the cap of 8 before its read came); every reader gives its token back when it is done (grantfile.js)
+const openFiles = new GrantedFiles({ max: 256, types: { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff", ".svg": "image/svg+xml" } });
 const fileSaves = new FileSaves({ registry: documents.registry, choose: (name, filters) => chooseSavePath(name, filters) });
 const flushWaits = new Map();   // id -> resolve, while the window saves (app:flush / app:flushed)
 let flushSeq = 0;
@@ -173,6 +182,7 @@ let askSeq = 0;
 const ASK_SHOWN_MS = 1000;
 let startMode = "normal";       // "safe": the window came back after a second crash and must not restore
 let askingToQuit = false;
+let runQuit = null;             // --run's exit code at the app's quit, while the app is the run's (agentMain)
 let agentsLeft = false;         // the quit under way is maybeQuit's (the last agent left): it re-checks after the save
 let quitting = false;           // before-quit fired
 
@@ -235,6 +245,10 @@ async function serveScheme(request) {
     if (url.pathname === "/skin.css") {
         return new Response(skins.sheetFor(currentSkin(), Date.now()), { status: 200, headers: { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" } });
     }
+    // a video the user chose in File › Open (videofiles.js): its token, never a path
+    if (url.pathname.startsWith("/video/")) return videoFiles.serve(url.pathname.slice("/video/".length), { method: request.method, range: request.headers.get("range") });
+    // a picture or layered file opened (File › Open, load_image): its token, never a path
+    if (url.pathname.startsWith("/file/")) return openFiles.serve(url.pathname.slice("/file/".length), { method: request.method, range: request.headers.get("range") });
     if (url.pathname.startsWith("/comfy/")) {
         const rel = url.pathname.slice("/comfy".length);
         try {
@@ -407,7 +421,7 @@ function createWindow() {
         quitGuard.run(() => flushAll("quit")).then((r) => {
             if (!r.ok || r.ms > 5000) log.record({ level: r.ok ? "info" : "warn", source: "main", message: r.ok ? `saved before closing in ${(r.ms / 1000).toFixed(1)} s` : `closed without saving everything: ${r.timedOut ? "the window did not finish in time" : r.error || "the window did not answer"}` });
             // an agent that connected, or a window shown by a new start, while it saved: this instance is in use again
-            if (forAgents && (agentMode || local.clients.size || windowVisible())) { agentsLeft = false; quitting = false; mirror.localOnly = false; quitGuard.reset(); return; }
+            if (forAgents && (agentMode || local.clients.size || windowVisible())) { agentsLeft = false; quitting = false; mirror.localOnly = false; quitGuard.reset(); dropRunQuit(); return; }
             if (win && !win.isDestroyed()) win.close();
         });
     });
@@ -535,11 +549,15 @@ async function flushAll(reason) {
     return r;
 }
 
-let askingToReload = false;
+let askingToReload = false, reloading = false;
+
+/** A close is saving or has saved: a reload now would end the page under that save (did-start-navigation answers it
+ *  "the window reloaded" and the close goes through without the edits). */
+const closeSaving = () => !!(quitGuard.flushing || quitGuard.done || quitting);
 
 /** View › Reload: asks first while provider runs are going, saves what a close would lose, then reloads. */
 async function reloadWindow(ignoreCache) {
-    if (!win || win.isDestroyed() || askingToReload) return;
+    if (!win || win.isDestroyed() || askingToReload || reloading || closeSaving()) return;
     const n = providers.runningCount();
     if (n > 0 && windowVisible()) {
         askingToReload = true;
@@ -557,13 +575,15 @@ async function reloadWindow(ignoreCache) {
         } finally {
             askingToReload = false;
         }
-        if (choice !== 1 || !win || win.isDestroyed()) return;
+        if (choice !== 1 || !win || win.isDestroyed() || closeSaving()) return;
     }
-    if (!quitGuard.flushing) {
-        mirror.localOnly = true;        // like a close: not waiting on a slow ComfyUI (files.js)
-        try { await flushAll("reload"); } finally { mirror.localOnly = false; }
+    reloading = true;
+    mirror.localOnly = true;            // like a close: not waiting on a slow ComfyUI (files.js)
+    try { await flushAll("reload"); } finally {
+        reloading = false;
+        if (!closeSaving()) mirror.localOnly = false;      // a close that began meanwhile keeps it, as it set it
     }
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || closeSaving()) return;
     if (ignoreCache) win.webContents.reloadIgnoringCache(); else win.webContents.reload();
 }
 
@@ -806,12 +826,37 @@ function buildMenu() {
                 { label: "Key Green / Blue Screen...", click: () => send("menu", "key-screen") },
                 // a paid run on the recipe's host with a layer mode (renderer/splitdialog.js); the dialog says why when it cannot
                 { label: "Split into Layers...", click: () => send("menu", "split-layers") },
+                // Florence-2 in the app (item 62): the selection (or the picture) described; Shift+click puts the text
+                // into the prompt field. Not greyed: main does not know whether the model is there, the status line says
+                { label: "Describe Selection", click: (_i, _w, ev) => send("menu", ev && ev.shiftKey ? "describe:prompt" : "describe") },
+                { label: "Describe Selection in Detail", click: (_i, _w, ev) => send("menu", ev && ev.shiftKey ? "describe:detailed:prompt" : "describe:detailed") },
+                // Deep paint's surface maps (docs/PLAN_SURFACE_PAINT.md SP3): the analysis and a look at its maps
+                {
+                    label: "Surface Maps",
+                    submenu: [
+                        { label: "Compute Surface Maps", click: () => send("menu", "surface-maps") },
+                        { type: "separator" },
+                        { label: "Show Light", click: () => send("menu", "surface-view:shading") },
+                        { label: "Show Reflections", click: () => send("menu", "surface-view:residual") },
+                        { label: "Show Normals", click: () => send("menu", "surface-view:normals") },
+                        { label: "Show the Picture", click: () => send("menu", "surface-view:none") },
+                    ],
+                },
             ],
         },
         {
             label: "&Layer",
             submenu: [
                 { label: "New Relight Layer", click: () => send("menu", "new-relight-layer") },
+                // Deep paint (docs/PLAN_SURFACE_PAINT.md SP5): the surface maps first when the picture has none
+                { label: "New Deep Paint Layer", click: () => send("menu", "new-deep-paint-layer") },
+                // a relight layer whose mask hides all of it: painting brings the light in (SP6)
+                { label: "New Light Brush Layer", click: () => send("menu", "new-light-brush-layer") },
+                // the active layer laid onto the surface by arc length, into a Deep paint layer (SP7)
+                { label: "Wrap onto Surface", click: () => send("menu", "wrap-layer") },
+                { type: "separator" },
+                // a soft shadow layer under the active layer, from its shape (item 61, renderer/editor/inpaint_ed_shadow.js)
+                { label: "Add Contact Shadow...", click: () => send("menu", "contact-shadow") },
                 { type: "separator" },
                 { label: "New Dodge && Burn Layer", click: () => send("menu", "dodge-burn-layer") },
                 { label: "New Dodge && Burn Layer (50 % Grey)", click: () => send("menu", "dodge-burn-layer:grey") },
@@ -830,6 +875,9 @@ function buildMenu() {
                 // the canvas-only view (renderer/shell.js canvasOnly): the window's own key listener takes Tab, where it
                 // can tell a text field from the picture; a registered Tab would reach the fields too
                 { label: "Canvas Only", accelerator: "Tab", registerAccelerator: false, click: () => send("menu", "canvas-only") },
+                // pure black blue, pure white red on the screen (renderer/editor/inpaint_ed_scope.js); the editor's key listener
+                // takes Alt+J, where it can tell a text field from the picture
+                { label: "Clipping Warning", accelerator: "Alt+J", registerAccelerator: false, click: () => send("menu", "clipping-warning") },
                 { type: "separator" },
                 { label: "Assistant", accelerator: "CmdOrCtrl+Shift+A", click: () => send("menu", "assistant") },
                 // Ctrl+U is the editor's Upsample, and its check ignores Shift: Ctrl+Shift+U would do both
@@ -900,7 +948,7 @@ function copyMcpRegistration(kind) {
 
 // ---- dialogs -------------------------------------------------------------------------
 
-const IMAGE_FILTERS = [{ name: "Images and documents", extensions: ["scumble", "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "svg", "psd", "ora"] }, { name: "Scumble documents", extensions: ["scumble"] }, { name: "Layered (PSD, ORA)", extensions: ["psd", "ora"] }, { name: "TIFF", extensions: ["tif", "tiff"] }, { name: "All files", extensions: ["*"] }];
+const IMAGE_FILTERS = [{ name: "Images, documents and videos", extensions: ["scumble", "png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "svg", "psd", "ora", "mp4", "m4v", "webm", "mov"] }, { name: "Scumble documents", extensions: ["scumble"] }, { name: "Layered (PSD, ORA)", extensions: ["psd", "ora"] }, { name: "TIFF", extensions: ["tif", "tiff"] }, { name: "Videos (pick a frame)", extensions: ["mp4", "m4v", "webm", "mov"] }, { name: "All files", extensions: ["*"] }];
 const DOCUMENT_FILTERS = [{ name: "Scumble document", extensions: ["scumble"] }];
 
 /** Is this file a .scumble document (by its name, or by its first bytes when it was renamed)? */
@@ -919,16 +967,44 @@ async function openImage() {
     needWindow("Open image");
     const r = await dialog.showOpenDialog(win, { title: "Open", properties: ["openFile"], filters: IMAGE_FILTERS });
     if (r.canceled || !r.filePaths.length) return null;
-    const file = r.filePaths[0];
+    return openChosen(r.filePaths[0]);
+}
+
+/** What File › Open does with the file the dialog returned (and the dev-only hook file:testOpen with a path). */
+async function openChosen(file) {
     // a document is not read here: the window opens it through documents:open, streamed into the mirror
     if (await isDocumentFile(file)) { send("documents:openRequest", [file]); return { document: file }; }
-    const data = await fsp.readFile(file);
-    const payload = { name: path.basename(file), path: file, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+    // a video is not read here either: the window's frame picker plays it from scumble://app/video/<token>
+    if (isVideoPath(file)) {
+        const payload = videoPayload(file);
+        send("file:openedVideo", payload);
+        return { video: file, name: payload.name };
+    }
+    // nor a picture: the window fetches it from scumble://app/file/<token> into a File (renderer/grantfile.js); one
+    // message of the bytes blocked the window while it was copied in and ends the renderer at about 512 MiB
+    let payload;
+    try {
+        payload = await filePayload(file);
+    } catch (err) {
+        payload = { name: path.basename(file), path: file, error: err.message };
+    }
     send("file:opened", payload);
     return payload;
 }
 
-/** Read a file for the renderer (commands with a `path` argument: load_image, add_image_layer). */
+/** A token for a file to open (grantedfiles.js), checked readable: what the window needs to fetch it. */
+async function filePayload(file) {
+    const g = await openFiles.grantReadable(file);
+    return { name: g.name, path: g.path, size: g.size, token: g.token, url: `${SCHEME}://app/file/${g.token}` };
+}
+
+/** A token for a video the user chose (videofiles.js) and what the window's frame picker needs to play it. */
+function videoPayload(file) {
+    const token = videoFiles.grant(file);
+    return { name: path.basename(file), path: file, token, url: `${SCHEME}://app/video/${token}` };
+}
+
+/** Read a file for the renderer, whole in the answer (tests and plugins for small files; load_image goes by file:grant). */
 async function readFile(file) {
     const data = await fsp.readFile(file);
     return { name: path.basename(file), path: file, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
@@ -1110,7 +1186,7 @@ async function comfyRecipe(id) {
         const wf = v.options.workflow;
         return { id: r.id, name: r.name || r.id, source: r.source, cloud: true, prompt: v.options.graph, workflow: wf && Array.isArray(wf.nodes) ? wf : null };
     }
-    return { id: r.id, name: r.name || r.id, source: r.source, prompt: recipes.toPrompt(r), workflow: r.workflow && Array.isArray(r.workflow.nodes) ? r.workflow : null };
+    return { id: r.id, name: r.name || r.id, source: r.source, prompt: recipes.toPrompt(r), rowValues: recipes.rowValues(r), workflow: r.workflow && Array.isArray(r.workflow.nodes) ? r.workflow : null };
 }
 
 /**
@@ -1118,10 +1194,11 @@ async function comfyRecipe(id) {
  * as a user recipe (a shipped recipe's id gets a user copy that stands in for it), its `needs` held against the node
  * list of the server the graph came from; the editor's window reloads the recipes and selects it.
  */
-async function saveComfyGraph({ output, workflow, objectInfo, heldId, name }) {
+async function saveComfyGraph({ output, workflow, objectInfo, heldId, name, values }) {
     const list = await listRecipes();
     const base = heldId ? list.find((r) => r.id === heldId) || null : null;
-    const ids = list.map((r) => r.id), date = new Date().toISOString().slice(0, 10);
+    // a new id stays clear of every file in the folder too (one that differs in case, holds another id, does not parse)
+    const ids = [...list.map((r) => r.id), ...(await recipes.userFileStems())], date = new Date().toISOString().slice(0, 10);
     const withCanvas = Object.values(output || {}).some((n) => n && n.class_type === "InpaintCanvas");
     const nodes = output && typeof output === "object" ? Object.values(output) : [];
     if (!nodes.length || !nodes.every((n) => n && typeof n === "object" && typeof n.class_type === "string")) throw new Error("ComfyUI's page answered no graph Scumble can read.");
@@ -1141,7 +1218,7 @@ async function saveComfyGraph({ output, workflow, objectInfo, heldId, name }) {
         return { recipe: { id: made.id, name: made.name || made.id, cloud: true, prompt: v.options.graph, workflow: v.options.workflow || null }, message: msg };
     }
     if (!name && base && base.kind === "provider") throw new Error(`"${base.name || base.id}" is a Comfy Cloud recipe, and this graph holds the Inpaint Canvas node: save it as a new recipe instead.`);
-    const recipe = recipes.fromGraph({ output, workflow, objectInfo, base: base && base.kind !== "provider" ? base : null, name, ids, date });
+    const recipe = recipes.fromGraph({ output, workflow, objectInfo, base: base && base.kind !== "provider" ? base : null, name, ids, date, values });
     await recipes.save(recipe);
     const info = objectInfo && Object.keys(objectInfo).length ? objectInfo : null;
     const missing = info ? (recipe.needs || []).filter((c) => !info[c]) : [];
@@ -1150,7 +1227,7 @@ async function saveComfyGraph({ output, workflow, objectInfo, heldId, name }) {
         + (shadows ? ": your copy stands in for the shipped recipe, and removing it under Settings › Recipes brings the shipped one back" : "")
         + (missing.length ? `. Nodes the server does not list: ${missing.join(", ")}` : "") + ".";
     send("comfyview:saved", { id: recipe.id, message, from: base ? base.id : null });
-    return { recipe: { id: recipe.id, name: recipe.name || recipe.id, prompt: recipes.toPrompt(recipe), workflow: recipe.workflow || null }, message };
+    return { recipe: { id: recipe.id, name: recipe.name || recipe.id, prompt: recipes.toPrompt(recipe), rowValues: recipes.rowValues(recipe), workflow: recipe.workflow || null }, message };
 }
 
 /** The ComfyUI window, or nothing when no editor window was ever made (an agent's headless start has no button for it). */
@@ -1182,7 +1259,7 @@ function notifyDamagedStores() {
 }
 
 function installIpc() {
-    ipcMain.handle("settings:get", () => settings.get());
+    ipcMain.handle("settings:get", () => settings.get({ window: true }));   // the window seeds its maps from it
     // a write of `updates` may change the skipped version, which decides whether the downloaded one installs on quit
     ipcMain.handle("settings:set", (_e, patch) => {
         const s = settings.set(patch);
@@ -1268,6 +1345,27 @@ function installIpc() {
     ipcMain.handle("file:saveFinish", (e, args) => fileSaves.finish(e.sender.id, args));
     ipcMain.handle("file:saveAbort", (e, args) => fileSaves.abort(e.sender.id, args));
     ipcMain.handle("file:read", (_e, file) => readFile(String(file)));
+    // a path a command names (load_image, add_image_layer): a token as File › Open's, released by the window after its fetch
+    ipcMain.handle("file:grant", (_e, file) => filePayload(String(file || "")));
+    ipcMain.handle("file:release", (_e, token) => openFiles.release(token));
+    // the frame picker closed: its video's token is no longer served
+    ipcMain.handle("file:releaseVideo", (_e, token) => videoFiles.release(token));
+    // the videoframe gate, dev builds only: the File › Open route for a fixture of tools/fixtures/video (no other path)
+    if (!app.isPackaged) {
+        // the open gate and the Ctrl+O measurement, dev builds only: File › Open's route for a path, without the dialog
+        ipcMain.handle("file:testOpen", async (_e, file) => {
+            return openChosen(path.resolve(String(file || "")));
+        });
+        ipcMain.handle("file:testOpenVideo", async (_e, name) => {
+            const dir = path.join(ROOT, "tools", "fixtures", "video");
+            const file = path.join(dir, path.basename(String(name || "")));
+            if (!isVideoPath(file)) throw new Error("not a video fixture: " + name);
+            await fsp.access(file);
+            const payload = videoPayload(file);
+            send("file:openedVideo", payload);
+            return payload;
+        });
+    }
     ipcMain.handle("recipes:list", () => listRecipes());
     ipcMain.handle("recipes:import", (_e, file) => importRecipe(file));
     ipcMain.handle("recipes:remove", (_e, id) => recipes.remove(id));
@@ -1349,7 +1447,7 @@ function installIpc() {
     ipcMain.handle("helpers:scan", () => helpers.scan());
     ipcMain.handle("helpers:browseDir", () => { needWindow("Choose folder"); return helpers.browseDir(win); });
     ipcMain.handle("helpers:openFolder", () => helpers.openFolder());
-    ipcMain.handle("helpers:download", (_e, id) => helpers.download(id));
+    ipcMain.handle("helpers:download", (_e, id, opts) => helpers.download(id, opts && typeof opts === "object" ? { acceptTerms: opts.acceptTerms } : null));
     ipcMain.handle("helpers:cancel", (_e, id) => helpers.cancel(id));
     ipcMain.handle("helpers:remove", (_e, id) => helpers.remove(id));
     ipcMain.handle("helpers:free", () => helpers.free());
@@ -1359,6 +1457,10 @@ function installIpc() {
     ipcMain.handle("helpers:inpaint", (_e, req) => helpers.inpaint(req));
     ipcMain.handle("helpers:warmInpaint", (_e, req) => helpers.warmInpaint(req));
     ipcMain.handle("helpers:depth", (_e, req) => helpers.depth(req));
+    ipcMain.handle("helpers:intrinsic", (_e, req) => helpers.intrinsic(req));
+    ipcMain.handle("helpers:normals", (_e, req) => helpers.normals(req));
+    ipcMain.handle("helpers:describe", (_e, req) => helpers.describe(req));
+    ipcMain.handle("helpers:cancelDescribe", (_e, jobId) => helpers.cancelDescribe(jobId));
     // plugins (electron/main/plugins.js): folders and manifests; the renderer loads the modules
     ipcMain.handle("plugins:list", () => plugins.list());
     ipcMain.handle("plugins:setEnabled", (_e, { id, enabled }) => plugins.setEnabled(String(id), !!enabled));
@@ -1393,6 +1495,7 @@ function installIpc() {
     ipcMain.handle("assistant:send", (_e, req) => getAssistant().begin(String(req && req.text != null ? req.text : "")));
     ipcMain.handle("assistant:stop", () => getAssistant().stop());
     ipcMain.handle("assistant:answer", (_e, req) => getAssistant().answer(req && req.call, !!(req && req.allow)));
+    ipcMain.handle("assistant:approveAll", (_e, req) => getAssistant().setApproveAll(!!(req && req.on === true)));
     ipcMain.handle("assistant:reset", (_e, opts) => getAssistant().reset(opts || {}));
     ipcMain.handle("assistant:state", () => getAssistant().state());
     ipcMain.handle("assistant:models", () => getAssistant().models());
@@ -1473,9 +1576,11 @@ function installIpc() {
     // quit and start again (a backend change needs a new window), electron/main/restart.js: the command line
     // without --mcp / --headless / --cmd, or through the installer while an update is downloaded; refused
     // while an agent drives the app, whose session would end with it
-    ipcMain.handle("app:relaunch", () => {
+    ipcMain.handle("app:relaunch", async () => {
         if (agentMode || local.clients.size) throw new Error("An agent is connected to Scumble; restart it after the agent is done.");
         if (assistant && assistant.busy()) throw new Error("The assistant is working; stop it first.");
+        // a .scumble save in flight ends first: the quit below skips flushAll, and will-quit aborts what still runs
+        await documents.idle();
         // a skipped version stays out of a restart too (renderer/shell.js skipUpdate)
         const plan = restartPlan({ argv: process.argv.slice(1), updateState: updater.skipped() ? "skipped" : updater.status.state });
         quitGuard.release();   // the window saved before it asked (renderer/shell.js saveBeforeRestart)
@@ -1550,6 +1655,11 @@ function startApp() {
     if (app.isPackaged && !headless && !agentMode && upd.check !== false) setTimeout(() => updater.check().catch(() => {}), 8000);
     app.on("activate", () => showWindow());
     app.on("window-all-closed", () => { if (quitting || process.platform !== "darwin") { comfy.disconnect(); app.quit(); } });
+}
+
+/** The app is handed over (a window, another agent): its quit is its own, not --run's with the run's exit code. */
+function dropRunQuit() {
+    if (runQuit) { app.removeListener("quit", runQuit); runQuit = null; }
 }
 
 /** An agent-started app ends when nobody talks to it any more and no window is shown. */
@@ -1636,8 +1746,11 @@ async function agentMain() {
     if (ARGS.run !== null) {
         // --run: every step on this one backend (cli_run.js), a JSON line each on stdout. The exit code of a quit of the
         // app it starts: 1 while the run goes (a window that kept crashing closed it), then the run's
+        // It is set at "quit", after every will-quit handler ran (the unfinished saves' cleanup of startApp), and dropped
+        // when the app is handed over to a window or another agent: their quit is the app's own, not this run's
         let code = 1;
-        app.once("will-quit", (e) => { e.preventDefault(); app.exit(code); });
+        runQuit = () => app.exit(code);
+        app.once("quit", runQuit);
         // an app this run starts is an agent's while the run goes: a close of its window hides it, a relaunch is refused
         agentMode = "run";
         try { code = await require("./cli_run").main({ source: ARGS.run, keepGoing: ARGS.keepGoing, backend, cwd: process.cwd() }); }
@@ -1648,6 +1761,7 @@ async function agentMain() {
         // --mcp start's is: it quits when the last of them goes (maybeQuit, on the socket's clients)
         showAgents();
         maybeQuit();
+        if (!agentsLeft) dropRunQuit();
         return;
     }
     if (ARGS.cmd) {

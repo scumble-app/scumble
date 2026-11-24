@@ -14,7 +14,7 @@
 #
 # A gate is a tools/ script name without .py (editor, composite, pixels, shape, brush, commands,
 # film, relight, glb, ailabel, size, transparent, generate, log, llm, toapis, openrouter, ark, comfyrouter, oxen, magnific, recipes, loras, assistant, mcp, smoke,
-# node, blendmodes, perf:<args>, pxjobs:<args>, pxprobe:<args>; mcpb is tools/mcpb_test.js and minimax is tools/minimax_test.js in plain Node).
+# node, blendmodes, perf:<args>, pxjobs:<args>, pxprobe:<args>; mcpb is tools/mcpb_test.js minimax is tools/minimax_test.js wrap is tools/wrap_test.js, meshwarp is tools/meshwarp_test.js and mainunit five tests of electron/main in plain Node).
 # Gate "toapis" (tools/toapis_test.py) runs tools/toapis_test.js in plain Node first, then the app against
 # tools/toapis_mock.py; it needs no ToAPIs key and refuses a profile that holds one. Gate "openrouter"
 # (tools/openrouter_test.py) does the same with tools/openrouter_test.js and tools/openrouter_mock.py, and gate
@@ -119,7 +119,8 @@ for g in "$@"; do
     # no app and no Python: the four rules that catch what `node --check` cannot see
     lint) timeout 600 npx eslint . > "$OUT/lint.log" 2>&1; rc=$? ;;
     # no app and no Python either: the three contracts, checked by tsc (docs/PLAN_TYPES.md)
-    types) timeout 600 npx tsc --noEmit -p tsconfig.check.json > "$OUT/types.log" 2>&1; rc=$? ;;
+    # first that types/host_calls.js lists the host members the editor calls (tools/host_contract.py, item 77 step 3)
+    types) { python tools/host_contract.py --check && timeout 600 npx tsc --noEmit -p tsconfig.check.json; } > "$OUT/types.log" 2>&1; rc=$? ;;
     # the bytes of every row, then each K1 route's two arms on the rows it routes (docs/PLAN_WASM_K1.md S7), each run
     # under its own timeout
     pxjobs) { timeout 1200 python tools/px_jobs.py --check \
@@ -147,6 +148,16 @@ for g in "$@"; do
     mcpb) timeout 900 node tools/mcpb_test.js ${EXE:+--exe "$EXE"} > "$OUT/mcpb.log" 2>&1; rc=$? ;;
     # the MiniMax adapter, its recipe and its wiring (docs/RECIPES.md "MiniMax"): plain Node, no app, no key
     minimax) timeout 180 node tools/minimax_test.js > "$OUT/minimax.log" 2>&1; rc=$? ;;
+    # the depth maps' arithmetic (sizes, the guided filter against its numpy reference) and the surface maps' (tools/surface_test.js without its model folders): plain Node, no app, no model.
+    # It had no rule, so the default one ran a tools/depth_test.py that never existed and the gate could only fail
+    depth) { timeout 180 node tools/depth_test.js && timeout 180 node tools/surface_test.js; } > "$OUT/depth.log" 2>&1; rc=$? ;;
+    # Deep paint's wrap (docs/PLAN_SURFACE_PAINT.md SP7): the arc-length unwrap in plain Node
+    wrap) timeout 120 node tools/wrap_test.js > "$OUT/wrap.log" 2>&1; rc=$? ;;
+    # the distort / warp bake by backward mapping (item 73): every pixel once, the rim, the levels; plain Node
+    meshwarp) timeout 120 node tools/meshwarp_test.js > "$OUT/meshwarp.log" 2>&1; rc=$? ;;
+    # the main process's small parts in plain Node (item 73's nice ones): the ONNX sessions' release during a run, the
+    # prompt templates' Remove, the brush tips' store, the settings after a store that could not be read, curl's switch
+    mainunit) { timeout 120 node tools/onnx_runtime_test.js && timeout 120 node tools/prompts_test.js && timeout 120 node tools/brushtips_test.js && timeout 120 node tools/settings_migration_test.js && timeout 300 node tools/curlfetch_test.js; } > "$OUT/mainunit.log" 2>&1; rc=$? ;;
     # Scumble --run (electron/main/cli_run.js): tools/cli_run_test.js in plain Node, then seven batches, each starting
     # and quitting its own headless instance (--no-comfy, a profile under $OUT/cli, no DevTools port), so no app of the
     # runner's

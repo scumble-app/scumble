@@ -13,12 +13,14 @@ const { app, dialog, shell } = require("electron");
 const settings = require("../settings");
 const keys = require("../keys");
 const models = require("./models");
-const { checkImage, checkDepth, modelInfo } = require("./engine");
+const { checkImage, checkDepth, checkIntrinsic, checkNormals, checkVlm, modelInfo } = require("./engine");
 const { HelperProcess } = require("./helpers");
 const { Lama, SIZE: LAMA_SIZE } = require("./lama");
 
 const HF_TOKEN = "hf-token";
-const DEFAULTS = { device: "auto", dir: null, sam2: "sam2_base_plus", matting: "birefnet_lite", inpaint: "lama", depth: "da2_small" };
+// autoName: new result, paste, cutout and reference layers named by Florence-2 once it is downloaded (item 62); on
+// unless the user turned it off in Settings › Helpers
+const DEFAULTS = { device: "auto", dir: null, sam2: "sam2_base_plus", matting: "birefnet_lite", inpaint: "lama", depth: "da2_small", intrinsic: "intrinsic", normals: "moge2_vitb_normal", vlm: "florence2_base_ft", autoName: true };
 
 const helperProcess = new HelperProcess();
 let progressSink = null;
@@ -44,9 +46,18 @@ function lastScan(dir) {
     return s && s.dir === dir ? s : null;
 }
 
+/**
+ * Whether the user accepted a model's licence terms in their current version (the pre-download dialog of Settings ›
+ * Helpers: `helpers.terms[id]` = the version accepted). A new version of the terms asks again.
+ */
+function termsAccepted(model) {
+    const t = conf().terms || {};
+    return !!(model && model.terms && t[model.id] != null && t[model.id] === model.terms.version);
+}
+
 const downloader = new models.Downloader(modelsDir, () => keys.get(HF_TOKEN), (ev) => {
     if (progressSink) progressSink(ev);
-});
+}, { termsAccepted });
 
 function setProgressSink(fn) { progressSink = fn; }
 
@@ -56,8 +67,9 @@ function status() {
     const sc = lastScan(dir);
     return {
         dir, isDefaultDir: !c.dir, downloadDir: models.downloadDir(dir), isComfyDir: models.isComfyModelsDir(dir),
-        device: c.device, sam2: c.sam2, matting: c.matting, inpaint: c.inpaint, depth: c.depth,
-        models: models.describeAll(dir, links(), sc ? sc.elsewhere : null),
+        device: c.device, sam2: c.sam2, matting: c.matting, inpaint: c.inpaint, depth: c.depth, intrinsic: c.intrinsic, normals: c.normals,
+        vlm: c.vlm, autoName: c.autoName !== false,
+        models: models.describeAll(dir, links(), sc ? sc.elsewhere : null).map((r) => (r.terms ? { ...r, termsAccepted: termsAccepted(models.byId(r.id)) } : r)),
         scan: sc,
         downloads: downloader.running(),
         // from the helpers' process's last answer (nothing loaded while it is off): never a call into it
@@ -127,7 +139,17 @@ async function openFolder() {
     return shell.openPath(require("../msix").forExplorer(d));
 }
 
-async function download(id) {
+/**
+ * Download a model. `opts.acceptTerms`: the version of the model's terms the user just accepted in the window's
+ * dialog; it is stored (only when it is the current version) before the download starts, and the Downloader refuses a
+ * model with terms that were not accepted.
+ */
+async function download(id, opts = null) {
+    const model = models.byId(id);
+    if (model && model.terms && opts && opts.acceptTerms != null && opts.acceptTerms === model.terms.version) {
+        const c = conf();
+        settings.set({ helpers: { ...c, terms: { ...(c.terms || {}), [id]: model.terms.version } } });
+    }
     const loc = await downloader.download(id);
     return loc ? status() : null;
 }
@@ -171,6 +193,9 @@ const MISSING = {
     matting: "No background removal model is downloaded (Settings › Helpers).",
     inpaint: "The LaMa model is not downloaded (Settings › Helpers).",
     depth: "No depth model is downloaded (Settings › Helpers).",
+    intrinsic: "Deep paint needs the Marigold IID Lighting model: download it in Settings › Helpers.",
+    normals: "Deep paint needs a MoGe-2 normal model: download it in Settings › Helpers.",
+    vlm: "Describing a picture needs Florence-2: download it in Settings › Helpers.",
 };
 
 function presentOf(kind, wanted) {
@@ -280,4 +305,41 @@ async function depth(req) {
     return job("depth", { ...m, image, width: w, height: h });
 }
 
-module.exports = { status, configure, scan, browseDir, openFolder, download, cancel, remove, free, objects, segment, cutout, inpaint, warmInpaint, depth, setProgressSink, helperProcess, HF_TOKEN, DEFAULTS, LAMA_SIZE };
+/**
+ * Deep paint's decomposition: req { model?, image (Uint8Array RGBA w*h*4), width, height, seed? } -> { albedo, shading,
+ * residual: Float32Array(w*h*3) interleaved RGB, linear 0..1, width, height, seconds, ms, provider, model, label }.
+ * Both sides in [16, 768]; the same picture and seed give the same bytes.
+ */
+async function intrinsic(req) {
+    const { w, h, image } = checkIntrinsic(req);
+    const m = jobModel("intrinsic", req.model || conf().intrinsic);
+    return job("intrinsic", { ...m, image, width: w, height: h, seed: req.seed | 0 });
+}
+
+/**
+ * Deep paint's normals: req { model?, image (Uint8Array RGBA w*h*4), width, height, tokens? } -> { normal, points:
+ * Float32Array(w*h*3), mask: Float32Array(w*h), scale, tokens, width, height, seconds, runMs, provider, model, label }.
+ * Both sides in [14, 2048].
+ */
+async function normals(req) {
+    const { w, h, image } = checkNormals(req);
+    const m = jobModel("normals", req.model || conf().normals);
+    return job("normals", { ...m, image, width: w, height: h, tokens: req.tokens || undefined });
+}
+
+/**
+ * A caption of a picture (Florence-2, item 62): req { model?, image (Uint8Array RGBA 768²), task: "caption" |
+ * "detailed", jobId?, timeoutMs? } -> { text, task, steps, seconds, ms, provider, model, label }. `cancelDescribe(jobId)`
+ * stops it at its next decoder step (it then refuses with "cancelled").
+ */
+async function describe(req) {
+    const image = checkVlm(req);
+    const m = jobModel("vlm", (req && req.model) || conf().vlm);
+    return job("describe", { ...m, image, task: req.task || "caption", jobId: req.jobId != null ? String(req.jobId) : null, timeoutMs: req.timeoutMs || undefined });
+}
+
+function cancelDescribe(jobId) {
+    return helperProcess.cancel(jobId);
+}
+
+module.exports = { status, configure, scan, browseDir, openFolder, download, cancel, remove, free, objects, segment, cutout, inpaint, warmInpaint, depth, intrinsic, normals, describe, cancelDescribe, setProgressSink, helperProcess, HF_TOKEN, DEFAULTS, LAMA_SIZE };

@@ -100,9 +100,13 @@ export class StrokesPart {
         const segs = [];
         let ix = x0, iy = y0, lx = (x0 - layer.x) * sx, ly = (y0 - layer.y) * sy;
         let bx0 = lx, by0 = ly, bx1 = lx, by1 = ly, rMax = 0;
+        // how far a dab reaches from its centre in image pixels: a turned square or chisel tip reaches its corners
+        // (half the size times the square root of two), and a layer scaled more on one axis stretches the dab along the
+        // other (`full` is the mean of both); the stroke's box was half the size and cut those corners flat at the end
+        const reach = (this.brushSize * Math.SQRT1_2) * Math.max(1, (sx + sy) / (2 * Math.min(sx, sy) || 1)) + 2;
         for (const [x, y, pr] of pts) {
-            this.strokeBounds(p, ix, iy, x, y, this.brushSize / 2 + 2);
-            this.strokeDirty(p, ix, iy, x, y, this.brushSize / 2 + 2);
+            this.strokeBounds(p, ix, iy, x, y, reach);
+            this.strokeDirty(p, ix, iy, x, y, reach);
             const nx = (x - layer.x) * sx, ny = (y - layer.y) * sy;
             const radius = full * (pr == null ? 1 : Math.max(0.05, Math.min(1, pr)));
             segs.push({ x0: lx, y0: ly, x1: nx, y1: ny, radius, len: Math.hypot(nx - lx, ny - ly), step: 1 });
@@ -391,6 +395,11 @@ export class StrokesPart {
             ctx.drawImage(this.clipCanvasFor(p.layer, target, x, y, w, h, this.bandScratch("_strokeClip", w, h), p.clipSel || this.sel), 0, 0);
             ctx.globalCompositeOperation = "source-over";
         }
+        if (p.surf) {
+            // Stay on surface (Deep paint): the target's pixels to the document's through the layer's place and scale
+            const fx = p.layer.w / target.width, fy = p.layer.h / target.height;
+            this.surfaceClipInto(ctx, p.surf, 1 / fx, 1 / fy, -p.layer.x / fx - x, -p.layer.y / fy - y);
+        }
         return c;
     }
 
@@ -436,8 +445,11 @@ export class StrokesPart {
         // the undo step is a copy of what the stroke touched, taken before it is applied
         // a heal that blended in a worker is an edit an undo pressed meanwhile waited for (`trackEdit`): its step is that
         // undo's to take back, so it does not count as an edit made after the key
-        if (!p.noUndo) this.pushUndoSnapshot(this.strokeUndo(p, target), { label: this.strokeLabel(p), tracked: !!p.healing });
-        if (!p.stroke || p.stroke.empty) return;
+        // a stroke that wrote nothing (a gradient or shape click without a drag) pushes no step: a push drops the redo
+        // steps, and with no box its copy is of the whole layer. A heal keeps its tracked step (an undo waits for it)
+        const empty = !p.stroke || p.stroke.empty;
+        if (!p.noUndo && (!empty || p.healing)) this.pushUndoSnapshot(this.strokeUndo(p, target), { label: this.strokeLabel(p), tracked: !!p.healing });
+        if (empty) return;
         // what the release froze for a heal that blended in a worker (`healBlend`), else as it is now
         const opacity = p.opacity != null ? p.opacity : this.brushOpacity;
         const op = p.op || (p.erase ? "destination-out" : (p.kind === "layerpaint" && p.layer.alphaLock ? "source-atop" : "source-over"));
@@ -472,6 +484,7 @@ export class StrokesPart {
         const sb = p.stroke, sp = sb && sb.px;
         if (!sp || !isTilePixels(target) || typeof target.compositeStroke !== "function" || InpaintEditor.strokeTiles === false) return false;
         if (sp.width !== target.width || sp.height !== target.height) return false;
+        if (p.surf) return false;   // Stay on surface: the clip is a scaled map, the bands apply it (strokePatch)
         const l = p.layer;
         const sel = p.clip ? (p.clipSel || this.sel) : null;
         if (sel && (!isTilePixels(sel) || target.width !== l.w || target.height !== l.h || l.x !== Math.round(l.x) || l.y !== Math.round(l.y))) return false;
@@ -805,7 +818,7 @@ export class StrokesPart {
     drawStrokeInto(ctx, layer, target, op, vp, dev) {
         const p = this.pointer, sb = p.stroke;
         if (!sb || sb.empty) return;
-        if (!p.clip) {
+        if (!p.clip && !p.surf) {
             ctx.globalAlpha = this.strokeAlpha(p);
             ctx.globalCompositeOperation = op;
             sb.drawOver(this, ctx, layer, target, vp);
@@ -825,8 +838,12 @@ export class StrokesPart {
         sb.drawOver(this, x, layer, target, { ...vp, x: vp.x, y: vp.y, w: vp.w, h: vp.h });
         // the selection over the same image rectangle: destination-in, and the scratch is exactly
         // the rectangle, so the operation's reach beyond what is drawn is what it has to be
-        x.globalCompositeOperation = "destination-in";
-        this.drawSelectionInto(x, vp.sx, { x: vp.x, y: vp.y, w: vp.w, h: vp.h });
+        if (p.clip) {
+            x.globalCompositeOperation = "destination-in";
+            this.drawSelectionInto(x, vp.sx, { x: vp.x, y: vp.y, w: vp.w, h: vp.h });
+        }
+        // Stay on surface (Deep paint): the surface the stroke began on, over the same rectangle
+        if (p.surf) this.surfaceClipInto(x, p.surf, vp.sx, vp.sy, -vp.x * vp.sx - dev[0], -vp.y * vp.sy - dev[1]);
         ctx.save();
         try {
             ctx.setTransform(1, 0, 0, 1, 0, 0);

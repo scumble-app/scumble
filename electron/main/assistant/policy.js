@@ -19,8 +19,26 @@ const READS = new Set([
     "list_loras",
 ]);
 
+/**
+ * Whether this call only reads. A name in READS always does; `describe` does unless it is asked to put its text into
+ * the prompt field (`to_prompt`, read as renderer/commands_depth.js reads it): without that it looks at the picture and
+ * writes nothing, so it takes no turn snapshot and offers no "Undo this turn".
+ */
+function isRead(name, args) {
+    name = String(name);
+    if (READS.has(name)) return true;
+    if (name === "describe") { const v = args && args.to_prompt; return !(v === true || v === "true"); }
+    return false;
+}
+
 /** Tools that can queue on the user's ComfyUI or cost money: they ask, and they refuse a busy document. */
 const RUNS = new Set(["generate", "generate_new", "upscale", "realism_pass", "select_by_text", "cutout_layer", "upsample_prompt", "relight", "key_screen", "split_layers"]);
+
+/** A call that renders: one of RUNS, or an extend_canvas with generate (item 63). */
+function renders(call) {
+    const name = String(call && call.name);
+    return RUNS.has(name) || (name === "extend_canvas" && !!(call.args && call.args.generate) && positive(call.args));
+}
 
 /** The Realism Pass's name, verbatim wherever the feature is named (renderer/editor/realism.js LABEL). */
 const REALISM_LABEL = "Realism Pass (Windows only, RTX only)";
@@ -48,7 +66,7 @@ const POLICY = {
     // ---- read the app -------------------------------------------------------------------
     ping: AUTO, list_documents: AUTO, list_recipes: AUTO, list_loras: AUTO, list_plugins: AUTO, list_layers: AUTO,
     list_brush_tips: AUTO, filter_types: AUTO, status: AUTO, get_state: AUTO, read_log: AUTO,
-    film_looks: AUTO, glb_info: AUTO, sample_mean_color: AUTO, sample_depth: AUTO, depth_map: AUTO, depth_edit: AUTO, depth_from_layer: AUTO, screenshot: AUTO, compare: AUTO,
+    film_looks: AUTO, glb_info: AUTO, sample_mean_color: AUTO, sample_depth: AUTO, depth_map: AUTO, surface_maps: AUTO, describe: AUTO, depth_edit: AUTO, depth_from_layer: AUTO, screenshot: AUTO, compare: AUTO,
 
     // ---- selection ----------------------------------------------------------------------
     select_rect: AUTO, select_all: AUTO, select_none: AUTO, select_invert: AUTO, select_feather: AUTO,
@@ -63,8 +81,8 @@ const POLICY = {
     list_settings: AUTO, apply_preset: AUTO,
 
     // ---- layers -------------------------------------------------------------------------
-    add_paint_layer: AUTO, add_filter: AUTO, add_text: AUTO, set_active_layer: AUTO,
-    move_layer: AUTO, duplicate_layer: AUTO, frequency_separation: AUTO, dodge_burn_layer: AUTO, flip_layer: AUTO, center_layer: AUTO, match_edges: AUTO, align_layers: AUTO,
+    add_paint_layer: AUTO, add_filter: AUTO, add_surface_layer: AUTO, wrap_layer: AUTO, add_text: AUTO, set_active_layer: AUTO,
+    move_layer: AUTO, duplicate_layer: AUTO, frequency_separation: AUTO, dodge_burn_layer: AUTO, flip_layer: AUTO, center_layer: AUTO, match_edges: AUTO, contact_shadow: AUTO, align_layers: AUTO,
     group_layers: AUTO, ungroup_layers: AUTO,
     set_group: (call) => (call.args && call.args.locked === false ? ASK("unlocks a group you locked") : AUTO()),
     film_apply_look: AUTO, film_add_point: AUTO, film_copy_points: AUTO, film_paste_points: AUTO,
@@ -131,13 +149,16 @@ const POLICY = {
     rotate_canvas: () => ASK("turns the whole picture, every layer with it (Ctrl+Z takes it back)"),
     flip_canvas: () => ASK("mirrors the whole picture, every layer with it (Ctrl+Z takes it back)"),
     straighten_canvas: () => ASK("straightens and crops the whole picture: every layer is resampled once (Ctrl+Z takes it back)"),
-    extend_canvas: (call) => ASK(positive(call.args)
-        ? "bakes every visible layer into the base image and drops the others"
-        : "crops the canvas"),
+    // item 63: with generate the new border is rendered right after, as generate renders
+    extend_canvas: (call, facts) => (call.args && call.args.generate && positive(call.args)
+        ? ASK("bakes every visible layer into the base image, drops the others, then renders the new border: this costs money, or queues on your ComfyUI", renderCard(call, facts))
+        : ASK(positive(call.args)
+            ? "bakes every visible layer into the base image and drops the others"
+            : "crops the canvas")),
 
-    glb_edit: (call, facts) => (call.args && call.args.depth_layer === false && !owns(call, facts)
-        ? ASK("removes the depth layer of a 3D object you placed")
-        : AUTO()),
+    // a 3D object the user placed: a new pose, turn or light redraws its layer (and may drop its depth or pose layer)
+    glb_edit: (call, facts) => (owns(call, facts) ? AUTO()
+        : ASK(call.args && call.args.depth_layer === false ? "removes the depth layer of a 3D object you placed" : "redraws a 3D object you placed", card(call, facts, []))),
 
     // ---- files --------------------------------------------------------------------------
     add_image_layer: (call) => (call.args && call.args.path
@@ -458,7 +479,9 @@ function extMatches(ext, format) {
 function setLayer(call, facts) {
     const args = call.args || {};
     const target = layerOf(call, facts);
-    const soft = SET_LAYER_SOFT.filter((k) => args[k] !== undefined);
+    // `clip` changes what the layer shows as the soft fields do, so it asks with them; it is not in SET_LAYER_SOFT
+    // because the editor's setLayerClip records its own undo step (undoStep below)
+    const soft = [...SET_LAYER_SOFT, "clip"].filter((k) => args[k] !== undefined);
 
     if (args.locked === false) return ASK("unlocks a layer you locked", card(call, facts, ["locked"]));
     // a locked layer against geometry is caught in `decide`, before any row runs
@@ -495,7 +518,7 @@ function clamp(call, opts = {}) {
         args.timeout = clampInt(args.timeout, 5, 3600, TIMEOUT_DEFAULTS[name]);
     }
     if (name === "select_point") args.timeout = 600;   // the command ignores it; the Bridge waits by it
-    if (name === "depth_map") args.timeout = 900;
+    if (name === "depth_map" || name === "surface_maps" || (name === "add_surface_layer" && args.compute)) args.timeout = 900;
     return { ...call, args };
 }
 
@@ -521,12 +544,13 @@ function decide(call, facts = {}) {
     if (facts.failedTwice) {
         return REFUSE("this exact call failed twice; change it or ask the user");
     }
-    if (RUNS.has(name) && facts.busy) {
+    if (renders(call) && facts.busy) {
         return REFUSE("that document is already rendering; wait for it to finish");
     }
-    // a locked layer: no moving, no resizing, no text edit (the editor forbids it; the commands do not)
+    // a locked layer, by itself or by its group: no moving, no resizing, no text edit (the editor forbids it; the
+    // commands do not)
     const target = layerOf(call, facts);
-    if (target && target.locked && (name === "set_text" || (name === "set_layer" && SET_LAYER_GEOMETRY.some((k) => (call.args || {})[k] !== undefined)))) {
+    if (target && (target.locked || target.locked_by_group) && (name === "set_text" || (name === "set_layer" && SET_LAYER_GEOMETRY.some((k) => (call.args || {})[k] !== undefined)))) {
         return ASK("the layer is locked (no moving, no text edits)", card(call, facts, []));
     }
 
@@ -546,20 +570,24 @@ function decide(call, facts = {}) {
 function undoStep(call, facts = {}) {
     const name = String(call && call.name);
     const args = (call && call.args) || {};
-    if (READS.has(name)) return null;
+    if (isRead(name, args)) return null;
     // duplicate_layer, frequency_separation and dodge_burn_layer push their own "layers" step (a second was an empty one)
-    if (["add_paint_layer", "add_filter", "add_text", "add_image_layer", "generate", "glb_place"].includes(name)) return "layers";
+    // glb_place pushes its own "layers" step for the object and its depth layer (a second one would be an empty step)
+    // generate and the selection's upscale land their result layer as a step of its own (addResults; each area's result
+    // one step), the whole picture's upscale pushes its own `canvas` step: a step before them would be an empty one
+    if (["add_paint_layer", "add_filter", "add_text", "add_image_layer"].includes(name)) return "layers";
     if (name === "film_apply_look") return addsLayer(facts) ? "layers" : null;
-    // the selection's upscale adds a result layer as generate does; the whole picture's pushes its own `canvas` step
-    if (name === "upscale") return args.scope === "document" ? null : "layers";
+    if (name === "generate" || name === "upscale") return null;
     // the pass pushes its own "layers" step for the layer it adds (a second one would be an empty step)
     if (name === "realism_pass") return null;
     if (name === "relight") return args.layer ? null : "layers";
-    // set_filter pushes its own "filter" step since docs/PLAN_0_1_42.md F2b (a second one would be an empty step)
-    // an angle turns the mask with the text, which only a "layers" step holds
-    if (name === "set_text") return args.angle !== undefined ? "layers" : "text";
+    // set_filter pushes its own "filter" step since docs/PLAN_0_1_42.md F2b, set_text its own "text" or "layers" step
+    // since the review of 2026-11-16 (a second one would be an empty step)
+    if (name === "set_text") return null;
     if (name === "set_layer") {
-        const soft = SET_LAYER_SOFT.filter((k) => args[k] !== undefined);
+        // `role` asks like the other soft fields (setLayer) but the editor's setLayerRole pushes its own "layers" step:
+        // a second one from the shell was an empty step under it
+        const soft = SET_LAYER_SOFT.filter((k) => k !== "role" && args[k] !== undefined);
         if (!soft.length) return null;                                    // geometry pushes its own `transform`
         if (soft.length === 1 && (soft[0] === "match" || soft[0] === "match_source")) return "match";
         if (soft.every((k) => k === "match" || k === "match_source")) return "match";
@@ -576,7 +604,7 @@ function addsLayer(facts) {
 }
 
 module.exports = {
-    EXCLUDED, READS, RUNS, POLICY, decide, clamp, clampInt, timeoutOf, undoStep,
+    EXCLUDED, READS, isRead, RUNS, POLICY, decide, renders, clamp, clampInt, timeoutOf, undoStep,
     SET_LAYER_SOFT, SET_LAYER_GEOMETRY, TIMEOUT_DEFAULTS, REALISM_LABEL, REALISM_FACTORS, REALISM_MAX_AREA,
     _layerOf: layerOf, _layerBelow: layerBelow, _owns: owns, _extMatches: extMatches,
 };

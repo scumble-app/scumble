@@ -3,6 +3,8 @@
 
 import { BRUSH_MAX } from "./editor/inpaint_canvas.js";
 import { P, clampInt, findLayer } from "./commands_util.js";
+import { host } from "./editor/host.js";
+import { xfApply, xfInv } from "./editor/inpaint_resample.js";
 
 /** @typedef {import("./commands.js").Command} Command */
 
@@ -10,6 +12,34 @@ let COMMANDS = null;
 
 /** @satisfies {Record<string, Command>} */
 export const DepthCommandsPart = {
+    describe: {
+        needsImage: true,
+        description: "Describe the selected area (its bounding box), or the whole picture when nothing is selected, as the screen shows it, with Florence-2 in the app (download it in Settings › Helpers; refused without it). One line by default, a few sentences with detailed. to_prompt: the text also goes into the prompt field (the field's own undo keeps the old text). -> { text, area: selection | picture, box, detailed, seconds, provider, model }",
+        params: {
+            detailed: P.bool("a few sentences instead of one line", { default: false }),
+            to_prompt: P.bool("put the text into the prompt field too", { default: false }),
+            timeout: P.timeout(120),
+        },
+        async run(ed, a) {
+            const yes = (v) => v === true || v === "true";
+            const jobId = "mcp" + Date.now().toString(36);
+            return host.describeArea(ed, { detailed: yes(a.detailed), toPrompt: yes(a.to_prompt), jobId, timeoutMs: clampInt(a.timeout, 5, 600, 120) * 1000 });
+        },
+    },
+    surface_maps: {
+        needsImage: true,
+        description: "Compute or refresh Deep paint's surface maps: the picture's light, its reflections and its surface normals (Marigold IID Lighting and MoGe-2 in the app). One undo step; a fresh set is kept unless force.",
+        params: {
+            force: P.bool("recompute even if a fresh set is present", { default: false }),
+            view: P.enum("show a map on the screen in place of the picture (the screen only), or the picture again", ["none", "shading", "residual", "normals"]),
+        },
+        async run(ed, a) {
+            const info = await ed.computeSurfaceMaps({ recompute: a.force === true || a.force === "true" });
+            if (!info) throw new Error("the surface maps were dropped: the picture was turned or cropped meanwhile");
+            if (a.view) info.view = ed.setSurfaceView(a.view) || "none";
+            return info;
+        },
+    },
     depth_map: {
         needsImage: true,
         description: "Compute or refresh the document's depth map (Depth Anything V2 Small).",
@@ -66,14 +96,19 @@ export const DepthCommandsPart = {
             const u16 = (depthObj && (depthObj.data || depthObj.u16)) || null;
             if (!depthObj || !u16) throw new Error("run depth_map first");
             const dw = depthObj.w, dh = depthObj.h;
-            const gx = Math.max(0, Math.min(dw - 1, Math.floor((x / ed.width) * dw)));
-            const gy = Math.max(0, Math.min(dh - 1, Math.floor((y / ed.height) * dh)));
+            // the map's own square (its xf, which follows a crop, a turn or a flip of the picture), not the picture's
+            // at the pixel's centre: a pixel's corner can land on a grid line, where a crop's float offset tips the floor
+            const cx = Math.floor(x) + 0.5, cy = Math.floor(y) + 0.5;
+            let ux = cx / ed.width, uy = cy / ed.height;
+            if (Array.isArray(depthObj.xf)) { try { [ux, uy] = xfApply(xfInv(depthObj.xf), cx, cy); } catch (_) { /* a map that cannot be inverted: the picture's square */ } }
+            const gx = Math.max(0, Math.min(dw - 1, Math.floor(ux * dw)));
+            const gy = Math.max(0, Math.min(dh - 1, Math.floor(uy * dh)));
             const u16Val = u16[gy * dw + gx];
             const meta = depthObj.meta || depthObj;
             let rawVal = null;
             if (meta.raw && meta.rw && meta.rh) {
-                const rx = Math.max(0, Math.min(meta.rw - 1, Math.floor((x / ed.width) * meta.rw)));
-                const ry = Math.max(0, Math.min(meta.rh - 1, Math.floor((y / ed.height) * meta.rh)));
+                const rx = Math.max(0, Math.min(meta.rw - 1, Math.floor(ux * meta.rw)));
+                const ry = Math.max(0, Math.min(meta.rh - 1, Math.floor(uy * meta.rh)));
                 rawVal = meta.raw[ry * meta.rw + rx];
             }
             return {

@@ -10,10 +10,59 @@ the ones that were performance work.
 ---
 
 
-### A cancelled save still reads as a failure in the status line (found 2026-11-10, read)
-`renderer/shell.js` line 25 holds a literal backspace character where `\\b` was meant (twice, in the regex for "was cancelled / is already being saved / is already being opened"), so it never matches and those lines take `failKind`'s colour instead of plain. A one-character fix, left for the update after 0.1.54 because the installer was already built and gated.
-
 ## Fixed, waiting for its release
+
+### The `depth` gate ran a test that does not exist (found 2026-10-23, K0c; fixed 2026-11-18)
+`tools/run_gates.sh` had no rule for `depth`, so its default branch ran `python tools/depth_test.py`, which never
+existed, and the gate could only fail. It now runs `node tools/depth_test.js` (plain Node, no app).
+
+### Deep paint: three small points of the 0.1.56 release review (fixed 2026-11-16 on `quick-wins`, lane C)
+
+Was: relight with `surface` on used MoGe-2's normals where MoGe's mask is 0 (the sky); MoGe-2 ViT-S could not be chosen while ViT-B was downloaded; a map whose upload failed kept `ref: null` and was left out of the next save. **Fixed:** relight takes the depth map's normals where the mask is 0 and mixes the two on its soft edge (`inpaint_relight.js` `relightNormalOnMask`, the shader's `u_mnOn` branch the same); *Settings › Helpers* has a *Deep paint normals* select; a map without its file is stored again on every layer pass (`storeMaps` from `syncLayersOnce`), counts as unsaved, and a save's flush refuses in words while its upload keeps failing (`host.flushEditor`). Gate steps in `deeppaint`.
+
+### An ORA saved over by another program while Scumble still opens it fails with a decoder error (found 2026-11-11, read; K20c's review; fixed 2026-11-16 on `quick-wins`, lane C)
+
+Since K20c an ORA stays the file while it opens: `readOraBlob` reads the directory, each layer and the base upload as slices of the `File` (as D0's PSD route does), where it used to read the whole file into memory first. A file dropped from Explorer is a snapshot on disk: if another program saves over it during the seconds a 15k ORA takes to open, Chromium refuses the later reads (`NotReadableError`) and the open ends with a decode or upload error instead of a plain message. Opening again works. **Fixed:** a `NotReadableError` from the slices, or a read that fails while the file no longer reads, says "<name> changed on disk while it was opened; open it again" (`inpaint_ed_open.js` `changedOnDisk`; the stream route no longer falls back to the image decoder on it). Gate step `an_ora_changed_on_disk_while_it_opens_says_so` in `layered`.
+
+### The Limit row's range bar keeps an old colour after the swatch changed it (found 2026-11-09, read by K23's review; fixed 2026-11-16 on `quick-wins`, lane C)
+
+`buildRangeBar` copies the stored limit into `curRange` at mount (`inpaint_rangebar.js`), its `preview` and `commit` merge that copy over the layer's limit (`inpaint_canvas.js` `normalizeStoredLimit({ ...cur, ...r })`), and neither the swatch's handlers nor `refresh()` update it: a new colour from the swatch followed by a drag of the bar brings the old colour back until the row is rebuilt. The bar's own Pick updates the copy. **Fixed:** the bar hands preview and commit only its own fields (lo, hi, feathers, invert), the colour only with its own Pick, so the swatch's colour and the Tolerance stay (the Limit row and Select range). Gate step in `limit`.
+
+### A Comfy Cloud recipe with no LoRA section still says its stored rows stayed out in red (found 2026-11-07, the 0.1.52 release review, read; fixed 2026-11-16 on `quick-wins`, lane C)
+
+Seen in the code only: rows stored for a Comfy Cloud recipe whose LoRAs section is hidden (its routes declare no LoRA
+source, e.g. `cloud_ideogram_4`, after rows were stored on another of its variants) reach main, and
+`electron/main/providers/comfycloud.js` `withLoras` answers with its red "The LoRAs stayed out: ..." on every run. The
+local route got the plain line and the clear by `set_generation` `loras: []` in the review's fixes (`docs/PLAN_LORAS.md`
+LR1 deviation 4); the Comfy Cloud side needs the same rule in main (the plain line when the route takes no rows). **Fixed:** `withLoras` gives the plain "The LoRA rows stored for this recipe stayed out: ..." line when the route has no model source. Test: `tools/comfycloud_v2_test.js`.
+
+### Ctrl+O sends the whole file to the window in one message (found 2026-11-06, read and measured once, D0; measured and fixed 2026-11-16, lane D of `docs/PLAN_0_1_57.md`)
+
+Was: `electron/main/main.js` `openImage` read the chosen file whole (`fsp.readFile`) and sent it in one `file:opened`
+IPC message, and `load_image` / `add_image_layer` read a `path` the same way through `window.scumble.file.read`. The
+window took the message whole: a 15k PSD of 925 MB blocked it 1.8 s (median of three; 0.5 s for a 15k TIFF or PNG of
+about 240 MB) before any reader ran, a message of 2047 MiB was lost (main -> window works up to 1.5 GiB here, G2 found
+about 512 MiB window -> main), and above 2 GiB `readFile` refuses. A drop from Explorer (a disk-backed `File`) paid no
+read at all. **Fixed:** main grants the file a token (`electron/main/grantedfiles.js`, the token route of item 68's
+videos generalised: `videofiles.js` is a subclass of it now) and sends `{ name, path, size, token, url }`; the window
+fetches `scumble://app/file/<token>` into a Blob-backed `File` (`renderer/grantfile.js`) and releases the token, so
+the readers get the same bytes and slice them as a dropped file. The window's block before the reader is 0 for all
+three files (the fetch takes 1.4 s for the PSD, about 0.35 s for the others, without blocking); files of 2.6 GB arrive.
+A file gone, a folder or no permission is refused in words (File › Open's in the status line). Numbers:
+`docs/measurements/ctrlo_2026-11-16/summary.txt`; gate `openfile`. Left: `window.scumble.file.read` (the tests' and
+the glb plugin's whole-file read) still answers in one message.
+### A landed Generate result was not one Ctrl+Z away, though `cancel_run` says it is (found 2026-11-07, read; measured and fixed 2026-11-16 on `quick-wins`)
+
+`addResults` (`renderer/editor/inpaint_ed_layers.js`) landed the result through `addLayer`, which records no undo step,
+while `cancel_run`'s description tells agents "Ctrl+Z takes the result back once it is in". Measured on the loopback
+provider before the fix, one Ctrl+Z after a result: (a) after a *Delete layer* step it took the result away **and**
+brought the deleted layer back (the two edits in one); (b) after a fill it took the fill back and left the result;
+(c) with nothing before it took the rectangle selection back and left the result. Now the landing pushes a `layers`
+step of its own, named as the result layer ("Result 3"), at the moment it lands: one Ctrl+Z takes exactly the result
+back, Ctrl+Y / Ctrl+Shift+Z bring it back, and a run that lands after the user went on working is taken back alone
+(its step is on top of theirs). Each area's result is a step of its own; a result put back from the history panel too.
+Item 63's and the assistant's steps pushed before a Generate went (they would be empty now). Gate step
+`one_ctrl_z_takes_a_landed_result_back`. Generate new in place is unchanged: it clears the undo history, as before.
 
 ### The PNG metadata of a MiniMax H3 Image local run drops the upsampler's `key` input (found 2026-11-11, read and run by `tools/secret_names_test.js`; fixed 2026-11-12)
 
@@ -45,13 +94,50 @@ folder; the new code keeps a whole `.part` that checks, so the next Download fin
 
 ## Open
 
-### An ORA saved over by another program while Scumble still opens it fails with a decoder error (found 2026-11-11, read; K20c's review)
+### Deep paint, Stay on surface: what the first build does not do (built 2026-11-18)
 
-Since K20c an ORA stays the file while it opens: `readOraBlob` reads the directory, each layer and the base upload as slices of the `File` (as D0's PSD route does), where it used to read the whole file into memory first. A file dropped from Explorer is a snapshot on disk: if another program saves over it during the seconds a 15k ORA takes to open, Chromium refuses the later reads (`NotReadableError`) and the open ends with a decode or upload error instead of a plain message. Opening again works. Suggested when it is next touched: map a `NotReadableError` from the slices to "<name> changed on disk while it was opened; open it again".
+The switch limits a brush or eraser stroke on a Deep paint layer to the surface under its first point
+(`inpaint_surface.js` `surfaceRegion`, `inpaint_ed_filters.js` `surfaceClipAt`). Seen on one picture with real maps (a
+street, a car, a table with a cup; 2416 x 1728, maps 768 x 549) and in the gates; not on the user's own pictures.
+- **The border is as coarse as the points map** (768 px on the long side): a clip of map pixels scaled to the picture,
+  its staircase smoothed. About 3 px a map pixel at 2,400 px, about 20 px at 15,000. A fix would refine the border
+  against the picture itself (an edge-aware upsample, as the depth limit's edge snap does), computed after the stroke
+  began and swapped in. Not built.
+- **The pixels of the model's ramp at a depth edge belong to neither side**, so a line of the surface up to two map
+  pixels wide beside an object in front can stay unpainted.
+- **Only what is connected is reached.** A wall behind a pole that runs through the whole picture is two regions.
+  Two ways to reach the other part were built and taken out again on 2026-11-18, both on the hand-test picture
+  (`dist/testfiles/handtest_deeppaint_profile`, doc 3): (1) fit one plane to the region and take every pixel on
+  it: MoGe-2's planes are not flat enough, the table, the street and the house front lie 6 to 12 pixel-lengths
+  (root mean square) off their best plane, a cup 5.8, so no limit tells a plane from a curved thing; (2) carry
+  the surface's line on along each row and column behind what stands clearly in front and go on where the depth
+  comes back onto it with a jump: it works on the synthetic wall with a pole, but on the picture it took the
+  newspaper lying on the table back in (its edge stands in front, its sheet lies on the line), which the first
+  build leaves out. What would tell them apart is knowing the thing in front as an object (SAM2's object map),
+  not built.
+- **A shallow crease is one surface** (a ramp of a few degrees resting on a floor), and so is a paper lying flat on a
+  table when the model gives it no depth of its own. A thing narrower than the reach (about 9 map pixels) is found
+  with a shorter reach, where a contact no longer ends it.
+- The brush, the eraser and the bucket (since 2026-11-18). A gradient and the shapes refuse a Deep paint layer
+  altogether ("Filter layers have no pixels"), so there is nothing to limit; Fill (Shift+F) has no point to
+  begin on and fills the selection as before. No command sets the switch or paints a stroke. A bucket fill with
+  the switch on goes through the canvas route (the flood's shape at the region's box), not the tile kernel.
+- The node's editor has the switch's row but no Deep paint (its host says `surfaceSupported: false`), so it never shows.
 
-### A *Split into layers* run is lost if its window reloads or crashes during the run (found 2026-11-10, read)
+### Deep paint: small points left from the 0.1.56 release review (found 2026-11-14, read, not run)
 
-`providers/index.js` keeps a paid picture for a page that went away only when the answer has `out.bytes` (`main/MAIN-2`); a split answers with several layers and no `bytes`, so the charged answer is dropped and the new page never asks for it. *View > Reload* still asks first, since the run counts in `runningCount`. Not worth holding up the feature, but a split can cost many pictures: keep the layers the same way when this is reworked.
+Three review agents read `e0ff04cd..` (Deep paint, Seedream 5.5 on OpenRouter, Gemini 4 Hydrogen). Fixed before the
+release: relight on the surface maps above the maps' size, a re-wrap over hand paint, a wrap link after a turn or crop,
+a wrap within a selection followed later, a stale points map after a Recompute, Wrap's box on the points route, Deep
+paint over a transparent picture (`docs/PLAN_SURFACE_PAINT.md` §6, "The release review"); the sky normals, the ViT-S choice and a
+map whose upload failed on 2026-11-16 (above). Left, none of them losing data:
+- Wrap takes the source's pixels only: its opacity, layer mask and blend mode are not in the wrap (`wrapPixels`).
+- An autosave of 0.1.56 restored in 0.1.55 or older loses a Deep paint layer's paint and stores a colour map as `u16rg`
+  (the `.scumble` is guarded by `minReader`, the autosave is not; true of every new layer kind before too).
+
+### A *Split into layers* run is lost if its window reloads or crashes during the run (found 2026-11-10, read; fixed 2026-11-16 on `quick-wins`)
+
+`providers/index.js` kept a paid picture for a page that went away (`main/MAIN-2`) as one picture the new page opens as a document; a split answers with its layers (its `bytes` are only the base plate), so the charged answer was dropped (since the review of 2026-11-12 with a log line that said so). **Fixed:** the split's whole answer (the base and every layer with its name, box, stacking order and description) goes into one `<userData>/results/<id>.split` file (`cloudjobs.writeSplit`: a magic, the head as JSON, the pictures after it), noted with `kind: "layers"`; the window's ask gets the head only and a token, takes each picture from the file through `provider:layerPart` (main never holds a recovered split whole), and opens it as a document of its own: the base as its picture and every picture of the answer in one group above it, as a split lands (`splitlayers.js` `landKeptSplit`, `shell.js` `openCloudResults`). Its ack removes the file and the note; a file cut short is dropped. Tests: `tools/ark_test.js` (keep, recover, read each part once, ack, a damaged file) and the `cloudjobs` gate's step 6 (a reload during a loopback split).
 
 ### Panning over a filter layer costs about 3 ms more per frame since the filter fix (found 2026-11-09, measured)
 
@@ -61,28 +147,6 @@ At 15,000 x 10,000 `pan (60 frames)` went from about 2.8 ms to about 5.8 ms, and
 
 On screen the snap weighs the guide's pixels against the colour of the picture below (`inpaint_limit.js` `LIMIT_SHADER` `i.rgb`, `limitStageCPU` `iR`, `iG`, `iB`); `limitAlphaRows` passes the fill's own colour (`rgba[ptr]`), so the soft edge of the exported layer does not follow the picture as it does on screen. K25: the reference colour from `map.guide`, the layer's own pixels only without a guide. It then matches the screen, within the limit at the end of this entry, as long as the picture below is still the one the depth map was made from. Only depth limits are concerned: a fill layer takes no other. Up to 4096 px on the long side the export and the screen agree exactly; above it (the depth map stops at 4096, about 3.66 picture pixels per map texel at 15,000) a hard colour edge can differ within a band one map texel wide, because `map.guide` is a downscale and is read at `floor(mx), floor(my)` while the screen reads the full picture for the centre pixel (`docs/measurements/k25_2026-11-09/summary.txt`).
 
-### The Limit row's range bar keeps an old colour after the swatch changed it (found 2026-11-09, read by K23's review, not run; in 0.1.52 too)
-
-`buildRangeBar` copies the stored limit into `curRange` at mount (`inpaint_rangebar.js`), its `preview` and `commit` merge that copy over the layer's limit (`inpaint_canvas.js` `normalizeStoredLimit({ ...cur, ...r })`), and neither the swatch's handlers nor `refresh()` update it: a new colour from the swatch followed by a drag of the bar brings the old colour back until the row is rebuilt. The bar's own Pick updates the copy. Fix: update `curRange` when the swatch changes the colour, or hand `color` to preview and commit only after a Pick.
-
-### A landed Generate result may not be one Ctrl+Z away, though `cancel_run` says it is (found 2026-11-07, read, not run; item 60's plan)
-
-Seen in the code only (`docs/PLAN_VARIANTS.md` §10 Q19): `addLayer` (`renderer/editor/inpaint_canvas.js`, the result's
-landing) records no undo step ("no undo step, but a waiting restore of the layer list must not drop it"), while
-`cancel_run`'s description (`renderer/commands.js`, `docs/COMMANDS.md`) tells agents "Ctrl+Z takes the result back once
-it is in". Whether Ctrl+Z removes a landed result depends on what the step before it was. To measure before any code:
-generate on the loopback provider after (a) a `layers` step, (b) a pixel stroke, (c) nothing; press Ctrl+Z once and
-say what comes back. Then either make the landing an undo step (the plan's recommendation, a small item of its own) or
-correct the description.
-
-### A Comfy Cloud recipe with no LoRA section still says its stored rows stayed out in red (found 2026-11-07, the 0.1.52 release review, read)
-
-Seen in the code only: rows stored for a Comfy Cloud recipe whose LoRAs section is hidden (its routes declare no LoRA
-source, e.g. `cloud_ideogram_4`, after rows were stored on another of its variants) reach main, and
-`electron/main/providers/comfycloud.js` `withLoras` answers with its red "The LoRAs stayed out: ..." on every run. The
-local route got the plain line and the clear by `set_generation` `loras: []` in the review's fixes (`docs/PLAN_LORAS.md`
-LR1 deviation 4); the Comfy Cloud side needs the same rule in main (the plain line when the route takes no rows). Small;
-no user report. Test: the `loras` gate's Comfy Cloud stub with a stored row on a route without a source.
 
 ### The local relight recipe names LoRA files at the folder root that the user's server holds under other names (found 2026-11-06, read, not run; item 50's research)
 
@@ -107,26 +171,6 @@ next frame at 15000 x 10000 (`perf_test.py` row `whole_1to1_lights`, 383 before 
 `docs/measurements/k12_2026-11-06/after/summary.txt`). There since relight shipped in 0.1.47, not a regression. A fix
 changes where the light's stats come from (say the behaviour first); the user places it (`docs/PLAN_WASM_BUILD.md` §7
 "Stop 5").
-
-### Ctrl+O sends the whole file to the window in one message (found 2026-11-06, read and measured once, D0)
-
-`electron/main/main.js` `openImage` (`:833-842` at `bbff117`) reads the chosen file whole (`fsp.readFile`) and sends
-it in one `file:opened` IPC message; `renderer/shell.js` (`:2943-2946`) makes a `File` of it and opens that. For a
-15k PSD of 925 MB that is the one block D0 leaves in the open: 1.0-1.8 s of the window in native_test's row (the 1.71 s gap before
-`layered_open` `start` in `docs/measurements/d0_2026-11-06/after/longtasks_first_open.json` is the same transfer
-through `load_image`'s `window.scumble.file.read`). To be measured before code: the block of a Ctrl+O open apart from
-the reader; the ceiling of a main -> window message (G2 found about 512 MiB a message for window -> main, while 925 MB
-came through main -> window here; a PSD v1 of 30k x 30k is larger still); whether a drop from Explorer (a disk-backed
-`File`) pays any read. A fix would hand the window a path and let the worker read the file in pieces. The user places
-it at a later Stop of `docs/PLAN_WASM_BUILD.md`.
-
-### The `depth` gate runs a test that does not exist (found 2026-10-23, read, K0c)
-
-`tools/run_gates.sh` has no rule of its own for `depth`, so its default branch runs `python tools/depth_test.py`,
-which does not exist: only `tools/depth_test.js` does (`docs/TESTING.md` lists the `.py` as the gate). The gate can
-only fail (Python's "can't open file"), and whatever `depth_test.js` checks is not in any gate run. Fix: a rule
-`depth) node tools/depth_test.js` in `run_gates.sh` if the Node test is the gate (it needs no app), or the Python
-test written; then TESTING.md's line. Outside the kernel plan (`docs/PLAN_WASM_BUILD.md` §4.12).
 
 ### A relight recipe imported or saved under a new id is accepted and never run (found 2026-10-12, read)
 

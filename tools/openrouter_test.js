@@ -207,7 +207,13 @@ async function main() {
         // seed and n
         const s4 = fakeServer();
         await openrouter.edit(editReq(v, { seed: -5 }), ctxFor(s4));
-        check("a negative seed goes as seed >>> 0", s4.images[0].seed === (-5 >>> 0) && s4.images[0].seed === 4294967291, String(s4.images[0].seed));
+        // Seedream refuses a seed above 2147483647 (the user, 2026-11-16, on 5.5): the variant's seed_max folds it in
+        check("a negative seed goes as seed >>> 0, folded under Seedream's seed_max", s4.images[0].seed === (-5 >>> 0) % 2147483648 && s4.images[0].seed === 2147483643, String(s4.images[0].seed));
+        const s4b = fakeServer();
+        await openrouter.edit(editReq(v, { seed: 4e9 }), ctxFor(s4b));
+        const s4c = fakeServer();
+        await openrouter.edit(editReq(variant("seedream_5_5"), { seed: 4294967295 }), ctxFor(s4c));
+        check("a seed above 2^31 - 1 stays inside Seedream's range (5.0 pro, 5.5)", s4b.images[0].seed === 4e9 % 2147483648 && s4c.images[0].seed === 2147483647, short([s4b.images[0].seed, s4c.images[0].seed]));
         const s5 = fakeServer();
         await openrouter.edit(editReq(v, { params: { random_seed: true } }), ctxFor(s5));
         check("params.random_seed: no seed is sent (and random_seed itself is not)", !("seed" in s5.images[0]) && !("random_seed" in s5.images[0]), Object.keys(s5.images[0]).join(","));
@@ -669,8 +675,8 @@ async function main() {
         let list;
         try { list = await recipes.list(RECIPES); } finally { fs.rmSync(empty, { recursive: true, force: true }); }
         const served = list.filter((r) => r.providers && r.providers.openrouter);
-        const want = ["flux2_flex", "flux2_max", "flux2_pro", "flux3", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_pro", "recraft_v4", "seedream_5_lite", "seedream_5_pro"];
-        check("nineteen shipped recipes carry an openrouter variant, all of them builtin", eq(served.map((r) => r.id).sort(), want) && served.every((r) => r.source === "builtin"), served.map((r) => r.id).join(", "));
+        const want = ["flux2_flex", "flux2_max", "flux2_pro", "flux3", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_pro", "recraft_v4", "seedream_5_5", "seedream_5_lite", "seedream_5_pro"];
+        check("twenty shipped recipes carry an openrouter variant, all of them builtin", eq(served.map((r) => r.id).sort(), want) && served.every((r) => r.source === "builtin"), served.map((r) => r.id).join(", "));
         const qwen = list.filter((r) => r.providers && r.providers.openrouter && /qwen/i.test(String(r.providers.openrouter.model || "")));
         check("no recipe has an openrouter variant with a Qwen model (Alibaba, the only host, has a datacentre in China)", qwen.length === 0, qwen.map((r) => r.id).join(", "));
         const bad = [];
@@ -827,9 +833,9 @@ async function main() {
         // Oxen.ai's rows (0.1.29) follow OpenRouter's
         const beforeOxen = rows.filter((r) => r.provider !== "oxen");
         const firstOr = beforeOxen.findIndex((r) => r.provider === "openrouter");
-        check("llm.list(): four openrouter rows, after every other row but Oxen.ai's, each with key true", orRows.length === 4 && firstOr === beforeOxen.length - 4 && rows.findIndex((r) => r.provider === "oxen") > rows.indexOf(orRows[3]) && orRows.every((r) => r.key === true) && rows.filter((r) => r.provider !== "openrouter").every((r) => r.key === false), short(rows.map((r) => `${r.id}:${r.key}`)));
+        check("llm.list(): five openrouter rows, after every other row but Oxen.ai's, each with key true", orRows.length === 5 && firstOr === beforeOxen.length - 5 && rows.findIndex((r) => r.provider === "oxen") > rows.indexOf(orRows[4]) && orRows.every((r) => r.key === true) && rows.filter((r) => r.provider !== "openrouter").every((r) => r.key === false), short(rows.map((r) => `${r.id}:${r.key}`)));
         check("no listed row carries a reasoning field (list() names id, provider, model, label, key)", rows.every((r) => !("reasoning" in r)) && eq(Object.keys(orRows[0] || {}).sort(), ["id", "key", "label", "model", "provider"]), short(orRows[0]));
-        check("the rows are the curated ids", eq(orRows.map((r) => r.id), ["openrouter:google/gemini-3.8-flash", "openrouter:openai/gpt-5.6-luna", "openrouter:anthropic/claude-haiku-4.5", "openrouter:mistralai/mistral-small-2603"]), short(orRows.map((r) => r.id)));
+        check("the rows are the curated ids", eq(orRows.map((r) => r.id), ["openrouter:google/gemini-3.8-flash", "openrouter:google/gemini-4-hydrogen", "openrouter:openai/gpt-5.6-luna", "openrouter:anthropic/claude-haiku-4.5", "openrouter:mistralai/mistral-small-2603"]), short(orRows.map((r) => r.id)));
 
         const realFetch = globalThis.fetch;
         const IMAGE = pngOf(64, 64, 90, "UPSAMPLE");
@@ -875,6 +881,8 @@ async function main() {
         check("ask: provider {data_collection: deny, ignore: the hosts in China}", !!c && eq(c.body.provider, { data_collection: "deny", ignore: EXPECT_IGNORE }), short(c && c.body.provider));
         check("ask: model, max_tokens, stream false", !!c && c.body.model === "google/gemini-3.8-flash" && c.body.max_tokens === 4096 && c.body.stream === false, short(c && { model: c.body.model, max_tokens: c.body.max_tokens, stream: c.body.stream }));
         check("ask: the answer is the text, with no note", !!a.res && a.res.text === "a rewritten prompt" && a.res.note === "" && a.res.model === "google/gemini-3.8-flash", short(a.res));
+        const hy = await scenario("openrouter:google/gemini-4-hydrogen", [answer("a hydrogen prompt")]);
+        check("the Gemini 4 Hydrogen row: its model id and the low reasoning switch", !hy.err && hy.chats.length === 1 && hy.chats[0].body.model === "google/gemini-4-hydrogen" && eq(hy.chats[0].body.reasoning, { effort: "low", exclude: true }) && hy.res.text === "a hydrogen prompt", short({ err: hy.err, body: hy.chats[0] && { model: hy.chats[0].body.model, reasoning: hy.chats[0].body.reasoning } }));
         const hk = await scenario(HAIKU, [answer("a haiku prompt")]);
         check("the Haiku row sends no reasoning field, and the same provider object", !hk.err && hk.chats.length === 1 && !("reasoning" in hk.chats[0].body) && eq(hk.chats[0].body.provider, { data_collection: "deny", ignore: EXPECT_IGNORE }) && hk.chats[0].body.model === "anthropic/claude-haiku-4.5", short({ err: hk.err, body: hk.chats[0] && Object.keys(hk.chats[0].body) }));
         const d = await scenario(GEMINI, [fail(402, "Insufficient credits. Add more using https://openrouter.ai/credits"), answer("never")]);

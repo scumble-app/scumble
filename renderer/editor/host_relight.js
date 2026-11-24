@@ -47,7 +47,8 @@ export const HostRelightPart = {
         const readSig = (upTo) => {
             const parts = [editor.width, editor.height, editor.pixelVersion || 0, pv(editor.basePx), editor.compareShow || ""];
             for (const l of editor.layers.slice(0, upTo)) {
-                if (editor.isReference(l) || editor.isControl(l) || l === layer || (l.relightOf && l.relightOf === layer.id)) continue;
+                // by id: an undo or redo of a layers step during the run rebuilds every layer object
+                if (editor.isReference(l) || editor.isControl(l) || l.id === layer.id || (l.relightOf && l.relightOf === layer.id)) continue;
                 parts.push(l.id, editor.shown(l) ? 1 : 0, l.opacity, l.blend || "", l.clip ? 1 : 0, l.group || "", l.x, l.y, l.w, l.h, l.kind,
                     l.kind === "filter" ? `${l.filter}${JSON.stringify(l.params || {})}${objectId(l._lutData)}${objectId(l._plateImg)}` : "",
                     pv(l.px), pv(l.maskPx), l.maskOff ? 1 : 0, l.match ? `${l.match.strength}:${l.match.source}` : "");
@@ -58,7 +59,19 @@ export const HostRelightPart = {
 
         try {
             if (editor.relightSettled) await editor.relightSettled(layer);   // its own maps too when it is hidden: the light map reads them
+            // the live layer by id: an undo of a layers step during the wait put a copy in its place, or took it away (and
+            // a paid run for a layer that is gone must not go out; review 2026-11-16 relight-depth-key/relight-whole-hides-stale-layer-and-keeps-fcache)
+            if (gone()) throw cancelled();
+            const liveLayer = editor.layers.find((x) => x.id === layer.id);
+            if (!liveLayer) throw Object.assign(new Error(`${L}: the relight layer was removed while the maps were made.`), { kind: "cancelled" });
+            layer = liveLayer;
             const W = editor.width, H = editor.height;
+            // the picture goes out at most 2048 px on its long side and at least 256 on its short one, both at one scale:
+            // a strip steeper than 8:1 has no such size (each side was clamped alone, which stretched the picture and put
+            // the light map's lights out of place; review 2026-11-16 relight-depth-key/relight-whole-narrow-aspect-stretches-send-and-lightmap)
+            if (Math.max(W, H) > 8 * Math.min(W, H)) {
+                throw refusal(`${L}: the whole picture is relit at up to 2048 px on its long side and at least 256 on its short one; ${W} x ${H} is steeper than 8:1. Crop it, or relight a part of it.`);
+            }
             if ((layer.params || {}).detail !== false && W * H > realism.MAX_AREA) {
                 throw new Error(`${L}: detail restoration supports pictures up to 27.9 megapixels (${W} x ${H} is ${((W * H) / 1e6).toFixed(1)} MP). Turn off detail restoration or scale the picture down first.`);
             }
@@ -66,19 +79,42 @@ export const HostRelightPart = {
             editor.setStatus(`${L}: reading the picture (${W} x ${H}) ...`);
             const sig0 = readSig(upTo);
 
-            const wasVis = layer.visible;
-            layer.visible = false;
-            const hiddenRelight = [];
-            for (const l of editor.layers) {
-                if (l.relightOf && l.relightOf === layer.id && l.visible) {
-                    l.visible = false;
-                    hiddenRelight.push(l);
-                }
-            }
+            // the relight layer and the pixel layers of its earlier runs are left out of the read (`shown` answers false
+            // for them) without a write to their `visible`: an undo step pushed or an eye clicked during the read keeps
+            // the layers as they are (item 77, inpaint_relightstate.js)
+            const longSide = Math.max(W, H);
+            // one scale for both sides: down to 2048 on the long side, up to 256 on the short one (a small picture)
+            const scaleFactor = Math.max(Math.min(1.0, 2048 / longSide), 256 / Math.min(W, H));
+            const wSend = Math.min(2048, Math.round(W * scaleFactor));
+            const hSend = Math.min(2048, Math.round(H * scaleFactor));
+            // without detail restoration nothing of the picture is needed at its own size: it is read at the size it is sent
+            // at, and the answer lands at its own size over the whole picture (a scaled layer keeps its pixels the same way).
+            // Before, a 15000 x 10000 picture was encoded whole, decoded into a canvas of its size and the answer drawn into
+            // another (1.8 GB, seconds on the window; the review of 2026-11-16, relight-whole-full-canvas-15k-and-huge)
+            const useDetail = (layer.params || {}).detail !== false;
+            const lean = !useDetail && (wSend !== W || hSend !== H);
+
+            const showAgain = editor.relightState.hide([layer.id, ...editor.layers.filter((l) => l.relightOf && l.relightOf === layer.id).map((l) => l.id)]);
+            // the hidden layers change the composite: a filter cached at this version above them still holds their pixels
+            editor.uploaded.baseHash = null;
             let picBytes = null;
             let cFull = null;
+            let cSend = null;
             try {
-                const enc = await editor.encodeComposite({ forRun: true, upTo });
+                if (lean) {
+                    const smp = await editor.sampleRegionSettled("image", [0, 0, W, H], scaleFactor, { forRun: true, upTo });
+                    cSend = smp;
+                    if (smp.width !== wSend || smp.height !== hSend) {
+                        cSend = document.createElement("canvas");
+                        cSend.width = wSend; cSend.height = hSend;
+                        const sx = cSend.getContext("2d");
+                        sx.imageSmoothingEnabled = true;
+                        sx.imageSmoothingQuality = "high";
+                        sx.drawImage(smp, 0, 0, wSend, hSend);
+                    }
+                    picBytes = await canvasBytes(cSend);
+                }
+                const enc = lean ? null : await editor.encodeComposite({ forRun: true, upTo });
                 if (enc) {
                     picBytes = new Uint8Array(await enc.blob.arrayBuffer());
                     const bmp = await createImageBitmap(enc.blob);
@@ -86,22 +122,17 @@ export const HostRelightPart = {
                     cFull.width = W; cFull.height = H;
                     cFull.getContext("2d").drawImage(bmp, 0, 0);
                     bmp.close();
-                } else {
+                } else if (!lean) {
                     cFull = editor.flattenToCanvas({ forRun: true, upTo });
                     picBytes = await canvasBytes(cFull);
                 }
             } finally {
-                layer.visible = wasVis;
-                for (const l of hiddenRelight) l.visible = true;
+                showAgain();
+                editor.uploaded.baseHash = null;   // and back: what was cached while they were hidden is stale again
             }
 
-            const longSide = Math.max(W, H);
-            const scaleFactor = Math.min(1.0, 2048 / longSide);
-            const wSend = Math.max(256, Math.round(W * scaleFactor));
-            const hSend = Math.max(256, Math.round(H * scaleFactor));
-
-            let cSend = cFull;
-            if (wSend !== W || hSend !== H) {
+            if (!lean) cSend = cFull;
+            if (!lean && (wSend !== W || hSend !== H)) {
                 cSend = document.createElement("canvas");
                 cSend.width = wSend; cSend.height = hSend;
                 const sx = cSend.getContext("2d");
@@ -251,7 +282,6 @@ export const HostRelightPart = {
             const img = await bytesToImage(out.bytes, out.mime);
             const wAns = img.naturalWidth || img.width, hAns = img.naturalHeight || img.height;
 
-            const useDetail = p.detail !== false;
             let finCanvas = null;
             if (useDetail) {
                 editor.setStatus(`${L}: transferring lighting and restoring original details ...`);
@@ -303,13 +333,18 @@ export const HostRelightPart = {
                 finCanvas.width = W; finCanvas.height = H;
                 const finImgData = new ImageData(new Uint8ClampedArray(resBytes.buffer, resBytes.byteOffset, resBytes.byteLength), W, H);
                 finCanvas.getContext("2d").putImageData(finImgData, 0, 0);
-            } else {
+            } else if (!lean) {
                 finCanvas = document.createElement("canvas");
                 finCanvas.width = W; finCanvas.height = H;
                 const fx = finCanvas.getContext("2d");
                 fx.imageSmoothingEnabled = true;
                 fx.imageSmoothingQuality = "high";
                 fx.drawImage(img, 0, 0, W, H);
+            } else {
+                // the answer at its own size: the layer spans the picture (x 0, y 0, w W, h H) with these pixels
+                finCanvas = document.createElement("canvas");
+                finCanvas.width = wAns; finCanvas.height = hAns;
+                finCanvas.getContext("2d").drawImage(img, 0, 0);
             }
 
             let ref = null;
@@ -349,13 +384,18 @@ export const HostRelightPart = {
             const top = editor.layers.length - 1;
             if (at < top) editor.moveLayer(pixelLayer.id, at - top, { undo: false });
 
-            layer.visible = false;
+            // the relight filter layer as it is now (by id: an undo or redo of a layers step during the run rebuilt every
+            // layer object, and hiding the one handed in would leave the live one relighting the relit pixels); gone: nothing to hide
+            const liveFilter = editor.layers.find((x) => x.id === layer.id) || null;
             const ms = Date.now() - token.started;
-            layer.params = {
-                ...layer.params,
-                last: { route, seed: out.seed, ms },
-            };
-            editor.markFilterChanged(layer);
+            if (liveFilter) {
+                liveFilter.visible = false;
+                liveFilter.params = {
+                    ...liveFilter.params,
+                    last: { route, seed: out.seed, ms },
+                };
+                editor.markFilterChanged(liveFilter);
+            }
             editor.renderLayers();
             editor.draw();
 

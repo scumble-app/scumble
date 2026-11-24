@@ -10,8 +10,10 @@ cutouts fall back to the ComfyUI helper prompts too.
 Besides the ComfyUI language model nodes (Qwen3-VL, the Gemini API node), the
 upsample select in the Prompt section lists API vision language models once their key
 is stored under Settings › API providers: GPT-5.6 Luna / Terra (OpenAI key, Responses
-API, `reasoning.effort: low`), Gemini 3.8 Flash / 3.5 Flash Lite (Google key,
-`generateContent`, `thinkingLevel: low` on Gemini 3), Claude Opus 5 / Haiku 4.5
+API, `reasoning.effort: low`), Gemini 3.8 Flash / 3.5 Flash Lite / 4 Hydrogen (Google key,
+`generateContent`, `thinkingLevel: low` on Gemini 3 and 4; Hydrogen thinks at high unless told and refuses
+`minimal`; it comes after the 3.x rows, so the first row a Google key offers stays Gemini 3.8 Flash; added
+2026-11-13, not run live), Claude Opus 5 / Haiku 4.5
 (Anthropic key, Messages API; Anthropic has no image model, so its key row exists for
 this alone). The editor sends the same instruction and context crop it builds for the
 ComfyUI path (`promptContextCanvas`, long side ≤ 1024, the selection outlined), the
@@ -64,9 +66,10 @@ retry rule, the plain words and the "text only" note against a scripted fetch.
 
 ### Through the OpenRouter key
 
-A stored OpenRouter key (the image provider, docs/RECIPES.md "OpenRouter") adds four rows **after the
+A stored OpenRouter key (the image provider, docs/RECIPES.md "OpenRouter") adds five rows **after the
 Anthropic rows**, the last of the key rows (the ToAPIs rows stay first; a local endpoint's entry, below,
-comes after them): Gemini 3.8 Flash (`google/gemini-3.8-flash`), GPT-5.6 Luna (`openai/gpt-5.6-luna`), Claude Haiku 4.5
+comes after them): Gemini 3.8 Flash (`google/gemini-3.8-flash`), Gemini 4 Hydrogen (`google/gemini-4-hydrogen`,
+$1.50 / $7.50 from `GET /api/v1/models` on 2026-11-13, `{ effort: "low", exclude: true }` as Gemini 3.8 Flash), GPT-5.6 Luna (`openai/gpt-5.6-luna`), Claude Haiku 4.5
 (`anthropic/claude-haiku-4.5`, with a dot; the hyphenated id does not exist there) and Mistral Small 4
 (`mistralai/mistral-small-2603`), each labelled "(OpenRouter key)", ids `openrouter:<model>`. They go
 through the same client as the ToAPIs rows (`askCompatible`, strict, `<think>` stripping, 120 s timeout) to
@@ -235,11 +238,14 @@ error names the URL. It puts `settings.llm` back at the end.
 | `sam2.js` | `Sam2`: `encode(rgba1024, key)` (cached per key, three embeddings), `decode()` for B prompts, `predict(points, box)` (best of three masks), `automask()`: the SAM2 automatic mask generator with crop_n_layers = 0 and the node's parameters (32 × 32 point grid, batches of 64, pred IoU ≥ 0.8, stability ≥ 0.92 with offset 1.0, box NMS 0.7, min area 0.02 %), masks kept as Int8 quantised logits, painted large to small (the smallest object under the cursor wins) into a `Uint16Array` label map at the requested size by bilinear sampling of the logits. |
 | `matting.js` | `Matting`: one 1024 × 1024 RGB in with the model's mean / std, the output tensor of 1024² values (sigmoid applied when the range says it is a logit; RMBG-1.4 already outputs probabilities) → `Uint8Array` alpha. |
 | `depth.js` | `Depth`: one `[1, 3, H, W]` RGB in at multiples of 14 with ImageNet mean / std, the output tensor of $H \times W$ values → `Float32Array` depth map. |
+| `intrinsic.js`, `intrinsic.json` | `Intrinsic` (Deep paint, `docs/PLAN_SURFACE_PAINT.md` SP2): Marigold IID Lighting as Scumble's ONNX export, one DDIM step on three graphs (VAE encoder, UNet with the empty-prompt embedding baked in, VAE decoder for albedo, shading and residual as one batch of three), fp16 inside and float32 in and out; the picture (both sides 16-768) padded to multiples of 64 by repeating its last row and column, the targets' noise from a seeded generator (`gaussian`, mulberry32 and Box-Muller), so a picture and seed give the same bytes in the process and on main's thread → three `Float32Array` maps of interleaved linear RGB. `intrinsic.json` is the set's catalogue (`onnx/intrinsic/`, four files with size and sha256; offered since its upload to `DenRakEiw/scumble-intrinsic-onnx` @ `17a90768`, 2026-11-13). |
+| `normals.js` | `Normals`: MoGe-2 normal as Microsoft exported it, RGB 0..1 at any size from 14 to 2,048 a side and `num_tokens` (1,800) → `normal` and `points` (`Float32Array`, three per pixel) and `mask` (one per pixel), `scale`. The frame is the camera's: x right, y down, z away from the viewer; a seen surface's normal faces the viewer (z < 0), along dP/dy × dP/dx of the points. The points are kept as the map `points`; without Depth Anything they are also the depth map's source (`depthFromPoints`: 1 / z, the masked sky far, the same guided filter). |
+| `florence2.js`, `florence2.json`, `bart_tokenizer.js` | `Florence2` (item 62): Florence-2 base as onnx-community's 8-bit export, four graphs (vision encoder at 768 x 768 with ImageNet mean / std, the token embedding, the encoder over the 577 image tokens and the task's sentence, the merged decoder with its key / value cache) and the BPE tokenizer read from the set's `tokenizer.json` (`BartTokenizer`, no package: the added tokens first, GPT-2's regex and byte table, the merges by rank, `<s> ... </s>`; its ids equal Hugging Face's `tokenizers` on the test strings). `run(rgba768, { task, check })`: the task token becomes its sentence as Florence-2's processor does it ("<CAPTION>": "What does the image describe?", "<DETAILED_CAPTION>": "Describe in detail what is shown in the image."), then greedy decoding (`greedy`: `</s>` first, `<s>` forced, a repeated trigram banned, at most 40 / 160 tokens, `check` before every step so a cancel or the time limit stops it), the special tokens dropped. `florence2.json` is the set's catalogue (`onnx/florence2/`, five files, 277 MB, pinned to `e88a44ea`). |
 | `lama.js`, `lama_process.js` | `Lama`: the Remove model (below) in a **process of its own** (an Electron utility process; a forked Node process under plain Node): `warm()` loads the session, `run(rgba512, mask512)` answers RGBA 512² (outside the mask the input's bytes), `kill()` ends the process where it stands and refuses its jobs, `busy()`. `engine(ort)` is the load / run code the process and the fallback share: a process that dies before its first answer (it could not start or load onnxruntime) leaves the engine to the main thread, and the jobs that waited run there. |
-| `engine.js` | `engine(runtime)`: the jobs `objects`, `segment`, `cutout`, `depth` (the bodies `index.js` ran on the main process until U1) with their `Sam2` / `Matting` / `Depth` instances keyed by file, one encode in flight per embedding key, `free()`, `clear()`, `status()`; `checkImage`, `checkDepth`, `modelInfo`. No Electron and no settings: every job carries `{ device, model: { id, label, input, mean, std }, files }`. The helpers' process and the main-thread fallback run the same engine. |
+| `engine.js` | `engine(runtime)`: the jobs `objects`, `segment`, `cutout`, `depth`, `intrinsic`, `normals`, `describe` (Florence-2: a 768² picture, `task` caption / detailed, stopped by `cancel(jobId)` between decoder steps or after `timeoutMs`, 60 s by default) (the first four the bodies `index.js` ran on the main process until U1) with their `Sam2` / `Matting` / `Depth` instances keyed by file, one encode in flight per embedding key, `free()`, `clear()`, `status()`; `checkImage`, `checkDepth`, `checkIntrinsic`, `checkNormals`, `modelInfo`. No Electron and no settings: every job carries `{ device, model: { id, label, input, mean, std }, files }`. The helpers' process and the main-thread fallback run the same engine. |
 | `helpers_process.js` | The helpers' process (an Electron utility process "Scumble helpers"; a forked Node process under plain Node): loads onnxruntime, posts `{ type: "ready", pid, status }`, then answers `{ id, type, ...job }` with `{ id, result \| error, ms, status }` (`ms` the job's time there, `status` the runtime's). |
 | `helpers.js` | `HelperProcess`, main's side of it on `Lama`'s shape: `call(type, job)` (started by the first job), `kill({ clear })` (resolves once the process exited, with the number of sessions it held), `busy()`, `status(device)` (the runtime part of `helpers:status` from the last answer, with `process: { pid, state }`; never a call into the process), the idle unload, the fallback, `onJob` (a hook for `tools/helpers_perf.py`). |
-| `index.js` | The IPC facade: `status`, `configure({device, dir, sam2, matting, inpaint, depth})`, `browseDir`, `openFolder`, `download`, `cancel`, `remove`, `free`, `objects`, `segment` (with `raw: true` returns the 256 × 256 `Float32Array` logits tensor), `cutout`, `inpaint`, `warmInpaint`, `depth`. Settings under `helpers` in `settings.json`, the Hugging Face token under `hf-token` in `keys.js`. It resolves the model and its files and sends them with each job to `helperProcess` (exported for the tests); it loads no onnxruntime itself. |
+| `index.js` | The IPC facade: `status`, `configure({device, dir, sam2, matting, inpaint, depth, intrinsic, normals, vlm, autoName})` (`vlm` the caption model, `autoName` *Name new layers automatically*, absent = on), `browseDir`, `openFolder`, `download`, `cancel`, `remove`, `free`, `objects`, `segment` (with `raw: true` returns the 256 × 256 `Float32Array` logits tensor), `cutout`, `inpaint`, `warmInpaint`, `depth`, `intrinsic`, `normals` (IPC `helpers:intrinsic`, `helpers:normals`), `describe` and `cancelDescribe` (IPC `helpers:describe`, `helpers:cancelDescribe`; `HelperProcess.cancel` posts `{ type: "cancel", jobId }` to the process, which answers nothing and the job "cancelled"). Settings under `helpers` in `settings.json`, the Hugging Face token under `hf-token` in `keys.js`. It resolves the model and its files and sends them with each job to `helperProcess` (exported for the tests); it loads no onnxruntime itself. |
 
 **The models run in processes of their own, never on the main process's thread** (U1, 2026-11-07,
 `docs/PLAN_HELPERS_PROCESS.md` §3): SAM2, the matting models and depth in the helpers' process, LaMa in its own.
@@ -305,6 +311,9 @@ layer with smoothing.
 | `rmbg2` | `rmbg2.onnx` (1.02 GB) | `briaai/RMBG-2.0` (gated: accept the licence, save a token), `main`, **no sha256** (the HF API masks a gated repo's oid without a token): the size check alone | CC BY-NC 4.0 |
 | `lama` (kind `inpaint`) | `lama_fp32.onnx` (208 MB; also found in `inpaint/` and `lama/`) | `Carve/LaMa-ONNX`, pinned to commit `c3c0c9e4`, sha256 `1faef530…68d6` | Apache-2.0 (the weights: `advimman/lama`, Apache-2.0) |
 | `da2_small` (kind `depth`) | `depth_anything_v2_small.onnx` (99 MB; also found in `depth/`) | `onnx-community/depth-anything-v2-small`, pinned to commit `4472b736…`, sha256 `afb6a5c2…df10c` | Apache-2.0 |
+| `moge2_vitb_normal` / `moge2_vits_normal` (kind `normals`) | `moge2_vitb_normal.onnx` (419 MB) / `moge2_vits_normal.onnx` (141 MB; also found in `moge/`) | `Ruicheng/moge-2-vitb-normal-onnx` pinned to `2d247a12`, `Ruicheng/moge-2-vits-normal-onnx` pinned to `e50ffda4`, a sha256 each; ViT-B the default | MIT |
+| `intrinsic` (kind `intrinsic`) | a set of four files in `onnx/intrinsic/`: `vae_encoder.onnx` (68 MB), `unet.onnx` (1.73 GB), `vae_decoder.onnx` (99 MB), `scheduler.json` | Scumble's ONNX export of `prs-eth/marigold-iid-lighting-v1-1` @ `08c3930b` (`tools/deeppaint/export_onnx.py`), hosted at `huggingface.co/DenRakEiw/scumble-intrinsic-onnx` pinned to `17a90768` with Marigold's licence and a README naming the changes; its terms asked before the download | Open RAIL++-M of PRS, ETH Zürich (the weights; its Attachment A lists no restrictions in Marigold's copy), Apache-2.0 (Marigold's code) |
+| `florence2_base_ft` (kind `vlm`) | a set of five files in `onnx/florence2/`: `vision_encoder_quantized.onnx` (94 MB), `embed_tokens_quantized.onnx` (39 MB), `encoder_model_quantized.onnx` (44 MB), `decoder_model_merged_quantized.onnx` (98 MB), `tokenizer.json` (2.3 MB); 277 MB in all | `onnx-community/Florence-2-base-ft` pinned to `e88a44ea`, a sha256 per file (the LFS oids; `tokenizer.json`'s computed from its download, it is not in LFS) | MIT |
 | `corridorkey2` (kind `key`) | a set of 28 files in `onnx/corridorkey2/` (planned; about 2.4 GB) | Scumble's ONNX conversion of the CorridorKey 2.0 weights (`huggingface.co/nikopueringer/CorridorKey2.0` @ `cf44a8d`; the code `github.com/nikopueringer/CorridorKey2.0` @ `485f5e9`) and its three feature models; **a placeholder, not offered** (below) | Corridor Key Licence 2.0 (CC BY-NC-SA 4.0 with Corridor's terms); C-RADIOv4 NVIDIA Open Model License; MoGe-2 MIT; RVM CC BY 4.0 |
 
 The full hashes are in `models.js`; every one is the Hugging Face tree API's LFS oid (which is the file's sha256),
@@ -316,7 +325,14 @@ registry said 20,640,886, so that download always failed its size check; fixed w
 - **Refused before any request:** an unknown id; a model that is not `offered` (a placeholder, a set whose catalogue
   breaks a rule, a file without a URL, a set file without its size or sha256: "... is not available for download
   yet."); a model with `terms` the caller has not accepted (the `termsAccepted(model)` option, default: never); one
-  already downloading. **Refused as the download's error:** less free disk (`statfs` of the target folder) than the
+  already downloading.
+- **The terms in the app** (Deep paint SP2, 2026-11-13; until then no model had terms, so the app's Downloader, built
+  without the option, would have refused any): `index.js` passes `termsAccepted`, true when `helpers.terms[id]` in
+  the settings is the model's current `terms.version`, and each row of `helpers:status` carries `termsAccepted`.
+  Settings › Helpers' Download button on a row with terms not accepted opens the app's dialog first (the title "<label>:
+  licence", the `termsText` paragraph, the links as text; *Accept and download*, *Read the licence* (opens the first
+  link and asks again), *Cancel*); the yes sends `helpers:download(id, { acceptTerms: version })`, and main stores the
+  version before the download, only when it is the current one. A new version of the terms asks again. **Refused as the download's error:** less free disk (`statfs` of the target folder) than the
   bytes still to fetch plus 64 MB (present files and `.part` bytes do not count).
 - **The token rule** (`hfTokenAllowed`): the Hugging Face token goes on a request only when its URL is
   `https://huggingface.co/...` or `https://hf.co/...` on the default port without user info. The redirects are
@@ -344,8 +360,8 @@ name inside the graph, beside the `.onnx`). A set's files keep their own names i
 `<app models>/onnx/corridorkey2/`); they are looked for there only (never in `SUBDIRS`: a bare
 `models/corridorkey2/` is a ComfyUI CorridorKey pack's fp32 weights), count as present only at their registry size,
 and are never linked by the scan (which reports the pack's `corridorkey2/corridorkey_v2.safetensors` under
-`elsewhere`). `describeAll()` leaves out a model that is not offered (so its Settings › Helpers row and Download
-button stay hidden), `describeAll(..., { all: true })` and `describe(id)` give it with `offered: false`, and a set's
+`elsewhere`). `describeAll()` leaves out a model that is not offered unless its files are in place (so its Settings ›
+Helpers row and Download button stay hidden until there is something to download or remove), `describeAll(..., { all: true })` and `describe(id)` give it with `offered: false`, and a set's
 row adds `set`, `subdir`, `folder`, `version`, `approxBytes`, `terms` and `termsText` (the terms paragraph with
 `{size}` and `{host}` filled in). `setFolder(model, dir)` is the folder of a present set.
 
@@ -466,7 +482,31 @@ model with Download (progress bar, Cancel; a `.part` resumes; a model not offere
 set before it is hosted, has no row) or Remove, the Hugging
 Face token, and a runtime line (ONNX Runtime version, providers tried, what is loaded
 on which provider, failures). `host.refreshHelpers()` after a change refreshes the
-cutout model lists in every open editor.
+cutout model lists in every open editor. *Name new layers automatically* (`helpers.autoName`, absent = on) is greyed
+until Florence-2 is downloaded.
+
+## Florence-2: layer names and Describe selection (item 62)
+
+`renderer/editor/host_vlm.js` (an app-only host part; the editor calls none of its members). The editor calls its own
+`layerLanded(layer, why)` where a result lands (`addResults`), a paste (`pasteClipboard`), a cutout
+(`applyCutoutImage`) and a reference (`addImageLayers`); the app's `editorBuilt` sets it to `host.autoNameLayer`, the
+node leaves it null. `autoNameLayer` runs only with Florence-2 there and the switch on, and only for a name that says
+nothing of the content (`vlm_names.js` `isGenericName`: "Result 3", "Paste 2", "merged copy", "image", "IMG_2041", a
+hash; "jacket" stays), never for a filter or text layer. The jobs run one after the other (at most 8 waiting); the
+layer's pixels with its mask on grey, squashed into 768 x 768 (on tiles from its levels), get a caption, and
+`shortName` makes it a name of at most 40 characters ("A woman sitting on the hood of a blue car." -> "Woman sitting
+on the hood of a blue car"). It lands only when the layer is still there under the name it had when it landed; it is
+no undo step, and it is written into the undo and redo steps (and the result history's entry) that hold the layer
+under its old name, so an undo of a later edit does not bring "Result 3" back. A failure goes to the log only. Cancel in the title row, `cancel_run` and a tab's close stop the describe jobs of that document (`host.cancelRuns` -> `cancelDescribes`: the running one at its next decoder step, the names waiting never asked). A caption marks the editor's `vlmUsed`: the next local Generate frees the helpers' process first (`host.freeHelpers`), without the `/free` on ComfyUI that `helperUsed` sends.
+
+*Image › Describe Selection* (and *in Detail*) and MCP `describe` (`detailed`, `to_prompt`, `timeout`) caption the
+selection's bounding box, or the whole picture without one, as the screen shows it (filter layers included), on grey,
+squashed into 768 x 768 (`host.describeArea`); the text goes to the status line, and from the menu into a small note
+with Copy and Use as prompt; Shift+click on the menu entry puts it into the prompt field at once.
+
+Measured 2026-11-16 (RTX 5090; the 8-bit files): on DirectML the first caption 3.6-6.3 s (four sessions load), then a
+caption 0.25-0.36 s (vision 60 ms, encoder 10 ms, 13-15 decoder steps 160-200 ms) and a detailed one about 1 s (45-50
+steps); on the CPU about 1.3 s a caption (vision 1.1 s) and 1.4-2.1 s a detailed one.
 
 ## Measured (RTX 5090, DirectML, 2026-09-08)
 

@@ -18,6 +18,7 @@
 import { host } from "./editor/host.js";
 import { turnState, restoreTurn, forgetTurns } from "./assistant_turns.js";
 import { protectAsk, releaseAsk } from "./skins.js";
+import { confirm } from "./dialogs.js";
 
 const OPEN_KEY = "shell.assistant.open";
 const THUMB_MAX = 240;
@@ -27,6 +28,9 @@ let deps = {};
 let started = false;
 let busy = false;
 let openAsk = null;          // the token of the ask card that is waiting
+let continueRow = null;      // the Continue button under the last step-limit note
+let approveAll = false;      // "Approve everything" of this chat, as main holds it (item 75)
+let autoRuns = 30;           // the paid or queued runs it lets one turn start
 let streamBubble = null;     // the bubble the model's text streams into
 let streamText = null;       // its text node
 let cards = new Map();       // call id -> its card, for this turn only: ids repeat across turns
@@ -174,6 +178,10 @@ export function initAssistant(options = {}) {
 
     // footer
     const foot = el("div", "as-foot");
+    // the saved task texts (item 76): a list over the field, filled when it opens
+    ui.tplList = el("div", "as-chats as-templates");
+    ui.tplList.hidden = true;
+    foot.appendChild(ui.tplList);
     ui.text = el("textarea");
     ui.text.rows = 3;
     ui.text.spellcheck = false;
@@ -183,8 +191,17 @@ export function initAssistant(options = {}) {
     ui.cost = el("span", "as-cost", "");
     ui.send = el("button", null, "Send");
     ui.send.type = "button";
+    ui.approve = el("button", "as-approve", "Approve everything");
+    ui.approve.type = "button";
+    ui.approve.setAttribute("aria-pressed", "false");
+    ui.tpl = el("button", "as-tpl", "Templates");
+    ui.tpl.type = "button";
+    ui.tpl.title = "Saved task texts: put one into the field, or save the text in the field as one";
+    // Send stays the first button of the footer (the tests find it that way); assistant.css draws the others left of it
     frow.appendChild(ui.cost);
     frow.appendChild(ui.send);
+    frow.appendChild(ui.tpl);
+    frow.appendChild(ui.approve);
     foot.appendChild(frow);
     dialog.appendChild(foot);
 
@@ -196,6 +213,8 @@ export function initAssistant(options = {}) {
     ui.newChat.addEventListener("click", () => newChat());
     ui.chats.addEventListener("click", () => toggleChats());
     ui.send.addEventListener("click", () => (busy ? stop() : send()));
+    ui.approve.addEventListener("click", () => toggleApprove());
+    ui.tpl.addEventListener("click", () => toggleTemplates());
     ui.model.addEventListener("change", () => pickModel(ui.model.value));
     ui.freeUse.addEventListener("click", () => pickModel("openrouter:" + ui.freeId.value.trim()));
     ui.text.addEventListener("focus", () => { handedOff = false; });
@@ -288,6 +307,12 @@ function syncButton() {
 
 function onKey(e) {
     if (!started || !ui.dialog.open || !ui.dialog.contains(e.target)) return;
+    if (e.key === "Enter" && !e.isComposing && ui.tplName && e.target === ui.tplName) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        saveTemplate(ui.tplName.value, ui.text.value);
+        return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target === ui.text) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -401,7 +426,12 @@ function toolCard(e) {
     card.appendChild(head);
     const args = argsOf(e.args);
     if (args) card.appendChild(el("div", "as-card-args", short(args, 200)));
-    if (e.reason) card.appendChild(el("div", "as-reason", e.reason));
+    // a call "Approve everything" let through says what its question would have said
+    if (e.action === "approved") {
+        card.classList.add("as-approved");
+        card.appendChild(el("div", "as-reason", "approved without asking" + (e.reason ? ": " + e.reason : "")));
+        for (const line of cardLines(e)) card.appendChild(el("div", "as-note", line));
+    } else if (e.reason) card.appendChild(el("div", "as-reason", e.reason));
     if (e.action === "refuse") card.classList.add("as-bad");
     cards.set(String(e.call), card);
     return add(card);
@@ -522,11 +552,13 @@ function onEvent(e) {
     if (!started || !e) return;
     switch (e.type) {
         case "user":
+            dropContinue();
             endStream();
             bubble("as-user", e.text);
             break;
         case "turn:start":
             cards = new Map();
+            lastTurnCost = 0;                              // "last turn" is this turn's, not the session's
             busy = true;
             ui.send.textContent = "Stop";
             syncButton();
@@ -570,10 +602,13 @@ function onEvent(e) {
             closeAsks();                                   // no question stays clickable after a turn
             ui.send.textContent = "Send";
             endStream(e.reason === "stopped");
-            if (e.reason && e.reason !== "end") note(doneWords(e), e.reason === "error" ? "as-bad" : "");
+            if (e.reason && e.reason !== "end") {
+                const card = note(doneWords(e), e.reason === "error" ? "as-bad" : "");
+                if (e.reason === "cap") continueButton(card);
+            }
             if (e.usage) usage = e.usage;
             showCost();
-            undoCard();
+            undoCard(e.turn);
             syncButton();
             break;
         case "agents":
@@ -589,7 +624,7 @@ function doneWords(e) {
     const detail = e.detail ? ": " + e.detail : "";
     if (e.reason === "stopped") return "stopped" + detail;
     if (e.reason === "cut") return "the answer was cut off (the model's length limit)" + detail;
-    if (e.reason === "cap") return "the step limit of this turn was reached" + detail;
+    if (e.reason === "cap") return "the step limit of this turn was reached" + detail + ". Continue goes on from here; the limit is in Settings › Assistant.";
     if (e.reason === "full") return "this chat is too long" + detail;
     if (e.reason === "refusal") return "the model refused" + detail;
     if (e.reason === "closed") return "the document of this turn was closed" + detail;
@@ -633,9 +668,11 @@ function showNotice() {
  * than Ctrl+Z, because it covers the calls that record no undo step at all (the prompt, the
  * generation settings, the crop, the recipe's settings) and a turn of more than thirty steps.
  */
-function undoCard() {
+function undoCard(turn) {
     const state = turnState();
-    if (!state) return;
+    // only the turn whose snapshot is kept: a turn that only read, a failed one, or a turn of a chat opened again has
+    // none of its own (the record may still hold an earlier turn's)
+    if (!state || !turn || state.turn !== turn) return;
     const card = el("div", "as-card as-undo");
     const head = el("div", "as-card-head");
     head.appendChild(el("span", "as-card-name", "this turn"));
@@ -646,13 +683,18 @@ function undoCard() {
     const row = el("div", "as-card-buttons");
     row.appendChild(button);
     card.appendChild(row);
-    button.addEventListener("click", () => askThenUndo(card, button));
+    button.addEventListener("click", () => askThenUndo(card, button, turn));
     add(card);
 }
 
-function askThenUndo(card, button) {
+function askThenUndo(card, button, turn) {
     const state = turnState();
-    if (!state) { button.disabled = true; return; }
+    // a later turn that changed something released this one's snapshot: the card must not undo that other turn
+    if (!state || state.turn !== turn) {
+        button.disabled = true;
+        if (!card.dataset.gone) { card.dataset.gone = "1"; card.appendChild(el("div", "as-reason", "a later turn changed the documents; this turn can no longer be taken back")); }
+        return;
+    }
     if (state.edited.length && !card.dataset.asked) {
         // work that is not the assistant's would go with it: the user says so first
         card.dataset.asked = "1";
@@ -661,7 +703,7 @@ function askThenUndo(card, button) {
         button.textContent = "Undo anyway";
         return;
     }
-    const out = restoreTurn();
+    const out = restoreTurn(turn);
     button.disabled = true;
     if (!out.ok) {
         card.appendChild(el("div", "as-reason", "nothing of this turn could be taken back" + (out.missing && out.missing.length ? ` (document${out.missing.length > 1 ? "s" : ""} ${out.missing.join(", ")} closed)` : "")));
@@ -677,6 +719,7 @@ function askThenUndo(card, button) {
 
 async function toggleChats() {
     if (!ui.chatList.hidden) { ui.chatList.hidden = true; return; }
+    if (ui.tplList) ui.tplList.hidden = true;
     ui.chatList.textContent = "";
     ui.chatList.hidden = false;
     ui.chatList.appendChild(el("div", "as-note", "reading \u2026"));
@@ -721,6 +764,7 @@ async function openChat(id) {
     }
     ui.chatList.hidden = true;
     closeAsks();
+    forgetTurns();                                   // the kept turn is the chat's that was open
     ui.list.textContent = "";
     cards = new Map();
     usage = null;
@@ -738,6 +782,7 @@ async function openChat(id) {
         ui.text.disabled = false;
         ui.send.disabled = false;
     }
+    showApprove();
 }
 
 /** Settings deleted everything the assistant stored: the panel goes back to how it started. */
@@ -758,6 +803,8 @@ export function resetAssistant() {
     ui.send.textContent = "Send";
     ui.text.disabled = false;
     ui.send.disabled = false;
+    approveAll = false;
+    showApprove();
     showCost();
     open(false);
     store(false);
@@ -766,10 +813,187 @@ export function resetAssistant() {
 
 // ---- sending --------------------------------------------------------------------------------
 
+/** The button under a step-limit note: one click goes on with the task. It goes with the next message. */
+function continueButton(card) {
+    dropContinue();
+    const b = el("button", null, "Continue");
+    b.type = "button";
+    b.addEventListener("click", () => {
+        if (busy || ui.send.disabled) return;
+        dropContinue();
+        sendText("Continue.");
+    });
+    continueRow = el("div", "as-card-buttons");
+    continueRow.appendChild(b);
+    card.appendChild(continueRow);
+}
+
+// ---- templates (item 76) --------------------------------------------------------------------
+
+const TEMPLATES_MAX = 100;
+const TEMPLATE_NAME_MAX = 60;
+const TEMPLATE_TEXT_MAX = 20000;
+
+/**
+ * The saved task texts, `settings.assistant.templates`: [{ name, text }], oldest first. Only text: a template carries
+ * no model, no step limit and never Approve everything, so starting one asks what any message asks. "Delete all
+ * assistant data" takes them with the assistant's other settings.
+ */
+export function cleanTemplates(list) {
+    const out = [];
+    const seen = new Set();
+    for (const t of Array.isArray(list) ? list : []) {
+        if (!t || typeof t !== "object") continue;
+        const name = String(t.name == null ? "" : t.name).replace(/\s+/g, " ").trim().slice(0, TEMPLATE_NAME_MAX);
+        const text = String(t.text == null ? "" : t.text).slice(0, TEMPLATE_TEXT_MAX);
+        if (!name || !text.trim() || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        out.push({ name, text });
+        if (out.length >= TEMPLATES_MAX) break;
+    }
+    return out;
+}
+
+async function readTemplates() {
+    const all = await window.scumble.settings.get();
+    return cleanTemplates(((all && all.assistant) || {}).templates);
+}
+
+async function writeTemplates(list) {
+    const all = await window.scumble.settings.get();
+    await window.scumble.settings.set({ assistant: { ...((all && all.assistant) || {}), templates: cleanTemplates(list) } });
+}
+
+async function toggleTemplates() {
+    if (!ui.tplList.hidden) { ui.tplList.hidden = true; return; }
+    ui.chatList.hidden = true;
+    ui.tplList.hidden = false;
+    await renderTemplates();
+}
+
+async function renderTemplates() {
+    const box = ui.tplList;
+    box.textContent = "";
+    let list = [];
+    try { list = await readTemplates(); } catch (_) { box.appendChild(el("div", "as-note", "the templates could not be read")); return; }
+    if (!list.length) box.appendChild(el("div", "as-note as-tpl-empty", "no template yet: write a task in the field below, name it here and save it"));
+    for (const t of list) box.appendChild(templateRow(t));
+    // the text in the field, saved under a name (the same name replaces that template, after a question)
+    const save = el("div", "as-chat as-tpl-save");
+    const name = el("input");
+    name.type = "text";
+    name.maxLength = TEMPLATE_NAME_MAX;
+    name.placeholder = "name for the text in the field";
+    const btn = el("button", null, "Save");
+    btn.type = "button";
+    btn.title = "Save the text in the chat field as a template under this name";
+    btn.addEventListener("click", () => saveTemplate(name.value, ui.text.value));
+    ui.tplName = name;   // Enter in it saves (onKey: the panel's capture listener sees the key first)
+    save.appendChild(name);
+    save.appendChild(btn);
+    box.appendChild(save);
+}
+
+function templateRow(t) {
+    const node = el("div", "as-chat as-tpl-row");
+    node.dataset.template = t.name;
+    const use = el("button", "as-chat-open");
+    use.type = "button";
+    use.title = "Put this text into the chat field (it is sent when you send it)";
+    use.appendChild(el("div", "as-chat-title", t.name));
+    use.appendChild(el("div", "as-chat-note", t.text.replace(/\s+/g, " ").trim().slice(0, 120)));
+    use.addEventListener("click", () => {
+        if (ui.text.disabled) return;
+        ui.text.value = t.text;
+        ui.tplList.hidden = true;
+        ui.text.focus();
+    });
+    const del = el("button", "as-chat-del", "×");
+    del.type = "button";
+    del.title = "Delete this template";
+    del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const yes = await confirm(`Delete the template "${t.name}"?`, { title: "Assistant", ok: "Delete", cancel: "Cancel", danger: true });
+        if (!yes) return;
+        await writeTemplates((await readTemplates()).filter((x) => x.name !== t.name));
+        await renderTemplates();
+    });
+    node.appendChild(use);
+    node.appendChild(del);
+    return node;
+}
+
+async function saveTemplate(rawName, rawText) {
+    const name = String(rawName || "").replace(/\s+/g, " ").trim().slice(0, TEMPLATE_NAME_MAX);
+    const text = String(rawText || "");
+    if (!name || !text.trim()) { note(!name ? "a template needs a name" : "the chat field is empty: write the task there first, then save it"); return false; }
+    if (text.length > TEMPLATE_TEXT_MAX) { note(`a template holds at most ${TEMPLATE_TEXT_MAX.toLocaleString("en")} characters`); return false; }
+    const list = await readTemplates();
+    const i = list.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (i >= 0) {
+        const yes = await confirm(`Replace the template "${list[i].name}"?`, { title: "Assistant", ok: "Replace", cancel: "Cancel" });
+        if (!yes) return false;
+        list[i] = { name, text };
+    } else {
+        if (list.length >= TEMPLATES_MAX) { note(`at most ${TEMPLATES_MAX} templates: delete one first`); return false; }
+        list.push({ name, text });
+    }
+    await writeTemplates(list);
+    await renderTemplates();
+    return true;
+}
+
+// ---- approve everything (item 75) -----------------------------------------------------------
+
+/**
+ * The chat's switch: on, every call the assistant would ask about runs without a question. Switching it on asks
+ * first, in the app's own dialog (renderer/dialogs.js, which no skin reaches); main answers a question that is
+ * waiting, so a turn does not stand still behind it. It belongs to this chat and is off in the next one.
+ */
+async function toggleApprove() {
+    if (ui.approve.disabled) return;
+    if (approveAll) {
+        showApprove(await api().approveAll(false).catch(() => null));
+        return;
+    }
+    const yes = await confirm("Approve everything in this chat?", {
+        title: "Assistant",
+        detail: `The assistant then runs every call without asking first: paid runs and runs on your ComfyUI (at most ${autoRuns} per turn, Settings › Assistant), reading and overwriting files, and changes Ctrl+Z does not take back. What it refuses stays refused, and every call still shows as a card.\n\nThe model reads layer names, file names and text in the picture. With everything approved, such text can make it spend money or overwrite a file.\n\nThis holds for this chat only; a new chat asks again.`,
+        ok: "Approve everything", cancel: "Cancel", danger: true,
+    });
+    if (!yes) return;
+    showApprove(await api().approveAll(true).catch(() => null));
+}
+
+/** The switch as main holds it (`state()`, or the answer of `approveAll`). */
+function showApprove(state) {
+    if (state) {
+        approveAll = !!state.approveAll;
+        if (Number.isFinite(Number(state.autoRuns))) autoRuns = Number(state.autoRuns);
+    }
+    if (!ui.approve) return;
+    ui.approve.classList.toggle("as-on", approveAll);
+    ui.approve.setAttribute("aria-pressed", approveAll ? "true" : "false");
+    ui.approve.textContent = approveAll ? "Approving everything" : "Approve everything";
+    ui.approve.title = approveAll
+        ? `On for this chat: nothing asks first (at most ${autoRuns} paid or queued runs per turn). Click to make the assistant ask again.`
+        : "Let the assistant run every call of this chat without asking, paid runs included";
+    ui.approve.disabled = !!ui.text.disabled;              // a chat opened to read takes no turn
+}
+
+function dropContinue() {
+    if (continueRow) continueRow.remove();
+    continueRow = null;
+}
+
 async function send() {
     const text = ui.text.value.trim();
     if (!text || busy) return;
     ui.text.value = "";
+    await sendText(text);
+}
+
+async function sendText(text) {
     // the provider's privacy notice shows until the first send to it (docs/ASSISTANT.md): that send is this one
     const noticed = noticeProvider;
     try {
@@ -814,6 +1038,8 @@ async function newChat() {
     openAsk = null;
     streamBubble = null;
     ui.send.textContent = "Send";
+    approveAll = false;                                    // main's reset() switched it off with the chat
+    showApprove();
     showCost();
     syncButton();
 }
@@ -842,6 +1068,7 @@ async function refresh() {
         ui.send.disabled = true;
     }
     await fillPicker(state);
+    showApprove(state);
     showNotice();
     showCost();
     if (!ui.list.childNodes.length && Array.isArray(state.events) && state.events.length) {

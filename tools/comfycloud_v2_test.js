@@ -84,6 +84,19 @@ async function main() {
         image: png("CROP"), mask: png("MASK"), width: 1024, height: 768, references: [], params: { "unet|unet_name": "my-unet.safetensors", random_seed: false }, original: 0, ...extra,
     });
 
+    // 0. job links on another origin (the user, 2026-11-16: every status read after the submit refused for a missing key,
+    // the result then opened as a document of its own): the job's reads go to Cloud with the key
+    {
+        const f = fakeComfyV2({ outputs: saveOutput, selfOrigin: "http://cloud.comfy.org", statuses: ["running", "succeeded"] });
+        const out = await cloud.edit(partnerReq(), ctxOf(f));
+        const reads = f.calls.filter((c) => c.method === "GET" && /^\/api\/v2\/jobs\/[^/]+$/.test(c.path));
+        check("job links on http://cloud.comfy.org: the run lands, every status read went to https://cloud.comfy.org with the key",
+            !!(out && out.bytes) && reads.length >= 1 && reads.every((c) => c.origin === "https://cloud.comfy.org" && c.auth === "Bearer " + KEY), short(reads.map((c) => `${c.origin} ${c.auth ? "key" : "none"}`)));
+        const g = fakeComfyV2({ outputs: saveOutput, selfOrigin: "https://elsewhere.example" });
+        await cloud.edit(partnerReq(), ctxOf(g));
+        check("... and on another host: still only to cloud.comfy.org, never to that host", g.calls.every((c) => c.origin !== "https://elsewhere.example"), short(g.calls.map((c) => c.origin)));
+    }
+
     // 1. a partner node with the crop, two references and the selection: three assets, each in its LoadImage; the GPT
     // Image node takes a mask beside one picture only, so the mask stays out and the answer's note says so (the user's
     // answer of 2026-11-07; the mask as an asset beside the crop alone is 2b's)
@@ -127,6 +140,15 @@ async function main() {
             short({ uploads: f.uploads.length, fromHash: f.fromHash }));
         check("GPT Image 2 on the partner node: no model.complexity in either submitted workflow (a 2.6 field)",
             f.jobs.length === 2 && f.jobs.every((j) => { const p = Object.values(j.workflow).find((n) => n.class_type === "OpenAIGPTImageNodeV2"); return p && p.inputs.model === "gpt-image-2" && !("model.complexity" in p.inputs); }));
+    }
+    // review finding providers/comfycloud-krea3-no-stretch-fit: Krea 3's preset a little off the crop answers in the
+    // preset's shape, and the run's info says stretch, so the stitch fits it back instead of cropping its sides
+    {
+        const f = fakeComfyV2({ outputs: saveOutput });
+        const out = await cloud.edit({ ...partnerReq({ width: 1300, height: 1000, references: [], mask: null, kind: "edit" }), model: "Krea 3", options: { node: "Krea3ImageNode" } }, ctxOf(f));
+        const node = Object.values((f.jobs[0] || {}).workflow || {}).find((n) => n.class_type === "Krea3ImageNode") || { inputs: {} };
+        check("Krea 3 Edit on Comfy Cloud v2: a 1.30:1 crop sent as 4:3, and the answer's info says stretch",
+            node.inputs["model.aspect_ratio"] === "4:3" && out.info.fit === "stretch", short({ aspect: node.inputs["model.aspect_ratio"], info: out.info }));
     }
 
     // 2b. GPT Image 2.6 (the shipped Comfy Cloud variants, 2026-11-07) on v2: the 2.6 id, model.complexity from the row and
@@ -643,7 +665,7 @@ async function main() {
         const io = await cloud.generate(textReq(iv, [{ name: QL, strength: 1, on: true }]), ctxOf(idf));
         const iw = (idf.jobs[0] || {}).workflow || {};
         check("Cloud LoRAs: loras false (cloud_ideogram_4) leaves the graph alone, the answer's loras empty, the note says why",
-            iv.loras === false && chain(iw).length === 0 && io.loras.length === 0 && (io.notes || []).includes("The LoRAs stayed out: the recipe takes no LoRAs."),
+            iv.loras === false && chain(iw).length === 0 && io.loras.length === 0 && JSON.stringify(io.notes || []) === JSON.stringify(["The LoRA rows stored for this recipe stayed out: the recipe takes no LoRAs."]),
             short({ decl: iv.loras, chain: chain(iw), notes: io.notes }));
         // declared false on both routes of a recipe with an edit and a text graph
         cloud._clearNodeList();
@@ -700,6 +722,21 @@ async function main() {
         const six = Array.from({ length: 6 }, (_, i) => ({ name: `l${i}.safetensors`, strength: 1, on: true }));
         const se = await thrown(() => cloud.edit(editReq(qv, six), ctxOf(sf)));
         check("Cloud LoRAs: six usable rows throw before any upload or submit", /^At most 5 LoRAs per recipe; the rows name 6\.$/.test(se || "") && sf.uploads.length === 0 && posts(sf).length === 0, se);
+        // a stored row on a route without a source (two loaders, no declaration): the plain line, which HINT_NOTE reads
+        // as a hint (the window's status stays plain), the graph unchanged
+        const twoSrc = { scumble_m1: { class_type: "UNETLoader", inputs: { unet_name: "a.safetensors", weight_dtype: "default" } },
+            scumble_m2: { class_type: "UNETLoader", inputs: { unet_name: "b.safetensors", weight_dtype: "default" } },
+            k1: { class_type: "KSampler", inputs: { model: ["scumble_m1", 0] } }, k2: { class_type: "KSampler", inputs: { model: ["scumble_m2", 0] } },
+            mix: { class_type: "ImageBlend", inputs: { image1: ["k1", 0], image2: ["k2", 0] } },
+            scumble_save: { class_type: "SaveImage", inputs: { images: ["mix", 0] } } };
+        const nsReq = { kind: "text", loras: { rows: [{ name: QL, strength: 1, on: true }] }, options: { graph: twoSrc, save: "scumble_save" } };
+        const ns = cloud._withLoras(nsReq, null);
+        const hintRe = /^The LoRA rows stored for this recipe stayed out: /;   // host_util.js HINT_NOTE's alternative
+        check("Cloud LoRAs: a stored row on a route without a model source gives the plain line (two loaders named), the graph as it was",
+            ns.req === nsReq && ns.applied.length === 0 && ns.notes.length === 1 && hintRe.test(ns.notes[0]) && /2 model loaders \(scumble_m1, scumble_m2\)/.test(ns.notes[0]),
+            short(ns.notes));
+        const utilSrc = fs.readFileSync(path.join(ROOT, "renderer", "editor", "host_util.js"), "utf8");
+        check("Cloud LoRAs: the window's HINT_NOTE holds that line's start (so its status is not red)", utilSrc.includes("|^The LoRA rows stored for this recipe stayed out: |"), "");
         // no rows: the request is the same request
         const same = cloud._withLoras(editReq(qv, null), null);
         check("Cloud LoRAs: a request without rows goes as it is", same.req.options === qv.options && same.applied.length === 0 && same.notes.length === 0, "");

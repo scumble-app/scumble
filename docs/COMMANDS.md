@@ -271,6 +271,27 @@ Compute or refresh the document's depth map (Depth Anything V2 Small).
 | `edges` | integer | edge snap strength 0..100; 0 keeps the plain sample |
 | `detail` | string | standard, fine (2x2) or finest (3x3) (default `"standard"`; one of `standard`, `fine`, `finest`) |
 
+### `surface_maps` *(image)*
+
+Compute or refresh Deep paint's surface maps: the picture's light, its reflections and its surface normals (Marigold IID Lighting and MoGe-2 in the app). One undo step; a fresh set is kept unless force.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `force` | boolean | recompute even if a fresh set is present (default `false`) |
+| `view` | string | show a map on the screen in place of the picture (the screen only), or the picture again (one of `none`, `shading`, `residual`, `normals`) |
+
+### `describe` *(image)*
+
+Describe the selected area (its bounding box), or the whole picture when nothing is selected, as the screen shows it, with Florence-2 in the app (download it in Settings › Helpers; refused without it). One line by default, a few sentences with detailed. to_prompt: the text also goes into the prompt field (the field's own undo keeps the old text). -> { text, area: selection | picture, box, detailed, seconds, provider, model }
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `detailed` | boolean | a few sentences instead of one line (default `false`) |
+| `to_prompt` | boolean | put the text into the prompt field too (default `false`) |
+| `timeout` | integer | seconds to wait for the result (default 120) (default `120`) |
+
 ### `sample_depth` *(image)* *(read-only)*
 
 Sample the document's depth map at (x, y) in image pixels (Depth Anything V2 Small). Returns normalized depth (0..1, near to far), 16-bit depth (0..65535), raw disparity, disparity bounds, resolution, provider and whether the map is stale. Requires running depth_map first.
@@ -602,7 +623,7 @@ Key green / blue screen with CorridorKey 2.0: one new layer "Key" lands directly
 
 ### `split_layers` *(image)*
 
-Split the visible picture, or one layer's own pixels, into layers with Seedream's layer decomposition (a paid API run on the user's key). It runs on the recipe's chosen provider when that one has a layer mode (seedream_5_5: BytePlus ModelArk, WaveSpeedAI or Oxen.ai), else on BytePlus ModelArk (seedream_5_pro always, up to 16 layers); never on a provider without one. list_recipes layers says, per recipe, the provider, the most layers and which options it takes; seedream_5_5 makes up to 99 layers and a base. The answer lands as new layers above every existing layer, in one new group named after the source, bottom to top by the model's stacking order, its base lowest, each named by the model and placed from its box in document pixels; a layer the provider gives no box (WaveSpeedAI and Oxen.ai document none) covers the whole source (unplaced names them). One undo step takes them all back; the layers already in the document are not touched. Output is at most about 2K, so on a larger picture the layers are scaled up to the document and are lower resolution than it (scaled_up, and the status line says so). The picture must be 512 × 512 to 6000 × 6000 in area and no steeper than 16:1, else it is refused before anything is sent. cancel_run stops it like any API run. What it costs is not known to Scumble (Seedream 5.5 is not on BytePlus's public price list; WaveSpeedAI charges for every picture asked for, the count and the base). Answers { group, recipe, provider, model, seconds, size, asked (the count asked for, null where the model takes none), answered ([w, h] of the model's base), scaled_up, left_out (names of the layers that could not land: no usable box, or a failed download), unplaced (names of the layers laid over the whole source), layers ([{ the layer summary, z_index, base, description }], bottom to top), status }.
+Split the visible picture, or one layer's own pixels, into layers with Seedream's layer decomposition (a paid API run on the user's key). It runs on the recipe's chosen provider when that one has a layer mode (seedream_5_5: BytePlus ModelArk, WaveSpeedAI, Oxen.ai or OpenRouter, up to 32 layers there), else on BytePlus ModelArk (seedream_5_pro always, up to 16 layers); never on a provider without one. list_recipes layers says, per recipe, the provider, the most layers and which options it takes; seedream_5_5 makes up to 99 layers and a base. The answer lands as new layers above every existing layer, in one new group named after the source, bottom to top by the model's stacking order, its base lowest, each named by the model and placed from its box in document pixels; a layer the provider gives no box (WaveSpeedAI, Oxen.ai and OpenRouter document none) covers the whole source (unplaced names them). One undo step takes them all back; the layers already in the document are not touched. Output is at most about 2K, so on a larger picture the layers are scaled up to the document and are lower resolution than it (scaled_up, and the status line says so). The picture must be at least 512 × 512 in area and no steeper than 16:1, else it is refused before anything is sent; a larger one than 4096 × 4096 in area goes scaled down to that in its own shape, and the layers land at the document's scale. cancel_run stops it like any API run. What it costs is not known to Scumble (Seedream 5.5 is not on BytePlus's public price list; WaveSpeedAI charges for every picture asked for, the count and the base). Answers { group, recipe, provider, model, seconds, size, asked (the count asked for, null where the model takes none), answered ([w, h] of the model's base), scaled_up, left_out (names of the layers that could not land: no usable box, or a failed download), unplaced (names of the layers laid over the whole source), layers ([{ the layer summary, z_index, base, description }], bottom to top), status }.
 
 | param | type | description |
 |---|---|---|
@@ -629,6 +650,7 @@ Relight the picture: edits an existing relight layer or adds a new one. Computes
 | `ambient` | number | ambient light 0..100 % (default 15) |
 | `depth_scale` | number | depth scale 5..200 % (default 50) |
 | `shadows` | number | shadow strength 0..100 % (default 60) |
+| `surface` | boolean | route 'app': light the picture's own colour from Deep paint's surface maps (surface_maps) and keep its reflections, in place of the colour estimated from the depth map; a new layer has it on when the maps are there. Refused true without the maps |
 | `route` | string | relight route: 'app' (the in-app filter), 'magnific', 'fal-iclight', 'fal-bria', 'comfycloud' or 'comfyui' (a generative route renders now). Omitted: a new layer is 'app', an edited layer keeps its route and nothing renders |
 | `prompt` | string | additional prompt text for generative routes |
 | `strength` | number | magnific: light transfer strength 0..100 % (default 100); a value in (0, 1] is a fraction (0.8 = 80 %) |
@@ -644,7 +666,7 @@ Relight the picture: edits an existing relight layer or adds a new one. Computes
 
 ### `cancel_run` *(app)*
 
-Cancel the runs in flight, as the title row's Cancel does: API runs (generate, generate_new and upscale on an API model) and the runs on the user's ComfyUI that hold a document (realism_pass, key_screen, upscale of the whole picture with a local recipe), whose job is taken off the server; a generate each_area going stops after the run going, its areas not yet sent never go. doc: only that tab's runs; without it every tab's. A command waiting on a cancelled run (generate, generate_new, upscale, realism_pass, key_screen) ends with the cancel once the provider answered the stop (Comfy Cloud, Comfy Router: up to about 10 s), and nothing lands. A Generate with a recipe on the user's own ComfyUI is not stopped (Scumble never interrupts the user's server). cancelled: the runs (none: nothing was running), each with said: how it ended as Scumble knows it (Scumble asked the provider to stop the job; the job had already finished and is charged, its picture not kept; the job had already ended on the provider without a picture, with its status; nothing had gone to the provider; or Scumble stopped waiting and the provider may still finish and charge it, and for a Comfy Cloud job whose stop was not confirmed that Scumble keeps the job and opens its picture as a document of its own when Comfy has it), null while it has not ended; landing: runs whose answer was already in and is landing (no longer cancellable; Ctrl+Z takes the result back once it is in); ended: whether they have let go of their documents (waited for up to 25 s for an API run, 10 s for a run on the user's ComfyUI); note: those words together, and for a run that did not end in time that a provider may still finish a job it already had and charge it.
+Cancel the runs in flight, as the title row's Cancel does: API runs (generate, generate_new and upscale on an API model) and the runs on the user's ComfyUI that hold a document (realism_pass, key_screen, upscale of the whole picture with a local recipe), whose job is taken off the server; the helper jobs there (select_by_text, a background removal, the object map, a prompt upsampling through a node), taken off the server too, their document free at once; a generate each_area going stops after the run going, its areas not yet sent never go. doc: only that tab's runs; without it every tab's. A command waiting on a cancelled run (generate, generate_new, upscale, realism_pass, key_screen) ends with the cancel once the provider answered the stop (Comfy Cloud, Comfy Router: up to about 10 s), and nothing lands. A Generate with a recipe on the user's own ComfyUI is not stopped (Scumble never interrupts the user's server). cancelled: the runs (none: nothing was running), each with said: how it ended as Scumble knows it (Scumble asked the provider to stop the job; the job had already finished and is charged, its picture not kept; the job had already ended on the provider without a picture, with its status; nothing had gone to the provider; or Scumble stopped waiting and the provider may still finish and charge it, and for a Comfy Cloud job whose stop was not confirmed that Scumble keeps the job and opens its picture as a document of its own when Comfy has it), null while it has not ended; landing: runs whose answer was already in and is landing (no longer cancellable; Ctrl+Z takes the result back once it is in); ended: whether they have let go of their documents (waited for up to 25 s for an API run, 10 s for a run on the user's ComfyUI); note: those words together, and for a run that did not end in time that a provider may still finish a job it already had and charge it.
 
 | param | type | description |
 |---|---|---|
@@ -788,6 +810,19 @@ Match a layer's edges to the picture under it: an inpaint result that came back 
 | `layer` | string | the layer: id, name, a unique part of the name, or "active" (default `"active"`) |
 | `apply` | boolean | false: only fit and report, change nothing (default `true`) |
 
+### `contact_shadow` *(image)*
+
+Give a layer with transparency (a cut-out, a key, a pasted picture) a contact shadow: a new plain pixel layer directly under it, named "<layer> shadow", in multiply, black with the shadow as its alpha: the layer's shape squashed toward its lowest opaque edge (the foot), blurred, darkest where it meets the ground and fading away from it. Where the picture has a depth map (depth_map) it fades where the ground lies much farther than the foot. One undo step; the layer itself is not changed. Refused on a filter, reference or control layer and on a layer with nothing opaque.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `layer` | string | the layer: id, name, a unique part of the name, or "active" (default `"active"`) |
+| `distance` | number | how far the shadow reaches below the foot, in % of the layer's opaque height, 1..300 (default `30`) |
+| `softness` | number | the blur at the shadow's far end, in % of the height, 0..100 (the contact stays sharper) (default `8`) |
+| `opacity` | number | the shadow layer's opacity 0..1 (default `0.8`) |
+| `skew` | number | direction: the far end shifted sideways by this % of the reach, -100..100 (positive to the right) (default `0`) |
+
 ### `transform_layer` *(image)*
 
 Transform one layer, baked into its pixels in one undo step, as the move tool's Rotate / Distort / Warp and its quarter turns. mode rotate: by `angle` degrees clockwise about the layer's middle (a text layer stays editable: the angle goes into the text, as set_text's angle); rotate90: a quarter turn (`dir` cw or ccw) without resampling; distort: the layer's four corners to `corners` (a perspective: [[x, y] top left, top right, bottom right, bottom left] in image pixels); warp: the layer bent on a grid of n × n cells: `points` holds the (n + 1) × (n + 1) grid points row by row from the top left, in image pixels (unbent they are x + w·i/n, y + h·j/n of the layer's box). Distort and warp turn a text layer into pixels; a live mask is baked into the pixels, a switched-off one dropped (undo brings both back). The layer keeps the resolution of its pixels. Refused on a locked or a filter layer; the base is no layer (rotate_canvas and straighten_canvas turn the whole picture). from: the layer's box before; changed false: nothing to do (an angle of 0).
@@ -913,6 +948,29 @@ Change a filter layer's parameters (or its type), in one undo step as the layer 
 | `type` | string | new filter type id |
 | `params` | object | parameter values {key: value} |
 
+### `add_surface_layer` *(image)*
+
+Add a Deep paint layer on top of the stack: what is painted on it lands as the surface's own colour under the picture's light and reflections (the surface maps of surface_maps; refused without them unless compute). color fills the current selection on it (an undo step of its own after the layer's; refused without a selection), at opacity; the brush, the eraser and the bucket paint on it in the app. reflections is Keep reflections 0..100 (default 100: highlights stay over the paint); set_filter's params.limit restricts it by depth, luma or colour as any filter layer, set_mask by a mask. The layer becomes active.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `color` | string | fill the current selection on the layer with this colour (#rrggbb) |
+| `opacity` | number | the fill's opacity 0..1 (default `1`) |
+| `reflections` | integer | Keep reflections, 0..100 |
+| `name` | string | layer name (default Deep paint n) |
+| `compute` | boolean | compute the surface maps first when the picture has none (default `false`) |
+
+### `wrap_layer` *(image)*
+
+Wrap a picture, paint or text layer (a logo, a pattern, a word) onto the surface the picture shows: as it is placed (its centre and size, turned by angle on top), laid on by arc length from its centre along the surface normals, baked into a new Deep paint layer just above it, so it takes the picture's light and reflections; within the selection when there is one. A cylinder seen side on unwraps exactly, a surface curved both ways shows some distortion. The layer itself is hidden (kept for another wrap: undo, move it, wrap again). One undo step. Needs the surface maps (surface_maps).
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `layer` | string | the layer to wrap (required; default `"active"`) |
+| `angle` | number | turn the layer by this many degrees clockwise before wrapping (default `0`) |
+
 ### `add_text` *(image)*
 
 Add a text layer at x,y (top left of the text; with an angle the corner the text starts at). Bundled fonts: Roboto, Open Sans, Montserrat, Playfair Display, Lobster, Oswald, Pacifico, Bebas Neue and more (see the editor's font list).
@@ -1024,7 +1082,7 @@ Toggle the before / after split view.
 
 ### `extend_canvas` *(image)* *(destructive)*
 
-Extend (positive) or crop (negative) the canvas on each side, in pixels. An extension bakes every visible layer into the base and fills the new border as set_crop's extendFill says (average color unless set).
+Extend (positive) or crop (negative) the canvas on each side, in pixels. An extension bakes every visible layer into the base and fills the new border as set_crop's extendFill says (average color unless set); the new border is selected after it. generate: then run generate with the selected recipe on that border (outpainting), as the Canvas tool's Generate the new border does: refused before anything changes when no recipe can return a result, a run is going or no side grows; the result is an ordinary result layer, and it and the extend are an undo step each (the first undo takes the result back, the next the extend); no question is asked (generate asks none either); generated is generate's answer (layer, seed, prompt_sent, notes, ...). A generate that fails after the extend throws with that said (the extend stays, Ctrl+Z takes it back). timeout bounds the generate.
 
 | param | type | description |
 |---|---|---|
@@ -1033,6 +1091,8 @@ Extend (positive) or crop (negative) the canvas on each side, in pixels. An exte
 | `top` | integer | (default `0`) |
 | `right` | integer | (default `0`) |
 | `bottom` | integer | (default `0`) |
+| `generate` | boolean | then generate the new border with the selected recipe (default `false`) |
+| `timeout` | integer | seconds to wait for the result (default 600) (default `600`) |
 
 ### `rotate_canvas` *(image)*
 
@@ -1302,13 +1362,14 @@ Apply a film stock: changes the active film look layer, or adds one on top (see 
 
 ### `glb.place` *(plugin glb)*
 
-Render a 3D object (.glb / .gltf) into a new layer, placed in the picture by position, distance, rotation and scale. The file is copied into the local store and the layer stays editable with glb.edit.
+Render a 3D object (.glb / .gltf) into a new layer, placed in the picture by position, distance, rotation and scale. The file is copied into the local store and the layer stays editable with glb.edit. With mannequin: true it places the built-in posable human figure (1.75 m tall) instead of a file, posed by pose and joints.
 
 | param | type | description |
 |---|---|---|
 | `doc` | integer | document id (default the active tab) |
 | `path` | string | absolute path of a .glb / .gltf file |
 | `filename` | string | instead of path: a file already in the local store (from an earlier glb.place) |
+| `mannequin` | boolean | instead of a file: the built-in posable mannequin (default false) |
 | `position` | object | { x, y } where the object's centre lands, as fractions of the picture (0..1, default 0.5 / 0.55) |
 | `depth` | number | distance from the camera in object units (the model is 1 unit on its longest side; default 3) |
 | `rotation` | object | { x, y, z } in degrees (default y 30) |
@@ -1318,6 +1379,9 @@ Render a 3D object (.glb / .gltf) into a new layer, placed in the picture by pos
 | `shadow` | boolean | a soft contact shadow on an invisible ground under the object (default true) |
 | `depth_layer` | boolean | also write a depth layer (near = white, role control) for a depth ControlNet (default false) |
 | `name` | string | layer name (default the file name) |
+| `pose` | string | the mannequin only: a base pose; on glb.edit it replaces every joint's angles before `joints` (one of `standing`, `walking`, `running`, `sitting`, `arms_crossed`, `hands_on_hips`, `t_pose`) |
+| `joints` | object | the mannequin only: joint angles in degrees, { elbow_l: { bend: 90 }, shoulder_r: { forward: 40, out: 10 } }; merged onto the pose (an axis given as null goes back to 0). glb.info lists the joints, their axes and ranges (_l / _r are the figure's left / right; the pelvis's `lower` is in metres) |
+| `pose_layer` | boolean | the mannequin only: also write an OpenPose bones layer (18 body keypoints in the standard colours on black, role control, hidden) for a pose ControlNet (default false) |
 
 ### `glb.edit` *(plugin glb)*
 
@@ -1336,10 +1400,13 @@ Re-render a 3D object layer with changed parameters (only the given ones change)
 | `shadow` | boolean | a soft contact shadow on an invisible ground under the object (default true) |
 | `depth_layer` | boolean | also write a depth layer (near = white, role control) for a depth ControlNet (default false) |
 | `name` | string | layer name (default the file name) |
+| `pose` | string | the mannequin only: a base pose; on glb.edit it replaces every joint's angles before `joints` (one of `standing`, `walking`, `running`, `sitting`, `arms_crossed`, `hands_on_hips`, `t_pose`) |
+| `joints` | object | the mannequin only: joint angles in degrees, { elbow_l: { bend: 90 }, shoulder_r: { forward: 40, out: 10 } }; merged onto the pose (an axis given as null goes back to 0). glb.info lists the joints, their axes and ranges (_l / _r are the figure's left / right; the pelvis's `lower` is in metres) |
+| `pose_layer` | boolean | the mannequin only: also write an OpenPose bones layer (18 body keypoints in the standard colours on black, role control, hidden) for a pose ControlNet (default false) |
 
 ### `glb.info` *(plugin glb)* *(read-only)*
 
-The 3D object layers of this document with their parameters, and the parameter defaults.
+The 3D object layers of this document with their parameters, the parameter defaults, and the mannequin's base poses and joints (each joint's axes with their ranges).
 
 | param | type | description |
 |---|---|---|

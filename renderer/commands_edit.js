@@ -5,6 +5,7 @@ import { host } from "./editor/host.js";
 import { FILTERS } from "./editor/inpaint_filters.js";
 import { refusal } from "./editor/inpaint_status.js";
 import { canvasSizeRefusal } from "./editor/inpaint_sizelimit.js";
+import { RunCommandsPart } from "./commands_runs.js";
 import { P, SHOT_WHAT, TEXT_LINE_HEIGHT_TEXT, TEXT_SPACING_TEXT, checkParams, docName, filterStepLabel, findLayer, layerSummary, setFont, shotCanvas, textSpacing, touch, withExportPath, writeParams } from "./commands_util.js";
 
 /** @typedef {import("./commands.js").Command} Command */
@@ -57,6 +58,7 @@ export const EditCommandsPart = {
         async run(ed, a) {
             const type = String(a.type || "grain");
             if (!FILTERS[type]) throw new Error(`unknown filter "${type}" (${Object.keys(FILTERS).join(", ")})`);
+            if (FILTERS[type].ownPixels) throw new Error(`"${type}" is a Deep paint layer, not a filter to add`);
             const vals = a.params != null ? checkParams(type, a.params, { width: ed.width, height: ed.height }) : null;
             if (FILTERS[type]?.over && vals?.limit && vals.limit.source !== "depth") throw new Error("a fill layer takes a depth limit only");
             if (type === "relight") {
@@ -73,6 +75,59 @@ export const EditCommandsPart = {
             return layerSummary(ed, l);
         },
     },
+    // Deep paint (docs/PLAN_SURFACE_PAINT.md SP5)
+    add_surface_layer: {
+        needsImage: true,
+        description: "Add a Deep paint layer on top of the stack: what is painted on it lands as the surface's own colour under the picture's light and reflections (the surface maps of surface_maps; refused without them unless compute). color fills the current selection on it (an undo step of its own after the layer's; refused without a selection), at opacity; the brush, the eraser and the bucket paint on it in the app. reflections is Keep reflections 0..100 (default 100: highlights stay over the paint); set_filter's params.limit restricts it by depth, luma or colour as any filter layer, set_mask by a mask. The layer becomes active.",
+        params: {
+            color: P.str("fill the current selection on the layer with this colour (#rrggbb)"),
+            opacity: P.num("the fill's opacity 0..1", { default: 1, minimum: 0, maximum: 1 }),
+            reflections: P.int("Keep reflections, 0..100", { minimum: 0, maximum: 100 }),
+            name: P.str("layer name (default Deep paint n)"),
+            compute: P.bool("compute the surface maps first when the picture has none", { default: false }),
+        },
+        async run(ed, a) {
+            const hex = a.color != null && a.color !== "" ? String(a.color).trim().toLowerCase() : null;
+            if (hex && !/^#[0-9a-f]{6}$/.test(hex)) throw new Error(`color "${a.color}" is not #rrggbb`);
+            if (hex && !(ed.sel && ed.getBounds())) throw new Error("nothing is selected for color to fill: select first (select_by_text, select_rect, select_range ...)");
+            const vals = a.reflections != null ? checkParams("surface", { reflections: a.reflections }, { width: ed.width, height: ed.height }) : null;
+            if (!ed.hasSurfaceMaps()) {
+                if (a.compute === true || a.compute === "true") await ed.computeSurfaceMaps();
+                if (!ed.hasSurfaceMaps()) throw new Error(a.compute === true || a.compute === "true" ? `the surface maps could not be made: ${ed.status}` : "Deep paint needs the surface maps: run surface_maps first, or pass compute: true");
+            }
+            // the layer is an undo step of its own, as the menu's New Deep Paint Layer (a fill below pushes its own);
+            // the maps were checked above, so addSurfaceLayer refuses nothing after this push
+            ed.pushUndo({ kind: "layers", label: "Deep paint layer" });
+            const l = ed.addSurfaceLayer();
+            if (!l) throw new Error(ed.status);
+            ed.activeLayerId = l.id;
+            if (vals) writeParams(ed, l, vals);
+            if (a.name) l.name = String(a.name);
+            if (hex) {
+                const keep = { color: ed.color, opacity: ed.brushOpacity };
+                ed.color = hex;
+                ed.brushOpacity = a.opacity != null ? Math.max(0, Math.min(1, +a.opacity)) : 1;
+                try { ed.fillSelection(); } finally { ed.color = keep.color; ed.brushOpacity = keep.opacity; }
+            }
+            touch(ed);
+            return layerSummary(ed, l);
+        },
+    },
+    wrap_layer: {
+        needsImage: true,
+        description: "Wrap a picture, paint or text layer (a logo, a pattern, a word) onto the surface the picture shows: as it is placed (its centre and size, turned by angle on top), laid on by arc length from its centre along the surface normals, baked into a new Deep paint layer just above it, so it takes the picture's light and reflections; within the selection when there is one. A cylinder seen side on unwraps exactly, a surface curved both ways shows some distortion. The layer itself is hidden (kept for another wrap: undo, move it, wrap again). One undo step. Needs the surface maps (surface_maps).",
+        params: {
+            layer: P.layer("the layer to wrap", { required: true }),
+            angle: P.num("turn the layer by this many degrees clockwise before wrapping", { default: 0 }),
+        },
+        async run(ed, a) {
+            const l = findLayer(ed, a.layer);
+            const out = ed.wrapLayer(l, { angle: a.angle != null ? +a.angle : 0 });
+            if (!out) throw new Error(ed.status);
+            touch(ed);
+            return { ...layerSummary(ed, out), hidden: l.id, status: ed.status };
+        },
+    },
     set_filter: {
         description: "Change a filter layer's parameters (or its type), in one undo step as the layer list's controls make one. params.limit restricts where the filter acts (by depth, luma or colour; fill layers take depth only). params.preset (a film stock of the grain, a colour filter of black-and-white film) sets the preset's values and names the layer, then the other params are applied; a slider that is no offset on the preset turns it to custom when it changes the value (filter_types: offset). A new type starts from its defaults, then params. Nothing changes when a parameter is refused.",
         params: { layer: P.layer("", { required: true }), type: P.str("new filter type id"), params: P.obj("parameter values {key: value}") },
@@ -81,6 +136,7 @@ export const EditCommandsPart = {
             if (l.kind !== "filter") throw new Error(`${l.name} is not a filter layer`);
             const type = a.type != null && a.type !== "" ? String(a.type) : null;
             if (type && !FILTERS[type]) throw new Error(`unknown filter "${type}" (${Object.keys(FILTERS).join(", ")})`);
+            if (type && type !== l.filter && (FILTERS[type].ownPixels || FILTERS[l.filter]?.ownPixels)) throw new Error(`${l.name}: a Deep paint layer keeps its type, and no filter turns into one`);
             // a fill layer stays a fill and a filter a filter, as the type select offers them
             if (type && FILTERS[l.filter] && !!FILTERS[type].over !== !!FILTERS[l.filter].over) throw new Error(`${l.name} is a ${FILTERS[l.filter].over ? "fill" : "filter"} layer: its type is one of the ${FILTERS[l.filter].over ? "fills" : "filters"} (filter_types: fill)`);
             const vals = a.params != null ? checkParams(type || l.filter, a.params, { width: ed.width, height: ed.height }) : null;
@@ -139,6 +195,13 @@ export const EditCommandsPart = {
         async run(ed, a) {
             const l = findLayer(ed, a.layer);
             if (l.kind !== "text") throw new Error(`${l.name} is not a text layer`);
+            // a locked layer keeps its angle: said before anything changes, not after the text did
+            if (a.angle != null && l.locked) throw new Error(`${l.name} is locked: its angle cannot change`);
+            // one undo step of its own, for every caller (an external agent's set_text recorded none, and Ctrl+Z undid the
+            // edit before it; review 2026-11-16 shell/mcp-set-text-records-no-undo-step). An edit held in the layer's fields
+            // goes in first as its own step; an angle turns the mask too, which only a "layers" step holds
+            if (ed.settleTextUndo) ed.settleTextUndo(l);
+            ed.pushUndo(a.angle != null ? { kind: "layers", label: "Edit text" } : { kind: "text", id: l.id, label: "Edit text" });
             const spacing = textSpacing(a);
             const t = l.text;
             Object.assign(t, spacing);
@@ -149,8 +212,6 @@ export const EditCommandsPart = {
             if (a.italic != null) t.italic = !!a.italic;
             if (a.outline != null) t.outline = Math.max(0, +a.outline);
             await ed.renderTextLayer(l, { keepScale: true });
-            // a locked layer keeps its angle: said, not silently skipped
-            if (a.angle != null && l.locked) throw new Error(`${l.name} is locked: its angle cannot change`);
             if (a.angle != null) await ed.setTextAngle(l, +a.angle || 0, { step: false });
             touch(ed);
             return layerSummary(ed, l);
@@ -215,10 +276,18 @@ export const EditCommandsPart = {
     compare: { description: "Toggle the before / after split view.", params: { enabled: P.bool("on or off; toggles when omitted") }, async run(ed, a) { const want = a.enabled == null ? !ed.compare : !!a.enabled; if (want !== !!ed.compare) ed.toggleCompare(); return { compare: !!ed.compare, status: ed.status }; } },
     extend_canvas: {
         destructive: true,
-        needsImage: true, description: "Extend (positive) or crop (negative) the canvas on each side, in pixels. An extension bakes every visible layer into the base and fills the new border as set_crop's extendFill says (average color unless set).",
-        params: { left: P.int("", { default: 0 }), top: P.int("", { default: 0 }), right: P.int("", { default: 0 }), bottom: P.int("", { default: 0 }) },
+        needsImage: true, description: "Extend (positive) or crop (negative) the canvas on each side, in pixels. An extension bakes every visible layer into the base and fills the new border as set_crop's extendFill says (average color unless set); the new border is selected after it. generate: then run generate with the selected recipe on that border (outpainting), as the Canvas tool's Generate the new border does: refused before anything changes when no recipe can return a result, a run is going or no side grows; the result is an ordinary result layer, and it and the extend are an undo step each (the first undo takes the result back, the next the extend); no question is asked (generate asks none either); generated is generate's answer (layer, seed, prompt_sent, notes, ...). A generate that fails after the extend throws with that said (the extend stays, Ctrl+Z takes it back). timeout bounds the generate.",
+        params: { left: P.int("", { default: 0 }), top: P.int("", { default: 0 }), right: P.int("", { default: 0 }), bottom: P.int("", { default: 0 }), generate: P.bool("then generate the new border with the selected recipe", { default: false }), timeout: P.timeout(600) },
         async run(ed, a) {
             const v = { left: Math.round(+a.left || 0), top: Math.round(+a.top || 0), right: Math.round(+a.right || 0), bottom: Math.round(+a.bottom || 0) };
+            // item 63: generate's own refusals before anything changes (generate itself would say them after the extend)
+            const gen = a.generate === true || a.generate === "true";
+            if (gen) {
+                if (!Object.values(v).some((x) => x > 0)) throw refusal("generate needs a side that grows: there is no new border to outpaint", "warn");
+                if (ed._eachArea) throw refusal("Each area is running on this document: wait for it, or stop it.");
+                if (ed.providerPending) throw refusal("a run is still going on this document");
+                if (!host.resultInputState(ed).wired) throw new Error("the recipe has no result output for this mode: select a recipe first");
+            }
             // refused before the crop: the extend after it is made as one canvas at the final size (S5)
             const fw = ed.width + v.left + v.right, fh = ed.height + v.top + v.bottom;
             // a crop alone makes no single canvas (a tile document above 268 MP is cropped on its tiles)
@@ -235,6 +304,19 @@ export const EditCommandsPart = {
             if (Object.values(v).some((x) => x > 0)) {
                 await ed.extendCanvas(v);
                 if (ed.width !== fw || ed.height !== fh) throw refusal(`${ed.status || "The extend was refused."}${[a.left, a.top, a.right, a.bottom].some((x) => +x < 0) ? " The crop before it was made (one undo step)." : ""}`, ed.statusKind || "warn");
+            }
+            if (gen) {
+                const width = ed.width, height = ed.height;
+                let generated;
+                // the result's landing is an undo step of its own (addResults): the first Ctrl+Z takes the result back and
+                // the second the extend
+                try { generated = await RunCommandsPart.generate.run(ed, { timeout: a.timeout }); }
+                catch (err) {
+                    const e = new Error(`The canvas was extended to ${width} × ${height} (its own undo step); the generate of the new border failed: ${(err && err.message) || err}`);
+                    if (err && err.statusKind) Object.assign(e, { statusKind: err.statusKind });
+                    throw e;
+                }
+                return { width, height, status: ed.status, generated };
             }
             return { width: ed.width, height: ed.height, status: ed.status };
         },

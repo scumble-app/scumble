@@ -25,10 +25,12 @@ const ADAPTERS = {
 
 /** A Gemini model takes the smaller cap wherever it runs: Google's own, or a `google/*` id through a gateway (§2 row 9). */
 const isGemini = (model) => /^(google\/|gemini-)/.test(String(model || ""));
+const EVENTS_MAX = 2000;            // the events a chat keeps for its replay (emit)
 
 const DEFAULTS = {
     model: DEFAULT_MODEL,
-    maxSteps: 25,
+    maxSteps: 100,
+    autoRuns: 30,                   // "Approve everything": the paid or queued runs one turn may start unasked
     screenshotMax: 1024,
     keepImages: 3,
     maxTokens: 32000,
@@ -54,6 +56,7 @@ class Assistant {
         this.turnSeq = 0;
         this.askSeq = 0;
         this.pending = null;        // the ask a turn is waiting on
+        this.approveAll = false;    // "Approve everything" of the chat on screen (item 75): never stored, off in every new chat
         this.client = null;
         this.server = null;
         this.events = [];
@@ -61,6 +64,7 @@ class Assistant {
         this.lastTurn = null;       // the last turn that changed a document ("Undo this turn", A7)
         this.toolsDirty = false;
         this.toolsChanged = null;
+        this.saves = new Set();     // the chat saves still writing (savesDone)
     }
 
     // ---- settings and keys ---------------------------------------------------------------
@@ -124,13 +128,13 @@ class Assistant {
      */
     backendFor() {
         const bridge = this.deps.bridge;
-        const metaFor = (command) => {
+        const metaFor = (command, args) => {
             const turn = this.turn;
             // the Bridge is called with the command's own name, the policy's sets hold MCP tool
             // names: they differ for a plugin command (film.looks -> film_looks), whose read would
             // otherwise take the user-activity wait and count as a step to undo
             const name = toolName(command);
-            const read = policy.READS.has(name);
+            const read = policy.isRead(name, args);
             return {
                 origin: "assistant",
                 wait: name === "screenshot" ? "soft" : !read,
@@ -143,7 +147,7 @@ class Assistant {
             };
         };
         return {
-            run: (name, args) => bridge.run(name, args, metaFor(name)),
+            run: (name, args) => bridge.run(name, args, metaFor(name, args)),
             describe: () => bridge.describe(),
             on: (event, fn) => bridge.on(event, fn),
             removeListener: (event, fn) => bridge.removeListener && bridge.removeListener(event, fn),
@@ -305,7 +309,16 @@ class Assistant {
 
     emit(type, data) {
         const event = { type, at: Date.now(), ...data };
-        this.events.push(event);
+        // what is kept for a replay (state(), the saved chat): no stream chunk (assistant:text brings the whole text,
+        // and the panel's replay skips them), no picture (state() never hands one out again), at most EVENTS_MAX with
+        // the chat's first message kept (its title)
+        if (type !== "text_delta") {
+            this.events.push(event.image ? { ...event, image: null } : event);
+            if (this.events.length > EVENTS_MAX) {
+                const first = this.events.findIndex((e) => e && e.type === "user");
+                this.events.splice(first >= 0 ? first + 1 : 0, this.events.length - EVENTS_MAX);
+            }
+        }
         if (this.deps.emit) this.deps.emit(event);
         return event;
     }
@@ -329,6 +342,38 @@ class Assistant {
         this.pending = null;
         p.resolve(!!allow);
         return true;
+    }
+
+    /** The most paid or queued runs one turn starts unasked while "Approve everything" is on (0: each of them asks). */
+    autoRuns() {
+        const n = Math.round(Number(this.settings().autoRuns));
+        return Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : DEFAULTS.autoRuns;
+    }
+
+    /**
+     * "Approve everything" for the chat on screen (item 75): every call the policy would ask about
+     * runs unasked, a paid or queued run up to `autoRuns` per turn. What the policy refuses stays
+     * refused. Switching it on answers the question that is waiting, so a turn does not stand
+     * still behind a card nobody is there to click. The window asks the user before it calls this
+     * with `true` (renderer/assistant.js); a new, reopened or deleted chat starts with it off.
+     */
+    setApproveAll(on) {
+        const want = !!on && !this.readOnly && !(this.chat && this.chat.readOnly);
+        if (want !== this.approveAll) {
+            this.approveAll = want;
+            const limit = this.autoRuns();
+            this.emit("note", {
+                text: want
+                    ? `Approve everything is on for this chat: nothing asks first, paid runs and files included (at most ${limit} paid or queued run${limit === 1 ? "" : "s"} per turn)`
+                    : "Approve everything is off: the assistant asks again",
+            });
+        }
+        if (this.approveAll && this.pending) {
+            const p = this.pending;
+            this.pending = null;
+            p.resolve(true);
+        }
+        return { approveAll: this.approveAll, autoRuns: this.autoRuns() };
     }
 
     // ---- the turn ------------------------------------------------------------------------
@@ -387,6 +432,7 @@ class Assistant {
         const turn = {
             id: `t${Date.now().toString(36)}${(++this.turnSeq).toString(36)}`,
             askSeq: 0,
+            autoRuns: 0,                             // the paid or queued runs "Approve everything" let through
             abort: new AbortController(),
             stopped: false,
             steps: 0,
@@ -394,6 +440,8 @@ class Assistant {
             docs: new Set(),
             tools: [],
             started: Date.now(),
+            // the chat this turn runs in: `this.chat` may be another by its end (a New chat that gave up waiting for it)
+            chat,
         };
         turn.signal = turn.abort.signal;
         this.turn = turn;
@@ -431,6 +479,7 @@ class Assistant {
         this.stop();
         if (this.turnDone) await Promise.race([this.turnDone.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
         this.chat = null;
+        this.approveAll = false;
         this.events = [];
         this.lastTurn = null;
         this.toolsDirty = false;
@@ -459,6 +508,8 @@ class Assistant {
             base: loopbackBase(s.base),
             events: this.events.map((e) => (e && e.image ? { ...e, image: null } : e)),
             pending: this.pending ? this.pending.card : null,
+            approveAll: this.approveAll,
+            autoRuns: this.autoRuns(),
             usage: chat ? { ...chat.usage } : null,
             toolsChanged: null,
             agents: this.deps.agents ? this.deps.agents() : 0,
@@ -528,6 +579,7 @@ class Assistant {
             };
         }
         this.chat = chat;
+        this.approveAll = false;
         this.events = (saved.events || []).slice();
         this.lastTurn = null;
         this.toolsChanged = null;
@@ -550,17 +602,49 @@ class Assistant {
 
     async deleteChat(id) {
         if (!this.deps.store) return false;
+        // a turn still running in it does not write it back when it ends, and a save already going ends first
+        const mine = !!(this.chat && this.chat.id === id);
+        if (mine) this.chat.deleted = true;
+        // the turn's own chat too: one a New chat left behind while its turn hung is no longer `this.chat`, and its
+        // end would have written the deleted chat back
+        const running = !!(this.turn && this.turn.chat && this.turn.chat.id === id);
+        if (running) this.turn.chat.deleted = true;
+        // deleting a chat ends its turn, as New chat does: it would go on asking the model and editing the documents
+        // for a chat that is gone (the waits as in reset())
+        if (running || (mine && !this.turn && this.starting)) {
+            this.stop();
+            if (this.starting) await Promise.race([this.starting, new Promise((r) => setTimeout(r, 5000))]);
+            if (this.turn && this.turn.chat && this.turn.chat.id === id) { this.turn.chat.deleted = true; this.stop(); }
+            if (this.turnDone) await Promise.race([this.turnDone.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+        }
+        await this.savesDone();
         await this.deps.store.remove(id);
-        if (this.chat && this.chat.id === id) { this.chat = null; this.events = []; }
+        if (this.chat && this.chat.id === id) { this.chat = null; this.events = []; this.approveAll = false; }
         return true;
     }
 
-    /** The chat as it stands, on disk; called at the end of every turn. */
+    /** The chat as it stands, on disk; called at the end of every turn. A deleted chat is never written again. */
     async saveChat(chat) {
-        if (!this.deps.store || !chat || chat.readOnly) return null;
-        const saved = await this.deps.store.save(chat, { events: this.events });
-        await this.deps.store.prune(this.settings().keepChats);
-        return saved;
+        if (!this.deps.store || !chat || chat.readOnly || chat.deleted) return null;
+        // one save after the other: two at once wrote the same <id>.json.tmp and renumbered the same screenshots (a turn
+        // sent while the last one's save still wrote, after the history was pruned in place)
+        const events = this.events;
+        const before = this.saveChain || Promise.resolve();
+        const job = before.catch(() => {}).then(async () => {
+            if (chat.deleted) return null;
+            const saved = await this.deps.store.save(chat, { events });
+            await this.deps.store.prune(this.settings().keepChats);
+            return saved;
+        });
+        this.saveChain = job;
+        this.saves.add(job);
+        job.then(() => this.saves.delete(job), () => this.saves.delete(job));
+        return job;
+    }
+
+    /** The chat saves still writing (a delete and the reset wait for them, so none lands after them). */
+    async savesDone() {
+        if (this.saves.size) await Promise.allSettled([...this.saves]);
     }
 
     /**
@@ -569,10 +653,13 @@ class Assistant {
      * to Settings > API providers, and the assistant never wrote them.
      */
     async resetAll() {
+        if (this.chat) this.chat.deleted = true;      // the running turn's end does not write it back
         this.stop();
         if (this.starting) await Promise.race([this.starting, new Promise((r) => setTimeout(r, 5000))]);
         if (this.turnDone) await Promise.race([this.turnDone.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+        await Promise.race([this.savesDone(), new Promise((r) => setTimeout(r, 5000))]);
         this.chat = null;
+        this.approveAll = false;
         this.events = [];
         this.lastTurn = null;
         this.toolsDirty = false;
@@ -676,8 +763,9 @@ class Assistant {
             }
         }
 
-        const note = prompt.stateNote(list, layers, { pin: turn.pin, undone: chat.undone, stopped: chat.stopped });
+        const note = prompt.stateNote(list, layers, { pin: turn.pin, undone: chat.undone, stopped: chat.stopped, capped: chat.capped });
         chat.undone = false;
+        chat.capped = 0;
         const pendingUser = chat.history.length && chat.history[chat.history.length - 1].role === "user";
         if (!pendingUser && s.keepImages > 0 && adapter.countImages(chat.history) > 2 * s.keepImages) adapter.prune(chat.history, s.keepImages);
         // the family's own way to add text to a user message that is still pending (a stopped
@@ -689,7 +777,7 @@ class Assistant {
 
         const cap = PROVIDERS[chat.provider].requestCap || (isGemini(chat.model) ? PROVIDERS.gemini.requestCap : adapter.REQUEST_CAP);
         for (;;) {
-            if (turn.stopped) return this.done(chat, turn, "stopped");
+            if (turn.stopped) { chat.stopped = true; return this.done(chat, turn, "stopped"); }
             const bytes = adapter.requestBytes(chat, chat.history);
             if (bytes > cap) return this.done(chat, turn, "full", `this chat is too long (${Math.round(bytes / 1048576)} MB); start a new chat`);
 
@@ -733,7 +821,12 @@ class Assistant {
             }
             chat.history.push(...adapter.resultsMessages(res.calls, results, chat));
             if (closed) return this.done(chat, turn, "closed");
-            if (turn.steps >= s.maxSteps) return this.done(chat, turn, "cap");
+            // the cap bounds a runaway loop, it is no judgement on the task: the next message's note
+            // tells the model that it was cut short, so "Continue" goes on where it stood
+            if (turn.steps >= s.maxSteps) {
+                chat.capped = turn.steps;
+                return this.done(chat, turn, "cap", `${turn.steps} tool calls`);
+            }
         }
     }
 
@@ -750,7 +843,7 @@ class Assistant {
             this.emit("call", { call: call.id, name, action: "refuse", reason: "not one of your tools in this chat" });
             return errorResult(`refused by Scumble: not one of your tools in this chat`);
         }
-        if (this.readOnly && !policy.READS.has(name)) {
+        if (this.readOnly && !policy.isRead(name, call.args)) {
             // the gate's read-only milestone (A4): nothing but reads runs in this chat
             this.emit("call", { call: call.id, name, action: "refuse", reason: "not enabled in this run" });
             return errorResult("refused by Scumble: not enabled in this run");
@@ -772,7 +865,7 @@ class Assistant {
         const doc = args.doc !== undefined ? args.doc : turn.pin;
         let layers = [];
         const takesLayer = !!(props.layer || props.source || props.target);
-        const wantsLayers = !policy.READS.has(name) && (takesDoc || takesLayer) && doc != null;
+        const wantsLayers = !policy.isRead(name, args) && (takesDoc || takesLayer) && doc != null;
         if (wantsLayers) {
             try {
                 const answer = await this.read("list_layers", { doc });
@@ -802,8 +895,23 @@ class Assistant {
             this.emit("call", { call: call.id, name, args: canonical.args, action: "refuse", reason: decision.reason });
             return errorResult(`refused by Scumble: ${decision.reason}`);
         }
-        if (decision.action === "ask") {
+        // "Approve everything" (item 75): the chat's switch answers the question. A refusal never gets
+        // here, and a paid or queued run past the turn's limit asks as it always did, saying why.
+        let approved = false;
+        if (decision.action === "ask" && this.approveAll) {
+            const run = policy.renders(canonical);
+            const limit = this.autoRuns();
+            if (!run || turn.autoRuns < limit) {
+                approved = true;
+                if (run) turn.autoRuns++;
+            } else {
+                decision = { ...decision, reason: `${decision.reason} (Approve everything has started ${limit} paid or queued run${limit === 1 ? "" : "s"} in this turn, its limit)` };
+            }
+        }
+        if (decision.action === "ask" && !approved) {
             const allowed = await this.ask(call, canonical, decision, turn);
+            // Stop answers the ask too (stop()): that is the user stopping the turn, not declining this call
+            if (!allowed && turn.stopped) return errorResult("not run: the user stopped the turn before answering");
             if (!allowed) {
                 this.lastWasDecline = true;
                 return errorResult("the user declined; do not reach the same effect another way");
@@ -828,8 +936,11 @@ class Assistant {
         turn.undo = undoKind ? { kind: undoKind, id: canonical.args.layer || null } : null;
         // what "Undo this turn" (A7) would take back: the documents a write reached, so a turn
         // that only read leaves `lastTurn` null
-        if (!policy.READS.has(name) && doc !== undefined && doc !== null) turn.docs.add(doc);
-        this.emit("call", { call: call.id, name, args: canonical.args, action: decision.action === "ask" ? "allowed" : "auto" });
+        // (an app command such as select_recipe or new_document, and a tab switch, reach no document of their own)
+        if (takesDoc && name !== "activate_document" && !policy.isRead(name, canonical.args) && doc !== undefined && doc !== null) turn.docs.add(doc);
+        // an approved call's card keeps what its question would have said: the reason and the card's lines
+        if (approved) this.emit("call", { call: call.id, name, args: canonical.args, action: "approved", reason: decision.reason, card: decision.card });
+        else this.emit("call", { call: call.id, name, args: canonical.args, action: decision.action === "ask" ? "allowed" : "auto" });
         const before = layers.map((l) => l.id);
         const startedAt = Date.now();
         let res;
@@ -864,7 +975,7 @@ class Assistant {
         if (!res.isError) this.recordSettingsChange(chat, doc, name, canonical.args, parsed);
 
         // ---- ownership and the pin
-        if (!policy.READS.has(name) && takesDoc && name !== "close_document") {
+        if (!policy.isRead(name, canonical.args) && takesDoc && name !== "close_document") {
             try {
                 const answer = await this.read("list_layers", { doc });
                 const after = (answer && answer.layers) || [];
@@ -893,14 +1004,15 @@ class Assistant {
             busy: false,
             failedTwice: (chat.failures.get(keyOf(call)) || 0) >= 2,
         };
-        if (policy.RUNS.has(call.name)) {
+        if (policy.renders(call)) {
             try {
                 const answer = await this.read("list_documents");
                 const entry = ((answer && answer.documents) || []).find((d) => d.id === doc);
                 facts.busy = !!(entry && entry.busy);
             } catch (_) { /* the renderer checks again just before the command */ }
         }
-        if (call.name === "generate" || call.name === "generate_new" || call.name === "upscale") {
+        // item 63: an extend_canvas with generate renders as generate does
+        if (call.name === "generate" || call.name === "generate_new" || call.name === "upscale" || (call.name === "extend_canvas" && policy.renders(call))) {
             // the render card (shell/F9): the document's Settings rows from list_settings, marked where this chat set
             // them, and the generation fields it set. No recipe here: the panel names the live one (host.recipe).
             let listed = null;
@@ -1049,7 +1161,11 @@ function idsNamedBy(name, result) {
     if (!result || typeof result !== "object") return [];
     const out = [];
     const add = (v) => { if (typeof v === "string" && v) out.push(v); };
-    if (["add_paint_layer", "add_filter", "add_text", "add_image_layer", "duplicate_layer", "film_apply_look", "copy_to_layer"].includes(name)) add(result.id);
+    if (["add_paint_layer", "add_filter", "add_text", "add_image_layer", "duplicate_layer", "film_apply_look", "copy_to_layer",
+        "contact_shadow", "dodge_burn_layer", "add_surface_layer", "wrap_layer"].includes(name)) add(result.id);
+    // frequency_separation: its two layers; extend_canvas with generate: the border's result layer
+    if (name === "frequency_separation") { add(result.low); add(result.high); }
+    if (name === "extend_canvas") add(result.generated && result.generated.layer && result.generated.layer.id);
     if (name === "generate" || name === "upscale" || name === "realism_pass" || name === "glb_place" || name === "relight") { add(result.layer && result.layer.id); add(result.depthLayer && result.depthLayer.id); }
     // generate each_area (item 54): every area's result layer; split_layers: every new layer
     if ((name === "generate" || name === "split_layers") && Array.isArray(result.layers)) for (const l of result.layers) add(l && l.id);

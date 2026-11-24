@@ -13,13 +13,15 @@ import { initAssistant, toggleAssistant, assistantOpen, resetAssistant } from ".
 import { initHelp, toggleHelp, helpOpen } from "./help.js";
 import { initSkins, applySkin, reloadSkins } from "./skins.js";
 import * as dialogs from "./dialogs.js";
+import { isVideoFile, loadVideo, showPicker } from "./videoframe.js";
+import { grantedFile, pictureType } from "./grantfile.js";
 import { remap, compare, checkNote, normalize as normalizeTokens } from "./editor/reftokens.js";
 import * as realism from "./editor/realism.js";
 import { failKind } from "./editor/inpaint_status.js";
 
 /** failKind for an error that came over IPC (its fields stay behind): a cancelled or busy save or open is plain. */
 function ipcKind(err) {
-    return /(?:was cancell?ed|is already being saved|is already being opened)/i.test(String((err && err.message) || err)) ? "info" : failKind(err);
+    return /\b(?:was cancell?ed|is already being saved|is already being opened)\b/i.test(String((err && err.message) || err)) ? "info" : failKind(err);
 }
 import { getSecretGreeting, getScumbleWord, getScumbleLogo, runBrainfuck } from "./easteregg.js";
 import { shellState } from "./shell_state.js";
@@ -112,14 +114,14 @@ const ui = {
     recipes: $("set-recipes"), recipeImport: $("set-recipe-import"), recipeFolder: $("set-recipe-folder"), recipeNoteSet: $("set-recipe-note"),
     plugins: $("set-plugins"), pluginsReload: $("set-plugins-reload"), pluginsFolder: $("set-plugins-folder"), pluginsNote: $("set-plugins-note"),
     skins: $("set-skins"), skinsReload: $("set-skins-reload"), skinsFolder: $("set-skins-folder"), skinsNote: $("set-skins-note"),
-    setFiles: $("set-files"), setOpenFiles: $("set-open-files"), setPrune: $("set-prune"), setPruneNote: $("set-prune-note"), setGens: $("set-gens"), setGensOpen: $("set-gens-open"), setGensNote: $("set-gens-note"), setGpu: $("set-gpu"), setGpuLimit: $("set-gpu-limit"), setCardMin: $("set-card-min"), setAtlas: $("set-atlas"), setUndoSteps: $("set-undo-steps"), setUndoMB: $("set-undo-mb"), setGpuMem: $("set-gpu-mem"), setAsKeep: $("set-as-keep"), setAsSteps: $("set-as-steps"), setAsReset: $("set-as-reset"), setAsNote: $("set-as-note"),
+    setFiles: $("set-files"), setOpenFiles: $("set-open-files"), setPrune: $("set-prune"), setPruneNote: $("set-prune-note"), setGens: $("set-gens"), setGensOpen: $("set-gens-open"), setGensNote: $("set-gens-note"), setGpu: $("set-gpu"), setGpuLimit: $("set-gpu-limit"), setCardMin: $("set-card-min"), setAtlas: $("set-atlas"), setUndoSteps: $("set-undo-steps"), setUndoMB: $("set-undo-mb"), setGpuMem: $("set-gpu-mem"), setAsKeep: $("set-as-keep"), setAsSteps: $("set-as-steps"), setAsRuns: $("set-as-runs"), setAsReset: $("set-as-reset"), setAsNote: $("set-as-note"),
     setTiles: $("set-tiles"), setTilesNote: $("set-tiles-note"), setTilesRestart: $("set-tiles-restart"), setAbout: $("set-about"), aboutRepo: $("set-about-repo"), aboutStar: $("set-about-star"), aboutShare: $("set-about-share"),
     shareRow: $("set-about-share-row"), shareCopy: $("set-share-copy"), shareTargets: $("set-share-targets"), shareNote: $("set-share-note"),
     log: $("log-dialog"), logLevel: $("log-level"), logFilter: $("log-filter"), logCopy: $("log-copy"), logOpen: $("log-open"), logClear: $("log-clear"), logList: $("log-list"), logPath: $("log-path"),
     netCurl: $("set-net-curl"), netNote: $("set-net-note"),
     updateBar: $("shell-update"), updateAuto: $("set-update-auto"), updateCheck: $("set-update-check"), updateInstall: $("set-update-install"), updateNote: $("set-update-note"), updateHelp: $("set-update-help"), updateHelpNotify: $("set-update-help-notify"), updateNotes: $("set-update-notes"),
-    helpersDevice: $("set-helpers-device"), helpersSam2: $("set-helpers-sam2"), helpersDir: $("set-helpers-dir"), helpersBrowse: $("set-helpers-browse"), helpersDefault: $("set-helpers-default"), helpersOpen: $("set-helpers-open"), helpersScan: $("set-helpers-scan"), helpersScanNote: $("set-helpers-scan-note"),
-    helpersModels: $("set-helpers-models"), helpersNote: $("set-helpers-note"), hfToken: $("set-hf-token"), hfSave: $("set-hf-save"), hfClear: $("set-hf-clear"), hfState: $("set-hf-state"),
+    helpersDevice: $("set-helpers-device"), helpersSam2: $("set-helpers-sam2"), helpersNormals: $("set-helpers-normals"), helpersDir: $("set-helpers-dir"), helpersBrowse: $("set-helpers-browse"), helpersDefault: $("set-helpers-default"), helpersOpen: $("set-helpers-open"), helpersScan: $("set-helpers-scan"), helpersScanNote: $("set-helpers-scan-note"),
+    helpersModels: $("set-helpers-models"), helpersAutoName: $("set-helpers-autoname"), helpersAutoNameNote: $("set-helpers-autoname-note"), helpersNote: $("set-helpers-note"), hfToken: $("set-hf-token"), hfSave: $("set-hf-save"), hfClear: $("set-hf-clear"), hfState: $("set-hf-state"),
 };
 
 shellState.settings = await window.scumble.settings.get();
@@ -194,8 +196,13 @@ async function newCanvasInTab(editor) {
     activate(fresh);
     await fresh.newCanvas();
     if (!fresh.base && host.editors().includes(fresh)) {
+        // the reason a New failed (a refused size, a failed upload) was the new tab's line: the tab that stays says it
+        const said = fresh.status && !/cancelled/i.test(fresh.status) ? { text: fresh.status, kind: fresh.statusKind } : null;
         await closeDocument(fresh, { force: true, remember: false });
-        if (host.editors().includes(editor)) activate(editor);
+        if (host.editors().includes(editor)) {
+            activate(editor);
+            if (said) editor.setStatus(said.text, said.kind || "warn");
+        }
     }
 }
 
@@ -212,6 +219,14 @@ function docName(editor) {
 
 function busy(editor) {
     return !!(editor.pending || editor.segmentPending || editor.cutoutPending || editor.upsamplePending || editor.objectsPending || editor._loading || editor.providerPending || editor._docSaving);
+}
+
+/**
+ * A render on the user's ComfyUI that this tab still waits for (busy() leaves it out): its result lands nowhere once
+ * the tab is closed. One the bar no longer follows (deleted from ComfyUI's queue or ended unseen) does not count.
+ */
+function localRendering(editor) {
+    return !!(editor._localRuns && [...editor._localRuns].some((id) => !editor.runProgress || editor.runProgress.wants(id)));
 }
 
 let tabSignature = "";
@@ -283,7 +298,7 @@ async function closeDocument(editor, { force = false, remember = true } = {}) {
     if (!editor || !host.editors().includes(editor)) return false;
     // a render on the user's ComfyUI counts (busy() leaves it out): its result lands nowhere once the tab is closed
     // (one the bar no longer follows, deleted from ComfyUI's queue or ended unseen, does not count)
-    const rendering = !!(editor._localRuns && [...editor._localRuns].some((id) => !editor.runProgress || editor.runProgress.wants(id)));
+    const rendering = localRendering(editor);
     // a run in the title row stops with the tab (host.removeEditor cancels it): an API run's provider may still charge
     // a job it already had, a picture run on the user's ComfyUI lands nothing. A tab with no picture asks too while a
     // run holds it (Generate new, whose paid job would stop unasked); a save going on is named beside the run
@@ -294,7 +309,10 @@ async function closeDocument(editor, { force = false, remember = true } = {}) {
             : runs.length ? "a run on your ComfyUI: closing stops it, and its result would be lost"
                 : rendering && !busy(editor) ? "a render on your ComfyUI; its result would be lost" : ""].filter(Boolean);
     const why = what.length ? ` (${what.join("; ")})` : "";
-    if (!force && (editor.base || runs.length) && (busy(editor) || rendering) && !(await dialogs.confirm(`${docName(editor)} is still working${why}. Close it anyway?`, { ok: "Close", danger: true }))) return false;
+    if (!force && (editor.base || runs.length) && (busy(editor) || rendering)) {
+        if (!(await dialogs.confirm(`${docName(editor)} is still working${why}. Close it anyway?`, { ok: "Close", danger: true }))) return false;
+        if (!host.editors().includes(editor)) return false;          // closed meanwhile (a second Ctrl+W, an agent)
+    }
     if (!force && editor.base && !editor._docSaving && host.documentDirty(editor)) {
         const choice = await host.askDocument({ kind: "close", name: editor.docFile ? editor.docFile.name : docName(editor), hasFile: !!editor.docFile });
         if (choice === "cancel" || !host.editors().includes(editor)) return false;
@@ -682,7 +700,7 @@ ui.genGo.addEventListener("click", async () => {
         ui.genState.textContent = String(err.message || err);
         // a run that failed leaves no tab behind: the document it came from is back in front, as it was; a run still
         // going there (the wait timed out on a busy queue) keeps its tab, so its answer has a place to land
-        if (fresh && host.editors().includes(fresh) && !busy(fresh)) {
+        if (fresh && host.editors().includes(fresh) && !busy(fresh) && !localRendering(fresh)) {
             await closeDocument(fresh, { force: true, remember: false });
             if (host.editors().includes(ed)) activate(ed);
         }
@@ -761,7 +779,9 @@ ui.promptFolder.addEventListener("click", async () => {
 });
 
 ui.helpersDevice.addEventListener("change", async () => renderHelpers(await window.scumble.helpers.configure({ device: ui.helpersDevice.value })));
+ui.helpersAutoName.addEventListener("change", async () => { renderHelpers(await window.scumble.helpers.configure({ autoName: ui.helpersAutoName.checked })); host.refreshHelpers(); });
 ui.helpersSam2.addEventListener("change", async () => { renderHelpers(await window.scumble.helpers.configure({ sam2: ui.helpersSam2.value })); host.refreshHelpers(); });
+ui.helpersNormals.addEventListener("change", async () => { renderHelpers(await window.scumble.helpers.configure({ normals: ui.helpersNormals.value })); host.refreshHelpers(); });
 ui.helpersBrowse.addEventListener("click", async () => { const r = await window.scumble.helpers.browseDir(); if (r) { renderHelpers(r); host.refreshHelpers(); } });
 ui.helpersDefault.addEventListener("click", async () => { renderHelpers(await window.scumble.helpers.configure({ dir: null })); host.refreshHelpers(); });
 ui.helpersOpen.addEventListener("click", () => window.scumble.helpers.openFolder());
@@ -893,9 +913,16 @@ ui.setAsKeep.addEventListener("change", async () => {
     shellState.settings = await window.scumble.settings.set({ assistant: { ...(shellState.settings.assistant || {}), keepChats: v } });
 });
 ui.setAsSteps.addEventListener("change", async () => {
-    const v = Math.min(100, Math.max(1, Math.round(Number(ui.setAsSteps.value) || 25)));
+    const v = Math.min(1000, Math.max(1, Math.round(Number(ui.setAsSteps.value) || 100)));
     ui.setAsSteps.value = v;
     shellState.settings = await window.scumble.settings.set({ assistant: { ...(shellState.settings.assistant || {}), maxSteps: v } });
+});
+// "Approve everything" (the switch under the chat): the paid or queued runs it starts per turn; 0 makes each of them ask
+ui.setAsRuns.addEventListener("change", async () => {
+    const n = Math.round(Number(ui.setAsRuns.value));
+    const v = ui.setAsRuns.value.trim() === "" || !Number.isFinite(n) ? 30 : Math.min(1000, Math.max(0, n));
+    ui.setAsRuns.value = v;
+    shellState.settings = await window.scumble.settings.set({ assistant: { ...(shellState.settings.assistant || {}), autoRuns: v } });
 });
 ui.setAsReset.addEventListener("click", async () => {
     // the editor's own question, not a native confirm: it says exactly what goes and what stays
@@ -903,7 +930,7 @@ ui.setAsReset.addEventListener("click", async () => {
     const yes = ed
         ? await ed.ask({
             title: "Delete all assistant data",
-            message: "Deletes every assistant chat and its screenshots, the privacy-notice dates, the assistant settings and the assistant's lines in the app log. Your API keys stay; they belong to Settings > API providers.",
+            message: "Deletes every assistant chat and its screenshots, the privacy-notice dates, the assistant settings (your templates with them) and the assistant's lines in the app log. Your API keys stay; they belong to Settings > API providers.",
             ok: "Delete", cancel: "Cancel", danger: true,
         })
         : true;
@@ -914,7 +941,8 @@ ui.setAsReset.addEventListener("click", async () => {
         resetAssistant();
         shellState.settings = await window.scumble.settings.get();
         ui.setAsKeep.value = Math.max(1, Math.round(Number((shellState.settings.assistant || {}).keepChats) || 20));
-        ui.setAsSteps.value = Math.max(1, Math.round(Number((shellState.settings.assistant || {}).maxSteps) || 25));
+        ui.setAsSteps.value = Math.max(1, Math.round(Number((shellState.settings.assistant || {}).maxSteps) || 100));
+        ui.setAsRuns.value = 30;
         ui.setAsNote.textContent = "every chat, screenshot and log line of the assistant is gone; the keys are untouched";
     } catch (err) {
         ui.setAsNote.textContent = "could not delete: " + ((err && err.message) || err);
@@ -950,10 +978,13 @@ ui.setTiles.addEventListener("change", async () => {
     await renderTileMode();
 });
 ui.setTilesRestart.addEventListener("click", async () => {
-    const working = host.editors().filter(busy);
+    // a render on the user's ComfyUI holds no busy flag while it runs: its result would be lost too
+    const working = host.editors().filter((ed) => busy(ed) || localRendering(ed));
     if (working.length && !(await dialogs.confirm(`${working.length === 1 ? "A document is" : working.length + " documents are"} still working. Restart anyway?`, { ok: "Restart", danger: true }))) return;
     ui.setTilesRestart.disabled = true;
     try {
+        // a .scumble save in flight first: main's relaunch quits without waiting on it, and that quit aborts it
+        await host.docSavesIdle();
         await saveBeforeRestart((text) => { ui.setTilesNote.textContent = text; });
         await window.scumble.relaunch();
     } catch (err) {
@@ -989,7 +1020,7 @@ async function saveBeforeRestart(say = () => {}, when = "the restart") {
     // an undo's files being stored again (InpaintEditor.recheckRestoredFiles: a base upload, layers marked for the rounds
     // below): the bundle would name the file that is gone
     for (const until = Date.now() + 30000; eds.some((ed) => ed._fileCheck) && Date.now() < until;) await new Promise((r) => setTimeout(r, 50));
-    const edited = (ed) => ed.base && ed.layers && ed.layers.some((l) => (l.dirty && l.px) || (l.maskDirty && l.maskPx));
+    const edited = (ed) => ed.base && ed.layers && ed.layers.some((l) => (l.dirty && l.px) || (l.maskDirty && l.maskPx) || l._uploading || l._maskUploading);
     if (eds.some(edited)) say(`Saving the edited layers before ${when}...`);
     // each document's layers, then the bundle, so a save cut short still keeps the documents done so far; again for
     // what changed while a pass ran (a stroke during the save), three passes at most
@@ -999,6 +1030,13 @@ async function saveBeforeRestart(say = () => {}, when = "the restart") {
             try { await ed.syncLayers(); } catch (err) { console.warn("saving a document's layers", err); }
             await window.scumble.state.save(JSON.stringify(host.bundle()));
         }
+    }
+    // a map whose upload failed when it was made (no layer need be edited for it): once more, said when it still fails
+    for (const ed of eds) {
+        if (!ed.base || typeof ed.storeMaps !== "function" || !ed.mapsUnstored().length) continue;
+        const lost = await ed.storeMaps({ quiet: true });
+        if (lost.length) say(`The ${lost.join(" and ")} map${lost.length === 1 ? "" : "s"} of ${host.documentName(ed)} could not be stored and ${lost.length === 1 ? "is" : "are"} not kept after ${when}.`);
+        else await window.scumble.state.save(JSON.stringify(host.bundle()));
     }
     const selectionPending = (ed) => ed.base && ed.sel && (ed._selEncoding || !ed.selectionEncoded || !ed.selectionDataUrl);
     const failed = new Set();   // an encode that could not start (toCanvas throws above the canvas limit)
@@ -1042,10 +1080,101 @@ ui.settings.addEventListener("keydown", (e) => { if (e.key !== "Escape") e.stopP
 
 // ---- menu and files ----------------------------------------------------------------------
 
-window.scumble.file.onOpened(({ name, data }) => {
-    const type = /\.jpe?g$/i.test(name) ? "image/jpeg" : /\.webp$/i.test(name) ? "image/webp" : /\.tiff?$/i.test(name) ? "image/tiff" : "image/png";
-    openInto(new File([data], name, { type }));
+// File › Open on a picture or a layered file: main sends a token and URL for that one file, never the bytes
+// (electron/main/grantedfiles.js, renderer/grantfile.js). The tab it goes into is chosen first (as openInto would), so
+// the read shows there; a picture that landed in it meanwhile sends this one to a new tab
+window.scumble.file.onOpened(async (g) => {
+    if (g.error) { if (host.editor) host.editor.setStatus(`Could not open ${g.name}: ${g.error}.`, "error"); return; }
+    let ed = host.editor;
+    const before = ed;
+    let made = false;
+    if (!ed || ed.base) { ed = newDocument(); activate(ed); made = true; }
+    ed.setStatus(`Reading ${g.name} ...`);
+    let file;
+    try {
+        file = await grantedFile(g, { type: pictureType(g.name, { svg: false }) });
+    } catch (err) {
+        const say = `Could not open ${g.name}: ${String((err && err.message) || err)}.`;
+        // the tab made for this file goes again when the read failed (before the token route no tab was made then);
+        // the words go to the tab that was in front
+        if (made && !ed._destroyed && !ed.base) {
+            await closeDocument(ed, { force: true, remember: false });
+            if (before && !before._destroyed) { activate(before); before.setStatus(say, "error"); }
+        } else if (!ed._destroyed) ed.setStatus(say, "error");
+        return;
+    }
+    // the tab closed during the read: the open is over (it opened the file in a new tab anyway); another picture landed
+    // in the empty tab meanwhile: the file gets a tab of its own
+    if (ed._destroyed) { if (host.editor) host.editor.setStatus(`${g.name} was not opened: its tab was closed while it was read.`); return; }
+    if (ed.base) await openInto(file);
+    else await ed.loadFile(file);
 });
+
+// ---- a frame from a video (CLAUDE.md item 68, renderer/videoframe.js) --------------------------------------------
+
+/**
+ * The frame picker for a video URL, then what was picked goes where an opened or dropped image goes: a new picture
+ * (openInto), a layer or a reference layer of the active document. `focus` is the action Enter takes. A video Chromium
+ * cannot decode is refused in the status line before any picker opens. Resolves with the picker's answer (null when
+ * cancelled or refused).
+ */
+// the latest openVideo: an earlier one whose video loads after it (a durationless WebM's end found by a seek far past it)
+// gives way instead of closing the newer picker
+let videoSeq = 0;
+
+async function openVideo({ url, name, focus = "new", note = "", onClose = null }) {
+    const seq = ++videoSeq;
+    const say = (text, kind) => { if (host.editor) host.editor.setStatus(text, kind); };
+    say(`Reading ${name} ...${note}`);
+    let v;
+    try {
+        v = await loadVideo(url, name);
+    } catch (err) {
+        try { if (onClose) onClose(); } catch (_) { /* the URL's own */ }
+        say(String((err && err.message) || err), "error");
+        return null;
+    }
+    if (seq !== videoSeq) {
+        try { v.pause(); v.removeAttribute("src"); v.load(); } catch (_) { /* gone */ }
+        try { if (onClose) onClose(); } catch (_) { /* the URL's own */ }
+        return null;
+    }
+    say(`Pick a frame from ${name}.`);
+    const ed = host.editor;   // the tab in front when the picker opens (a tab switch during the load counts)
+    const r = await showPicker(v, { name, canLayer: !!(ed && ed.base), focus, onClose });
+    if (!r) { say(`No frame taken from ${name}.`, "info"); return null; }
+    const target = host.editor;
+    if (r.action === "new" || !target) await openInto(r.file);
+    else if (r.action === "layer" && target.base) await target.addImageLayers([r.file], "none", { place: "fit" });
+    else if (r.action === "reference") await target.addImageLayers([r.file], "reference", { blank: true });
+    else await openInto(r.file);
+    return r;
+}
+
+// File › Open on a video: main sends a URL it serves for that one file, never the bytes (electron/main/videofiles.js)
+window.scumble.file.onOpenedVideo(({ name, url, token }) => {
+    openVideo({ url, name, focus: "new", onClose: () => { window.scumble.file.releaseVideo(token).catch(() => { /* main is gone */ }); } });
+});
+
+// a video dropped anywhere on the window opens the frame picker; the capture phase runs before the editor's drop
+// handlers (which take pictures only). The dropped File plays from a blob: URL, its bytes never copied; Enter takes a
+// layer (Shift: a reference) into a document with a picture, else a new picture
+window.addEventListener("drop", (e) => {
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    const videos = files.filter(isVideoFile);
+    if (!videos.length) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const f = videos[0];
+    // a .mov is the box format of MP4: as video/quicktime Chromium's player would not try it (a slice copies nothing)
+    const blob = /\.mov$/i.test(f.name || "") ? f.slice(0, f.size, "video/mp4") : f;
+    const url = URL.createObjectURL(blob);
+    const ed = host.editor;
+    const focus = ed && ed.base ? (e.shiftKey ? "reference" : "layer") : "new";
+    const left = files.length - 1;
+    const note = left ? ` (${left} other file${left > 1 ? "s" : ""} left out: drop a video on its own)` : "";
+    openVideo({ url, name: f.name || "video", focus, note, onClose: () => URL.revokeObjectURL(url) });
+}, true);
 // ---- .scumble documents (docs/PLAN_DOCUMENTS.md): save, save as, open ------------------------------------------
 
 /** An error of a main-process call without Electron's "Error invoking remote method ..." prefix. */
@@ -1223,6 +1352,22 @@ async function frequencySeparation() {
     try { await ed.frequencySeparation({ radius: r }); } catch (err) { ed.setStatus(`Frequency separation failed: ${err.message || err}`, failKind(err)); }
 }
 
+/**
+ * Image > Describe Selection (item 62): Florence-2's caption of the selection (or the picture) in the status line and
+ * in a small note with Copy and Use as prompt; `describe:...:prompt` (Shift+click) puts it into the prompt field at once.
+ */
+async function describeSelection(cmd) {
+    const ed = host.editor;
+    if (!ed || !ed.base) return;
+    const detailed = cmd.includes(":detailed"), toPrompt = cmd.endsWith(":prompt");
+    let r;
+    try { r = await host.describeArea(ed, { detailed, toPrompt }); } catch (_) { return; /* the status line says why */ }
+    if (toPrompt || !r.text) return;
+    const i = await dialogs.ask({ title: r.area === "selection" ? "The selection" : "The picture", message: r.text, detail: `Florence-2${r.provider ? " on " + r.provider : ""}${r.seconds != null ? `, ${(+r.seconds).toFixed(1)} s` : ""}`, buttons: ["Copy", "Use as prompt", "Close"], defaultId: 2, cancelId: 2 });
+    if (i === 0) { try { await navigator.clipboard.writeText(r.text); ed.setStatus("The description is copied."); } catch (err) { ed.setStatus("Could not copy: " + (err.message || err), "warn"); } }
+    else if (i === 1) { ed.setPromptText(r.text); ed.setStatus("The description is in the prompt field."); }
+}
+
 /** The canvas-only view on (`true`), off (`false`) or toggled (left out); resolves with the state after. */
 async function canvasOnly(on) {
     const want = on === undefined ? !shellState.canvasOnlyState : !!on;
@@ -1274,6 +1419,7 @@ export function menuCommand(cmd) {
     else if (cmd === "console") openConsole();
     else if (cmd === "help") showColumn(helpOpen, toggleHelp);
     else if (cmd === "canvas-only") canvasOnly();
+    else if (cmd === "clipping-warning") { if (host.editor) host.editor.toggleClipWarning(); }
     else if (cmd.startsWith("canvas:turn:")) {
         const op = { 1: 1, "-1": -1, 2: 2, h: "h", v: "v" }[cmd.slice(12)];
         if (op !== undefined && host.editor) host.editor.turnDocument(op);
@@ -1282,6 +1428,13 @@ export function menuCommand(cmd) {
     else if (cmd === "dodge-burn-layer" || cmd === "dodge-burn-layer:grey") { if (host.editor) host.editor.dodgeBurnLayer({ grey: cmd.endsWith(":grey") }); }
     else if (cmd === "new-relight-layer" || cmd === "relight") { if (host.editor) host.editor.addFilterLayer("relight"); }
     else if (cmd === "realism-pass") { if (host.editor) openUpscale(host.editor, { recipe: realism.RECIPE_ID }); }
+    else if (cmd === "wrap-layer") { if (host.editor) host.editor.wrapLayer(host.editor.activeLayer()); }
+    else if (cmd === "new-light-brush-layer") { if (host.editor) host.editor.newLightBrushLayer(); }
+    else if (cmd === "contact-shadow") { if (host.editor) host.editor.contactShadowDialog(host.editor.activeLayer()); }
+    else if (cmd === "new-deep-paint-layer") { if (host.editor) host.editor.newDeepPaintLayer().catch(() => { /* the status line says why */ }); }
+    else if (cmd === "surface-maps") { if (host.editor) host.editor.computeSurfaceMaps().catch(() => { /* the status line says why */ }); }
+    else if (cmd.startsWith("surface-view:")) { if (host.editor) host.editor.setSurfaceView(cmd.slice("surface-view:".length)); }
+    else if (cmd === "describe" || cmd.startsWith("describe:")) describeSelection(cmd);
     else if (cmd === "split-layers") { if (host.editor) import("./splitdialog.js").then((m) => m.openSplitDialog(host.editor)).catch((err) => console.warn("the Split dialog", err)); }
     else if (cmd === "key-screen") { if (host.editor) import("./keydialog.js").then((m) => m.openKeyDialog(host.editor)).catch((err) => console.warn("the Key dialog", err)); }
     else if (cmd === "new-tab") activate(newDocument());
@@ -1330,22 +1483,44 @@ window.scumble.commands.onRequest(async ({ id, name, args, meta }) => {
         const ed = editorOf(args && args.doc);
         if (ed && docSummary(ed).busy) return reply({ ok: false, error: "the document is busy: a run is in progress; nothing was run" });
     }
+    let turnTaken = false, undoSnap = null, turnEd = null, mark = null;
     if (meta && meta.turn) {
         // the turn's snapshot of this document (A7), taken once per turn and document, and the
         // editor's own undo step for the calls the commands record none for. No await from here
-        // to commands.call: what they hold is the state the command is about to change.
-        snapshotTurn(meta, args && args.doc);
-        if (meta.undo && meta.undo.kind) {
-            const ed = editorOf(args && args.doc);
-            if (ed && typeof ed.pushUndo === "function") {
-                // labelled by the command, so the Undo history says what the assistant did
-                const label = `Assistant: ${String(name).replace(/_/g, " ")}`;
-                try { ed.pushUndo(meta.undo.id ? { kind: meta.undo.kind, id: meta.undo.id, label } : { kind: meta.undo.kind, label }); }
-                catch (err) { console.warn("assistant: the undo step could not be pushed", err); }
-            }
+        // to commands.call: what they hold is the state the command is about to change. The step
+        // goes on the stack only once the call did something: one a command refused (a bad argument,
+        // a missing layer) would have thrown the redo steps away and left an empty step behind.
+        turnEd = editorOf(args && args.doc);
+        if (turnEd) mark = [turnEd.historyGen, turnEd.compositeVersion, turnEd.undo && turnEd.undo.length];
+        // an app command (a new tab, a recipe, a brush) and a tab switch change no document: no turn snapshot of the tab
+        // in front, which "Undo this turn" would then take back (review 2026-11-16 prompt-refs/assistant-app-calls-snapshot-untouched-tab)
+        const appCall = commands.scopeOf(name) === "app" || name === "activate_document";
+        turnTaken = !appCall && snapshotTurn(meta, args && args.doc) === "taken";
+        if (meta.undo && meta.undo.kind && turnEd && typeof turnEd.snapshot === "function" && turnEd.sel) {
+            // labelled by the command, so the Undo history says what the assistant did
+            const label = `Assistant: ${String(name).replace(/_/g, " ")}`;
+            try { undoSnap = turnEd.snapshot(meta.undo.id ? { kind: meta.undo.kind, id: meta.undo.id, label } : { kind: meta.undo.kind, label }); }
+            catch (err) { console.warn("assistant: the undo step could not be taken", err); }
         }
     }
-    reply(await commands.call(name, args || {}));
+    const res = await commands.call(name, args || {});
+    if (turnEd) {
+        const changed = !!(res && res.ok) || !mark
+            || turnEd.historyGen !== mark[0] || turnEd.compositeVersion !== mark[1] || (turnEd.undo && turnEd.undo.length) !== mark[2];
+        if (undoSnap) {
+            try {
+                if (changed) {
+                    // below any step the command pushed itself, where it would have been had it gone on first
+                    const own = Math.max(0, (turnEd.undo ? turnEd.undo.length : 0) - (mark ? mark[2] : 0));
+                    turnEd.pushUndoSnapshot(undoSnap);
+                    if (own > 0) { turnEd.undoHistory.moveUnder(own); turnEd.historyChanged(); }
+                } else turnEd.releaseSnapshot(undoSnap);
+            } catch (err) { console.warn("assistant: the undo step could not be pushed", err); }
+        }
+        // a turn's first call that changed nothing keeps no snapshot: Undo this turn is for a turn that did something
+        if (turnTaken && !changed && turnEd.node) forgetDocument(turnEd.node.id);
+    }
+    reply(res);
 });
 
 // ---- start: the skin, plugins, restore the last session, then connect ----------------------
@@ -1514,21 +1689,68 @@ async function openCloudResults(pictures) {
         const article = /^[aeiou]/i.test(provLabel) ? "An" : "A";
         const slug = isComfy ? "comfy-cloud" : (String(p.provider || provLabel).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "provider");
         const ext = /jpe?g/i.test(p.mime || "") ? "jpg" : /webp/i.test(p.mime || "") ? "webp" : "png";
-        const name = `${slug}-${String(p.jobId).slice(0, 8)}.${ext}`;
-        await ed.loadFile(new File([p.bytes], name, { type: p.mime || "image/png" }), { ask: false });
+        const name = `${slug}-${String(p.jobId).slice(0, 8)}${p.kind === "layers" ? "-split" : ""}.${ext}`;
         const earlier = p.earlier !== false;
-        if (!ed.base) {
-            ed.setStatus(!p.provider
-                ? `${ed.status} This Comfy Cloud result${earlier ? " of an earlier run" : ""} could not be opened; Scumble asks Comfy for it again at the next start.`
-                : `${ed.status} This ${provLabel} result${earlier ? " of an earlier run" : ""} could not be opened; Scumble tries its kept file again at the next start.`, "error");
+        if (p.kind === "layers") {
+            // a split whose window went away during its run: the base as the picture, its layers in one group above it
+            let got = null, why = "";
+            try { got = await host.landKeptSplit(ed, p, name); } catch (err) { why = String((err && err.message) || err); }
+            if (!got) {
+                // the editor's own reason first (a base that did not open says why); the half-made tab goes, so the
+                // autosave keeps no base-only copy that would come back beside the kept split at every start
+                const said = `${!why && ed.status ? `${ed.status} ` : ""}This ${provLabel} split${earlier ? " of an earlier run" : ""} could not be opened${why ? ` (${why})` : ""}; Scumble tries its kept file again at the next start.`;
+                await closeDocument(ed, { force: true, remember: false });
+                if (host.editor) host.editor.setStatus(said, "error");
+                continue;
+            }
+            // the kept file stays the durable copy until the document is: its layers stored, then the session saved
+            let durable = false;
+            try {
+                await host.flushEditor(ed);
+                durable = got.layers.every((l) => l.ref);
+                if (durable) await window.scumble.state.save(JSON.stringify(host.bundle()));
+            } catch (err) { durable = false; console.warn("a kept split's document could not be stored yet", err); }
+            const when = p.started ? new Date(p.started).toLocaleString() : "earlier";
+            const model = p.model || provLabel;
+            const parts = [`${article} ${provLabel} split ${earlier ? "kept from an earlier session" : "its run could not bring at the time"} (${model}, started ${when}): opened as a document of its own, its base and ${got.n} layer${got.n === 1 ? "" : "s"} in the group "${got.group.name}".`];
+            // a host that says a base alone means its layer mode was dropped (OpenRouter): red, in its words
+            if (got.n <= 0 && got.baseOnly) parts.push(got.baseOnly);
+            const left = [...got.leftOut, ...got.missing];
+            if (left.length) parts.push(`Left out: ${left.join(", ")}.`);
+            if (got.whole.length || got.fitted.length) parts.push(`Without a position from ${provLabel}: ${[...got.whole, ...got.fitted].join(", ")}.`);
+            if (!durable) parts.push("Its layers could not be stored yet: the kept file stays, so the next start opens the split again.");
+            ed.setStatus(parts.join(" "), got.n <= 0 && got.baseOnly ? "error" : left.length || got.whole.length || got.fitted.length || got.n <= 0 || !durable ? "warn" : "info");
+            if (durable) { try { await cloudJobs.api.ack(p.jobId); } catch (_) { /* the next start brings it again */ } }
+            opened.push(ed);
+            labels.add(provLabel);
+            if (!earlier) allEarlier = false;
             continue;
         }
+        await ed.loadFile(new File([p.bytes], name, { type: p.mime || "image/png" }), { ask: false });
+        if (!ed.base) {
+            // as a split that did not open: the empty tab goes (the autosave would bring it back at every start), and
+            // the words go where the user looks
+            const said = !p.provider
+                ? `${ed.status} This Comfy Cloud result${earlier ? " of an earlier run" : ""} could not be opened; Scumble asks Comfy for it again at the next start.`
+                : `${ed.status} This ${provLabel} result${earlier ? " of an earlier run" : ""} could not be opened; Scumble tries its kept file again at the next start.`;
+            await closeDocument(ed, { force: true, remember: false });
+            if (host.editor) host.editor.setStatus(said, "error");
+            continue;
+        }
+        // the kept file stays the durable copy until the document is: its picture stored, then the session saved
+        let durable = false;
+        try {
+            await host.flushEditor(ed);
+            durable = !!(ed.base && ed.base.ref);
+            if (durable) await window.scumble.state.save(JSON.stringify(host.bundle()));
+        } catch (err) { durable = false; console.warn("a kept result's document could not be stored yet", err); }
         const when = p.started ? new Date(p.started).toLocaleString() : "earlier";
         const model = p.model || provLabel;
         ed.setStatus(earlier
             ? `${article} ${provLabel} result ${isComfy ? "that came in after Scumble closed" : "kept from an earlier session"} (${model}, started ${when}): opened as a document of its own.`
-            : `${article} ${provLabel} result its run could not bring at the time (${model}, started ${when}): opened as a document of its own.`);
-        try { await cloudJobs.api.ack(p.jobId); } catch (_) { /* the next start brings it again */ }
+            : `${article} ${provLabel} result its run could not bring at the time (${model}, started ${when}): opened as a document of its own.`
+            + (durable ? "" : " It could not be stored yet: the kept file stays, so the next start opens it again."), durable ? "info" : "warn");
+        if (durable) { try { await cloudJobs.api.ack(p.jobId); } catch (_) { /* the next start brings it again */ } }
         opened.push(ed);
         labels.add(provLabel);
         if (!earlier) allEarlier = false;

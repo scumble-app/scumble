@@ -134,15 +134,18 @@ export class Document {
     /**
      * Write ImageData into a layer (its own pixels; the size must match, or the pixels are
      * replaced and the layer keeps its placement). One undo step. Filter and locked layers
-     * refuse.
+     * refuse, but a Deep paint layer, whose pixels are its paint (at its own size).
      */
     setPixels(layerKey, imageData, { undo = true } = {}) {
         this._need();
         const l = findLayer(this.editor, layerKey);
-        if (l.kind === "filter") throw new Error(`${l.name} is a filter layer`);
-        if (l.locked) throw new Error(`${l.name} is locked`);
+        // a Deep paint layer's px is its paint (hasOwnPixels): written as a pixel layer's
+        if (l.kind === "filter" && !(typeof this.editor.hasOwnPixels === "function" && this.editor.hasOwnPixels(l))) throw new Error(`${l.name} is a filter layer`);
+        // locked by itself or by its group (the editor's own rule)
+        if (typeof this.editor.isLocked === "function" ? this.editor.isLocked(l) : l.locked) throw new Error(`${l.name} is locked`);
         if (!imageData || !imageData.width || !imageData.data) throw new Error("setPixels needs an ImageData");
         const same = l.px.width === imageData.width && l.px.height === imageData.height;
+        if (l.kind === "filter" && !same) throw new Error(`${l.name} takes pixels of its own size, ${l.px.width} x ${l.px.height}`);
         if (undo) this.editor.pushUndo({ kind: same ? "layer" : "layerfull", id: l.id, label: "Plugin" });
         // another size replaces the pixels with a new object (the layerfull step holds the old one)
         if (same) l.px.writeRect(imageData, 0, 0);
@@ -159,16 +162,21 @@ export class Document {
      * size. A canvas is adopted: it becomes the layer's pixels, so the plugin must not draw
      * into it afterwards (write through setPixels, or rawLayer(key).px and refresh(key)).
      */
-    addLayer(source, { name, x = 0, y = 0, w, h, activate = true } = {}) {
+    addLayer(source, { name, x = 0, y = 0, w, h, activate = true, undo = true } = {}) {
         this._need();
+        // one Ctrl+Z takes the new layer back (it undid the user's edit before it, review 2026-11-16
+        // prompt-refs/plugin-addlayer-pushes-no-undo-step); `undo: false` for a plugin that pushed its own step first,
+        // a string for the step's label
         let px;
         if (source instanceof ImageData) px = this.editor.pixels.Layer.fromImageData(source);
         else if (source && source.getContext) px = this.editor.pixels.Layer.fromCanvas(source);
         else if (source == null) px = this.editor.pixels.Layer.empty(this.width, this.height);
         else throw new Error("addLayer needs an ImageData, a canvas or nothing");
         this.editor.paintCounter += 1;
+        const layerName = name || "Paint " + this.editor.paintCounter;
+        if (undo) this.editor.pushUndo({ kind: "layers", label: typeof undo === "string" ? undo : `Add ${layerName}` });
         const layer = this.editor.addLayer({
-            name: name || "Paint " + this.editor.paintCounter, kind: "paint", ref: null, px,
+            name: layerName, kind: "paint", ref: null, px,
             x: Math.round(x), y: Math.round(y), w: Math.max(1, Math.round(w || px.width)), h: Math.max(1, Math.round(h || px.height)), dirty: true,
         }, { activate });
         return layerSummary(this.editor, layer);
@@ -251,15 +259,17 @@ export class Document {
         if (layerKey != null && layerKey !== "") {
             const ed = this.editor;
             const l = findLayer(ed, layerKey);
+            const own = l.kind === "filter" && typeof ed.hasOwnPixels === "function" && ed.hasOwnPixels(l);
             if (l.kind === "filter") ed.markFilterChanged(l);
-            else {
+            // a Deep paint layer's px is its paint: stored and uploaded as a pixel layer's
+            if (l.kind !== "filter" || own) {
                 l.ref = null; l._fcache = null;
                 ed.markLayerChanged(l);
-                // also with no mask: a mask removed through rawLayer (maskPx = null) drops its
-                // upload ref here, as the editor's removeMask does
-                if (!l.maskPx) l.maskEdit = false;
-                ed.markMaskChanged(l);
             }
+            // also with no mask: a mask removed through rawLayer (maskPx = null) drops its upload ref
+            // here, as the editor's removeMask does; a filter layer's mask too
+            if (!l.maskPx) l.maskEdit = false;
+            ed.markMaskChanged(l);
         }
         // a raw change may have hidden, shown or re-roled a reference: the prompt's @img tokens follow (docs/PLAN_REFS.md C2)
         if (this.editor.refsMutated) this.editor.refsMutated();
@@ -873,8 +883,21 @@ function syncBoxRows() {
     for (const ed of host.editors()) if (ed && typeof ed.syncBoxesRow === "function") ed.syncBoxesRow();
 }
 
+// one load, reload or switch after the other: a Reload during a switch's load unloaded the half-loaded entry, and the
+// first load then went on registering filters and panels nothing could take back
+let pluginChain = Promise.resolve();
+const serial = (fn) => {
+    const run = pluginChain.catch(() => {}).then(fn);
+    pluginChain = run;
+    return run;
+};
+
 /** Load every enabled plugin that is not loaded yet; unload those disabled or gone. */
-export async function loadPlugins() {
+export function loadPlugins() {
+    return serial(loadPluginsNow);
+}
+
+async function loadPluginsNow() {
     const list = await fetchList();
     const present = new Set(list.map((p) => p.id));
     for (const entry of Array.from(plugins.values())) {
@@ -886,14 +909,18 @@ export async function loadPlugins() {
 }
 
 /** Unload everything and load again from disk (fresh manifests and modules). */
-export async function reloadPlugins() {
-    for (const entry of Array.from(plugins.values())) await unload(entry);
-    return loadPlugins();
+export function reloadPlugins() {
+    return serial(async () => {
+        for (const entry of Array.from(plugins.values())) await unload(entry);
+        return loadPluginsNow();
+    });
 }
 
-export async function setEnabled(id, on) {
-    await window.scumble.plugins.setEnabled(id, on);
-    return loadPlugins();
+export function setEnabled(id, on) {
+    return serial(async () => {
+        await window.scumble.plugins.setEnabled(id, on);
+        return loadPluginsNow();
+    });
 }
 
 /** For Settings › Plugins and the list_plugins command: manifests, state, what each registered. */

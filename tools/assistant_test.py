@@ -446,6 +446,57 @@ return { restored: out, reason: done.reason, detail: done.detail };""", timeout=
             raise RuntimeError("the turn after the restore did not run: " + json.dumps(out))
         return "the state note after a restore says the user undid the turn"
 
+    async def undo_card_is_its_own_turns(self):
+        """Review of 2026-11-12: a turn that only read gets no card, and an older turn's card never undoes a later turn."""
+        if not await self.tiles():
+            return "skipped: the canvas backend takes no turn snapshot (turn_undo_is_refused_on_the_canvas_backend has it)"
+        self.mock.reset()
+        self.mock.push(
+            Turn(answer={"tool_calls": [{"name": "add_paint_layer", "args": {"name": "Card A"}}]}),
+            Turn(answer={"text": "ok"}),
+            Turn(answer={"tool_calls": [{"name": "list_layers", "args": {}}]}),
+            Turn(answer={"text": "gelesen"}),
+            Turn(answer={"tool_calls": [{"name": "add_paint_layer", "args": {"name": "Card C"}}]}),
+            Turn(answer={"text": "ok"}),
+        )
+        out = await self.ev("""
+const ed = ednow(DOC);
+host.shell.activate(ed);
+const a = await import("./assistant.js");
+a.toggleAssistant(true);
+await wait(200);
+const d = document.getElementById("assistant");
+const cards = () => Array.from(d.querySelectorAll(".as-card.as-undo"));
+const turn = async (text) => {
+    await window.scumble.assistant.send(text);
+    for (let i = 0; i < 80; i++) { await wait(250); const s = await window.scumble.assistant.state(); if (!s.busy) break; }
+    await wait(200);
+};
+const n0 = cards().length;
+await turn("leg A an");
+const afterA = cards().length;
+const cardA = cards().pop();
+await turn("was liegt da?");
+const afterRead = cards().length;
+await turn("leg C an");
+const afterC = cards().length;
+const names = () => ed.layers.map((l) => l.name);
+const before = names();
+const button = cardA.querySelector("button");
+button.click();
+await wait(400);
+const after = names();
+return { n0, afterA, afterRead, afterC, before, after, disabled: button.disabled, reason: (cardA.querySelector(".as-reason") || {}).textContent || "" };""", timeout=240)
+        if out["afterA"] != out["n0"] + 1:
+            raise RuntimeError("the writing turn got no card: " + json.dumps(out))
+        if out["afterRead"] != out["afterA"]:
+            raise RuntimeError("a turn that only read got an undo card: " + json.dumps(out))
+        if out["afterC"] != out["afterRead"] + 1:
+            raise RuntimeError("the later writing turn got no card: " + json.dumps(out))
+        if out["after"] != out["before"] or "Card C" not in out["after"] or not out["disabled"]:
+            raise RuntimeError("turn A's card undid turn C: " + json.dumps(out))
+        return "a read-only turn has no card; turn A's card refused after turn C (" + out["reason"] + ")"
+
     async def undo_turn_on_canvas(self):
         """On the canvas backend there is no turn snapshot, and the panel says so."""
         out = await self.ev("""
@@ -492,6 +543,181 @@ return { before, after, undone, restored: out };""", timeout=300)
         if u["layers"] != b["layers"]:
             raise RuntimeError("the turn did not come back whole: " + json.dumps(out))
         return f"{a['layers'] - b['layers']} layers in one turn, the stack trimmed to {a['undo']}, all back"
+
+    async def step_limit_continue(self):
+        """A turn cut at the step limit: its note has Continue, and the next message tells the model."""
+        self.mock.reset()
+        said = "ended at the step limit of 2 tool calls"
+        self.mock.push(
+            Turn(answer={"tool_calls": [{"name": "list_layers", "args": {}}, {"name": "list_layers", "args": {}}]}),
+            Turn(expect=lambda r: (said in str(r["messages"]) and "Continue." in str(r["messages"])) or f"the note does not say it: {str(r['messages'])[-300:]}",
+                 answer={"text": "weiter gemacht"}),
+        )
+        out = await self.ev("""
+const ed = ednow(DOC);
+host.shell.activate(ed);
+const a = await import("./assistant.js");
+a.toggleAssistant(true);
+await wait(200);
+const d = document.getElementById("assistant");
+const saved = (await window.scumble.settings.get()).assistant || {};
+await window.scumble.settings.set({ assistant: { ...saved, maxSteps: 2 } });
+const idle = async () => {
+    for (let i = 0; i < 120; i++) { await wait(250); const s = await window.scumble.assistant.state(); if (!s.busy) break; }
+    await wait(300);
+};
+const last = async () => [...(await window.scumble.assistant.state()).events].reverse().find((e) => e.type === "turn:done") || {};
+const button = () => Array.from(d.querySelectorAll(".as-card.as-note button")).find((b) => b.textContent === "Continue") || null;
+await window.scumble.assistant.send("lies die ebenen zweimal");
+await idle();
+const first = await last();
+const b = button();
+const note = b ? b.closest(".as-card").textContent : "";
+if (b) b.click();
+await wait(300);
+await idle();
+const second = await last();
+await window.scumble.settings.set({ assistant: saved });
+return { first: first.reason, detail: first.detail, had: !!b, note, second: second.reason, turns: first.turn !== second.turn, left: !!button() };""", timeout=180)
+        if out["first"] != "cap" or not out["had"] or "step limit" not in out["note"]:
+            raise RuntimeError("the capped turn has no Continue: " + json.dumps(out))
+        if out["second"] != "end" or not out["turns"] or out["left"]:
+            raise RuntimeError("Continue did not run the next turn, or its button stayed: " + json.dumps(out))
+        return f"the turn ended at the limit ({out['detail']}), Continue ran the next one and the model was told"
+
+    async def approve_everything(self):
+        """The chat's switch: asked for in the app's dialog, then a call that would ask runs unasked; off in a new chat."""
+        self.mock.reset()
+        self.mock.push(
+            Turn(answer={"tool_calls": [{"name": "boxes_clear", "args": {}}]}),
+            Turn(answer={"text": "keine boxen mehr"}),
+        )
+        out = await self.ev("""
+const ed = ednow(DOC);
+host.shell.activate(ed);
+const a = await import("./assistant.js");
+a.toggleAssistant(true);
+await wait(200);
+const d = document.getElementById("assistant");
+const sw = d.querySelector("button.as-approve");
+const state = () => window.scumble.assistant.state();
+const question = async () => {
+    for (let i = 0; i < 40; i++) { const q = document.querySelector("dialog.sc-dialog[open]"); if (q) return q.querySelector("div").shadowRoot; await wait(50); }
+    return null;
+};
+const idle = async () => {
+    for (let i = 0; i < 120; i++) { await wait(250); const s = await state(); if (!s.busy) break; }
+    await wait(300);
+};
+const before = (await state()).approveAll;
+// Cancel leaves it off
+sw.click();
+let q = await question();
+const words = q ? q.textContent : "";
+if (q) q.querySelectorAll("button")[1].click();
+await wait(200);
+const afterCancel = (await state()).approveAll;
+// the yes switches it on
+sw.click();
+q = await question();
+const labels = q ? Array.from(q.querySelectorAll("button")).map((b) => b.textContent) : [];
+if (q) q.querySelectorAll("button")[0].click();
+await wait(300);
+const on = (await state()).approveAll;
+const shown = { text: sw.textContent, pressed: sw.getAttribute("aria-pressed") };
+const from = (await state()).events.length;
+await window.scumble.assistant.send("entferne alle boxen");
+await idle();
+const events = (await state()).events.slice(from);
+const call = events.find((e) => e.type === "call" && e.name === "boxes_clear") || {};
+const card = d.querySelector(".as-card.as-approved");
+const done = [...events].reverse().find((e) => e.type === "turn:done") || {};
+// a new chat asks again
+Array.from(d.querySelectorAll(".as-head button")).find((b) => b.textContent === "New chat").click();
+await wait(600);
+const afterNew = (await state()).approveAll;
+return { before, words, afterCancel, labels, on, shown, asks: events.filter((e) => e.type === "ask").length, action: call.action, reason: call.reason || "",
+    card: card ? card.textContent : "", done: done.reason, afterNew, textNew: sw.textContent, open: !!document.querySelector("dialog.sc-dialog[open]") };""", timeout=120)
+        if out["before"] or out["afterCancel"] or "spend money" not in out["words"] or out["labels"] != ["Approve everything", "Cancel"]:
+            raise RuntimeError("the switch did not ask first, or Cancel switched it on: " + json.dumps(out))
+        if not out["on"] or out["shown"] != {"text": "Approving everything", "pressed": "true"}:
+            raise RuntimeError("the yes did not switch it on: " + json.dumps(out))
+        if out["asks"] or out["action"] != "approved" or "approved without asking" not in out["card"] or out["done"] != "end":
+            raise RuntimeError("the call did not run unasked with its reason on the card: " + json.dumps(out))
+        if out["afterNew"] or out["textNew"] != "Approve everything" or out["open"]:
+            raise RuntimeError("a new chat kept the switch on: " + json.dumps(out))
+        return f"asked in the app's dialog, boxes_clear ran unasked ({out['reason']}), and a new chat asks again"
+
+    async def templates(self):
+        """Item 76: the field's text saved under a name, put back by a click, replaced after a question, deleted; nothing sent."""
+        self.mock.reset()
+        out = await self.ev("""
+const a = await import("./assistant.js");
+a.toggleAssistant(true);
+await wait(200);
+const d = document.getElementById("assistant");
+const saved = (await window.scumble.settings.get()).assistant || {};
+await window.scumble.settings.set({ assistant: { ...saved, templates: [] } });
+const field = d.querySelector(".as-foot textarea");
+const list = d.querySelector(".as-templates");
+const question = async () => {
+    for (let i = 0; i < 40; i++) { const q = document.querySelector("dialog.sc-dialog[open]"); if (q) return q.querySelector("div").shadowRoot; await wait(50); }
+    return null;
+};
+const stored = async () => (((await window.scumble.settings.get()).assistant || {}).templates || []);
+const events0 = (await window.scumble.assistant.state()).events.length;
+d.querySelector("button.as-tpl").click();
+await wait(300);
+const opened = !list.hidden;
+const empty = !!list.querySelector(".as-tpl-empty");
+field.value = "Upscale 2x, then fix the eyes and grade it warm";
+const name = list.querySelector(".as-tpl-save input");
+name.value = "Portrait finish";
+// Enter in the name field saves and sends nothing
+name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+await wait(400);
+const afterSave = await stored();
+const rows = Array.from(list.querySelectorAll(".as-tpl-row")).map((r) => r.dataset.template);
+// the same name again: a question, then the new text replaces it
+field.value = "Upscale 2x, fix the eyes, grade it cool";
+list.querySelector(".as-tpl-save input").value = "portrait finish";
+list.querySelector(".as-tpl-save button").click();
+let q = await question();
+const replaceAsked = q ? q.textContent : "";
+if (q) q.querySelectorAll("button")[0].click();
+await wait(400);
+const afterReplace = await stored();
+// a click on the row puts the text into the field and closes the list
+field.value = "";
+list.querySelector(".as-tpl-row button.as-chat-open").click();
+await wait(150);
+const filled = field.value;
+const closed = list.hidden;
+// delete, after a question
+d.querySelector("button.as-tpl").click();
+await wait(300);
+list.querySelector(".as-tpl-row button.as-chat-del").click();
+q = await question();
+const deleteAsked = q ? q.textContent : "";
+if (q) q.querySelectorAll("button")[0].click();
+await wait(400);
+const afterDelete = await stored();
+const sent = (await window.scumble.assistant.state()).events.slice(events0).filter((e) => e.type === "user").length;
+d.querySelector("button.as-tpl").click();
+field.value = "";
+await window.scumble.settings.set({ assistant: saved });
+return { opened, empty, afterSave, rows, replaceAsked, afterReplace, filled, closed, deleteAsked, afterDelete, sent };""", timeout=60)
+        if not out["opened"] or not out["empty"]:
+            raise RuntimeError("the list did not open empty: " + json.dumps(out))
+        if out["afterSave"] != [{"name": "Portrait finish", "text": "Upscale 2x, then fix the eyes and grade it warm"}] or out["rows"] != ["Portrait finish"]:
+            raise RuntimeError("Enter in the name field did not save: " + json.dumps(out))
+        if "Replace" not in out["replaceAsked"] or out["afterReplace"] != [{"name": "portrait finish", "text": "Upscale 2x, fix the eyes, grade it cool"}]:
+            raise RuntimeError("the same name did not ask and replace: " + json.dumps(out))
+        if out["filled"] != "Upscale 2x, fix the eyes, grade it cool" or not out["closed"]:
+            raise RuntimeError("a click on the row did not fill the field: " + json.dumps(out))
+        if "Delete" not in out["deleteAsked"] or out["afterDelete"] != [] or out["sent"]:
+            raise RuntimeError("the delete did not ask, or something was sent: " + json.dumps(out))
+        return "saved by Enter, replaced after a question, put into the field by a click, deleted after a question; nothing sent"
 
     async def undo_turn_two_documents(self):
         """A turn that changed two documents restores both."""
@@ -1780,9 +2006,13 @@ async def main():
             await g.run_step("undo_of_a_turn_restores_what_was_before_it", g.undo_whole_turn)
             await g.run_step("undo_of_a_turn_asks_when_the_user_edited_during_it", g.undo_turn_asks_after_an_edit)
             await g.run_step("a_turn_of_thirty_five_steps_comes_back_whole", g.undo_long_turn)
+            await g.run_step("a_turn_at_the_step_limit_offers_continue", g.step_limit_continue)
             await g.run_step("a_turn_over_two_documents_restores_both", g.undo_turn_two_documents)
             await g.run_step("the_model_is_told_its_turn_was_undone", g.undo_turn_tells_the_model)
+            await g.run_step("an_undo_card_belongs_to_its_own_turn", g.undo_card_is_its_own_turns)
             await g.run_step("turn_undo_is_refused_on_the_canvas_backend", g.undo_turn_on_canvas)
+            await g.run_step("approve_everything_asks_once_then_runs_unasked", g.approve_everything)
+            await g.run_step("templates_save_fill_replace_and_delete", g.templates)
             await g.run_step("the_reset_deletes_every_chat_and_keeps_the_keys", g.reset_all)
         except Exception as e:  # noqa: BLE001
             g.results.append(False)

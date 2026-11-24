@@ -4,13 +4,25 @@ import { host } from "./host.js";
 import { FILTERS, scaleFilterParams } from "./inpaint_filters.js";
 import { renderText } from "./inpaint_text.js";
 import { uploadCanvas } from "./inpaint_upload.js";
-import { XF_IDENTITY, pixelMap, xfApply, xfBox, xfInv, xfMul, xfScale, xfTranslate } from "./inpaint_resample.js";
+import { XF_IDENTITY, canvasRoundTrip, pixelMap, xfApply, xfBox, xfInv, xfMul, xfScale, xfTranslate } from "./inpaint_resample.js";
 import { fitLayerRGBA, workScale } from "./edgefit.js";
 import { failKind } from "./inpaint_status.js";
 import { CANVAS_MAX_SIDE, canvasSizeRefusal } from "./inpaint_sizelimit.js";
 import { DOC_TURN_LABELS, HANDLE_PX, MASK_RGB, makeCanvas } from "./inpaint_consts.js";
 import { autoCropFrame, boxOnPixels, composeTextOrient, frameInside, normDeg, orientChain, orientIsUp, orientOfXf, orientOps, placeXf, snapNum, snapXf, spinText, straightenXf, textTotalAngle, turnRect, turnSize, validXf, xfIsIdentity, xfOfOp } from "./inpaint_orient.js";
-import { drawMesh, homography } from "./inpaint_mesh.js";
+import { homography } from "./inpaint_mesh.js";
+import { meshWarp } from "./inpaint_meshwarp.js";
+
+/** A filter layer whose own pixels are an input (Deep paint): its pixels follow every change of the picture's geometry. */
+function ownPx(l) { return !!(l && l.kind === "filter" && FILTERS[l.filter] && FILTERS[l.filter].ownPixels); }
+/** A plain filter layer's px is an empty store of the canvas size (its mask is made at that size): a geometry op gives it a
+ *  new one of the new size (the undo step holds the old one by reference). */
+function plainFilterPx(ed, l, nw, nh) { if (l.kind === "filter" && !ownPx(l) && l.px) l.px = ed.pixels.Layer.empty(nw, nh); }
+/** Layers whose pixels the op replaced (Deep paint's paint, an extend's kept layers) are stored at once, as a turn's are: the
+ *  session written 1.5 s later holds the new size, and a crash before the next edit would put the old files into it. */
+function storeGeometryFiles(ed, what) {
+    if (ed.layers.some((l) => (l.dirty && l.px) || (l.maskDirty && l.maskPx))) ed.syncLayers().catch((err) => console.warn(`Inpaint Canvas: the ${what} layers could not be stored`, err));
+}
 
 export class GeometryPart {
     setTransformMode(mode) {
@@ -45,6 +57,7 @@ export class GeometryPart {
 
     cancelPending() {
         this.pending = null;
+        this.meshScratch = null;
         this.updateSubbar();
         this.draw();
     }
@@ -77,6 +90,77 @@ export class GeometryPart {
         return [l.x + u * l.w, l.y + v * l.h];
     }
 
+    /** The box (whole image units) the pending shape's mesh points span. */
+    pendingBox(p, n) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+            const [X, Y] = this.pendingDst(p, i / n, j / n);
+            minX = Math.min(minX, X); minY = Math.min(minY, Y); maxX = Math.max(maxX, X); maxY = Math.max(maxY, Y);
+        }
+        minX = Math.floor(minX); minY = Math.floor(minY); maxX = Math.ceil(maxX); maxY = Math.ceil(maxY);
+        return { minX, minY, bw: Math.max(1, maxX - minX), bh: Math.max(1, maxY - minY) };
+    }
+
+    /** What a distort / warp bake depends on: the shape, the layer's pixels and its mask. */
+    pendingBakeKey(p) {
+        const l = p.layer;
+        return [p.mode, p.n || 0, JSON.stringify(p.points), l.w, l.h, l.px ? l.px.version : -1, l.maskPx ? l.maskPx.version : -1, this.liveMask(l) ? 1 : 0].join("|");
+    }
+
+    /**
+     * The pending distort or warp baked by backward mapping (inpaint_meshwarp.js: every pixel written once, so a
+     * half-transparent pixel keeps its alpha on the mesh's edges; the review of 2026-11-16), at the layer's own
+     * resolution. `data` is the source's ImageData (the layer's pixels, with a live mask through it for a preview).
+     */
+    pendingBake(p, data) {
+        const n = this.pendingSubdivisions(p, true), l = p.layer;
+        const box = this.pendingBox(p, n);
+        const W = data.width, H = data.height;
+        const res = Math.max(W / l.w, H / l.h, 1);
+        const ow = Math.round(box.bw * res), oh = Math.round(box.bh * res);
+        const pts = [];
+        for (let j = 0; j <= n; j++) {
+            const row = [];
+            for (let i = 0; i <= n; i++) { const [X, Y] = this.pendingDst(p, i / n, j / n); row.push([(X - box.minX) * res, (Y - box.minY) * res]); }
+            pts.push(row);
+        }
+        const bytes = meshWarp(data.data, W, H, pts, n, n, ow, oh, canvasRoundTrip());
+        return { ...box, res, img: new ImageData(bytes, ow, oh), key: this.pendingBakeKey(p), px: l.px };
+    }
+
+    /**
+     * The preview of a pending distort / warp while no handle is held: the bake as a canvas once it is made, null until
+     * then (a bake for the current shape is made after this frame, and the view drawn again with it).
+     */
+    pendingPreview(p) {
+        const key = this.pendingBakeKey(p);
+        if (p.bake && p.bake.key === key && p.bake.canvas) return p.bake;
+        if (p.bakeWanted === key) return null;
+        p.bakeWanted = key;
+        setTimeout(() => {
+            if (this.pending !== p || this.pointer || this.pendingBakeKey(p) !== key) { if (p.bakeWanted === key) p.bakeWanted = null; return; }
+            try {
+                const l = p.layer;
+                const masked = this.liveMask(l);
+                let data;
+                if (masked) { const c = this.layerPixels(l, false); data = c.getContext("2d").getImageData(0, 0, c.width, c.height); }
+                else data = l.px.readRect(0, 0, l.px.width, l.px.height);
+                const b = this.pendingBake(p, data);
+                const c = makeCanvas(b.img.width, b.img.height);
+                c.getContext("2d").putImageData(b.img, 0, 0);
+                b.canvas = c;
+                // a bake from the masked canvas is not what the commit makes (the mask is baked into the pixels first)
+                if (masked) b.px = null;
+                p.bake = b;
+            } catch (err) {
+                console.warn("Inpaint Canvas: the transform preview could not be baked", err);
+            }
+            if (p.bakeWanted === key) p.bakeWanted = null;
+            if (this.pending === p) this.draw();
+        }, 0);
+        return null;
+    }
+
     pendingSubdivisions(p, fine) {
         if (p.mode === "rotate") return 1;
         if (p.mode === "distort") return fine ? 24 : 12;
@@ -103,13 +187,15 @@ export class GeometryPart {
             const handle = this.handleAt(lx, ly);
             if (handle) {
                 // scale in the un-rotated frame; the corner opposite the handle stays put on screen
-                this.pushUndo({ kind: "transform", id: l.id, label: "Scale" });
-                this.pointer = { kind: "scale", layer: l, handle, start: [lx, ly], orig: { x: l.x, y: l.y, w: l.w, h: l.h }, keepAspect: handle.length === 2 && !e.shiftKey, angle: p.angle, center: [cx, cy] };
+                // held to the release, as the move tool's: a click on a handle that scales nothing pushes no step
+                // (a push drops the redo steps; review 2026-11-16 canvas-tools/noop-steps-left-after-1b2f05d7)
+                const undoSnap = this.holdUndo({ kind: "transform", id: l.id, label: "Scale" });
+                this.pointer = { kind: "scale", layer: l, handle, start: [lx, ly], orig: { x: l.x, y: l.y, w: l.w, h: l.h }, keepAspect: handle.length === 2 && !e.shiftKey, angle: p.angle, center: [cx, cy], undoSnap, boxes0: `${l.x},${l.y},${l.w},${l.h}` };
                 return;
             }
             if (lx >= l.x && lx <= l.x + l.w && ly >= l.y && ly <= l.y + l.h) {
-                this.pushUndo({ kind: "transform", id: l.id, label: "Move layer" });
-                this.pointer = { kind: "move", layer: l, start: [ix, iy], orig: { x: l.x, y: l.y } };
+                const undoSnap = this.holdUndo({ kind: "transform", id: l.id, label: "Move layer" });
+                this.pointer = { kind: "move", layer: l, start: [ix, iy], orig: { x: l.x, y: l.y }, undoSnap, boxes0: `${l.x},${l.y},${l.w},${l.h}` };
                 return;
             }
             this.pointer = { kind: "pending", start: Math.atan2(iy - cy, ix - cx), startAngle: p.angle, snap: e.shiftKey };
@@ -181,39 +267,39 @@ export class GeometryPart {
         if (this.liveMask(layer)) this.applyMask(layer, { silent: true, undo: false });
         else if (layer.maskPx) { layer.maskPx = null; layer.maskOff = false; layer.maskEdit = false; this.markMaskChanged(layer); }
         const n = this.pendingSubdivisions(p, true);
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-            const [X, Y] = this.pendingDst(p, i / n, j / n);
-            minX = Math.min(minX, X); minY = Math.min(minY, Y); maxX = Math.max(maxX, X); maxY = Math.max(maxY, Y);
-        }
-        minX = Math.floor(minX); minY = Math.floor(minY); maxX = Math.ceil(maxX); maxY = Math.ceil(maxY);
-        const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
-        // the source once, after applyMask above replaced the pixels; the mesh draws it per triangle
-        const src = layer.px.toCanvas();
-        // Keep the layer's native resolution (pixels per image unit).
-        const res = Math.max(src.width / layer.w, src.height / layer.h, 1);
-        const out = makeCanvas(Math.round(bw * res), Math.round(bh * res));
-        const ctx = out.getContext("2d");
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        const dst = (u, v) => { const [X, Y] = this.pendingDst(p, u, v); return [(X - minX) * res, (Y - minY) * res]; };
+        const { minX, minY, bw, bh } = this.pendingBox(p, n);
+        let made;
         if (p.mode === "rotate") {
-            const [X, Y] = dst(0, 0);
+            // the source once, after applyMask above replaced the pixels
+            const src = layer.px.toCanvas();
+            // Keep the layer's native resolution (pixels per image unit).
+            const res = Math.max(src.width / layer.w, src.height / layer.h, 1);
+            const out = makeCanvas(Math.round(bw * res), Math.round(bh * res));
+            const ctx = out.getContext("2d");
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            const [X, Y] = this.pendingDst(p, 0, 0);
             ctx.save();
-            ctx.translate(X, Y);
+            ctx.translate((X - minX) * res, (Y - minY) * res);
             ctx.rotate(p.angle);
             ctx.scale(layer.w * res / src.width, layer.h * res / src.height);
             ctx.drawImage(src, 0, 0);
             ctx.restore();
+            // no state is left behind on the new pixels' context (PLAN_BCE §C1 rule 11)
+            ctx.imageSmoothingQuality = "low";
+            made = this.pixels.Layer.fromCanvas(out);
         } else {
-            drawMesh(ctx, src, dst, n, n);
+            // distort and warp by backward mapping, every pixel once (the preview's bake when it was made from these pixels)
+            const key = this.pendingBakeKey(p);
+            const b = p.bake && p.bake.key === key && p.bake.px === layer.px ? p.bake
+                : this.pendingBake(p, layer.px.readRect(0, 0, layer.px.width, layer.px.height));
+            made = this.pixels.Layer.fromImageData(b.img);
         }
-        // no state is left behind on the new pixels' context (PLAN_BCE §C1 rule 11)
-        ctx.imageSmoothingQuality = "low";
         // replaced, not written (another size; the "layerfull" undo PNG may still be encoding from the old pixels)
-        layer.px = this.pixels.Layer.fromCanvas(out);
+        layer.px = made;
         layer.x = minX; layer.y = minY; layer.w = bw; layer.h = bh;
         this.pending = null;
+        this.meshScratch = null;
         this.markLayerChanged(layer);
         this.renderLayers();
         this.updateSubbar();
@@ -628,6 +714,7 @@ export class GeometryPart {
             || this._loading || this._docSaving) return "Wait for the running job to finish: it would land where the picture was before the turn.";
         // a render queued on ComfyUI lands in the geometry it was made for (the app's host counts them, host.js)
         if (this._localRuns && this._localRuns.size) return "A render on your ComfyUI is still running: its result would land where the picture was. Turn the picture when it is in.";
+        if (this._landingResults > 0) return "A result is still landing: it would land where the picture was. Wait a moment.";
         if (this.gestureHeld()) return "Release the button first.";
         return "";
     }
@@ -672,14 +759,16 @@ export class GeometryPart {
             // every new store first, then all of them at once: a failure half way leaves the document as it was
             const turned = new Map();
             for (const l of this.layers) {
-                turned.set(l, { px: l.kind !== "filter" && l.px ? l.px.turned(op) : null, maskPx: l.maskPx ? l.maskPx.turned(op) : null });
+                turned.set(l, { px: (l.kind !== "filter" || ownPx(l)) && l.px ? l.px.turned(op) : null, maskPx: l.maskPx ? l.maskPx.turned(op) : null });
             }
             const sel = this.sel.turned(op);
             for (const l of this.layers) {
                 const t = turned.get(l);
                 if (l.kind === "filter") {
-                    // the whole canvas: the size follows, its (unused, empty) pixels stay as crop leaves them
+                    // the whole canvas: the size follows; its pixels are empty and stay as crop leaves them, but Deep paint's
+                    // are its paint and turn with the picture
                     l.w = nw; l.h = nh;
+                    if (t.px) l.px = t.px; else plainFilterPx(this, l, nw, nh);
                 } else {
                     [l.x, l.y, l.w, l.h] = turnRect(op, l.x, l.y, l.w, l.h, W, H);
                     // new pixels (the canvas step holds the old ones), turned in their own resolution
@@ -694,7 +783,7 @@ export class GeometryPart {
                 }
                 if (t.maskPx) l.maskPx = t.maskPx;
             }
-            this.sel = sel;
+            this.selState.replace(sel);
             const A = xfOfOp(op, W, H);
             this.geometrySeq++;
             this.mapExtras(A, "turn");
@@ -706,24 +795,23 @@ export class GeometryPart {
             this.pushUndoSnapshot(before, { tracked: true, label });
             // every layer's caches and files, once for the document (markLayerChanged would redraw per layer)
             for (const l of this.layers) {
-                l.dirty = l.kind !== "filter";
+                l.dirty = l.kind !== "filter" || ownPx(l);
                 l.exportRef = null;
                 l._maskedValid = false; l._mcache = null; l._mcacheView = null; l._mcacheSample = null;
                 l._mstats = null; l._mstatsSample = null; l._mstatsSampleRun = null; l._mstatsStack = null; l._mstatsStackRun = null;
                 l._fcache = null; l._fcacheView = null; l._fcacheSample = null; l._fxCache = null; l._bstats = null; l._bstatsRun = null;
                 if (l.maskPx) { l.maskDirty = true; this.touchSource(l.maskPx); }
-                if (l.kind !== "filter") this.touchSource(l.px);
+                if (l.kind !== "filter" || ownPx(l)) this.touchSource(l.px);
                 this.touchSource(l._masked);
             }
             this.scheduleDetachedRelease();
             this.uploaded = this.makeUploaded();
             this.dropCompositeCaches();
             this.touchSource(this.sel);
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             // what was under way in the old geometry
             this.polyPoints = null; this.lassoPoints = null; this.shapePoints = null; this.shapeDrag = null;
-            this.cloneSource = null; this.hover = null;
+            this.cloneSource = null; this.cloneOffset = null; this.lastStrokeEnd = null; this.hover = null;
             if (this.extendInputs) for (const k of Object.keys(this.extendInputs)) this.extendInputs[k].value = 0;
             this.renderLayers(); this.renderHistory(); this.renderSelectionList(); this.renderInfo(); this.updateSubbar();
             this.fitView(); this.drawThumb();
@@ -776,15 +864,7 @@ export class GeometryPart {
             const xf = snapXf(xfMul(A, sv.xf || XF_IDENTITY));
             if (xfIsIdentity(xf)) delete sv.xf; else sv.xf = xf;
         }
-        if (this.maps) {
-            let anyMap = false;
-            for (const map of Object.values(this.maps)) {
-                if (!map || !map.xf) continue;
-                map.xf = snapXf(xfMul(A, map.xf));
-                anyMap = true;
-            }
-            if (anyMap) this.mapsVersion++;
-        }
+        this.docMaps.follow((xf) => snapXf(xfMul(A, xf)));
         for (const l of this.layers || []) {
             if (l && l.kind === "filter" && l.filter === "relight" && l.params && Array.isArray(l.params.lights)) {
                 for (const light of l.params.lights) {
@@ -866,6 +946,17 @@ export class GeometryPart {
      */
     followGeometry(kind, A, from, to) {
         this.geometrySeq++;
+        // the points the brushes remember in image pixels (Shift+click's line start, Clone's and Heal's source) move
+        // with the picture; a point the change took off the picture is forgotten
+        const moved = (p) => {
+            if (!p) return null;
+            const [x, y] = xfApply(A, p.x, p.y);
+            return x >= 0 && y >= 0 && x <= to.width && y <= to.height ? { ...p, x, y } : null;
+        };
+        this.lastStrokeEnd = moved(this.lastStrokeEnd);
+        this.cloneSource = moved(this.cloneSource);
+        if (!this.cloneSource) this.cloneOffset = null;
+        else if (this.cloneOffset) this.cloneOffset = { x: this.cloneOffset.x * A[0], y: this.cloneOffset.y * A[3] };   // a resize scales the offset
         this.mapExtras(A, kind);
         this.mapGuides(A, to.width, to.height);
         this.docXf = snapXf(xfMul(A, this.docXf));
@@ -974,6 +1065,7 @@ export class GeometryPart {
                 plan.set(l, p);
                 if (l.kind === "filter") {
                     if (l.maskPx) jobs.push(l.maskPx.transformedAsync(onCanvas, nw, nh, { color: MASK_RGB }).then((m) => { p.maskPx = keep(m); }));
+                    if (ownPx(l) && l.px) jobs.push(l.px.transformedAsync(onCanvas, nw, nh, { edge: "transparent" }).then((q) => { p.px = keep(q); }));
                     continue;
                 }
                 if (this.isReference(l)) {
@@ -1043,13 +1135,13 @@ export class GeometryPart {
             for (const l of this.layers) {
                 const p = plan.get(l);
                 if (!p) continue;
-                if (l.kind === "filter") { l.w = nw; l.h = nh; if (p.maskPx) l.maskPx = p.maskPx; continue; }
+                if (l.kind === "filter") { l.w = nw; l.h = nh; if (p.maskPx) l.maskPx = p.maskPx; if (p.px) l.px = p.px; else plainFilterPx(this, l, nw, nh); continue; }
                 if (p.rect) [l.x, l.y, l.w, l.h] = p.rect;
                 if (p.px) l.px = p.px;
                 if (p.maskPx) l.maskPx = p.maskPx;
                 if (p.text) { l.text = p.text; if (l._textUndo) this.releaseSnapshot(l._textUndo); l._textUndo = null; }
             }
-            this.sel = sel;
+            this.selState.replace(sel);
             this.geometrySeq++;
             this.mapExtras(A, "straighten");
             // a guide is not turned by a few degrees: it stays where it was on the screen, shifted by the crop
@@ -1061,23 +1153,22 @@ export class GeometryPart {
             made.length = 0;
             this.pushUndoSnapshot(before, { tracked: true, label });
             for (const l of this.layers) {
-                l.dirty = l.kind !== "filter";
+                l.dirty = l.kind !== "filter" || ownPx(l);
                 l.exportRef = null;
                 l._maskedValid = false; l._mcache = null; l._mcacheView = null; l._mcacheSample = null;
                 l._mstats = null; l._mstatsSample = null; l._mstatsSampleRun = null; l._mstatsStack = null; l._mstatsStackRun = null;
                 l._fcache = null; l._fcacheView = null; l._fcacheSample = null; l._fxCache = null; l._bstats = null; l._bstatsRun = null;
                 if (l.maskPx) { l.maskDirty = true; this.touchSource(l.maskPx); }
-                if (l.kind !== "filter") this.touchSource(l.px);
+                if (l.kind !== "filter" || ownPx(l)) this.touchSource(l.px);
                 this.touchSource(l._masked);
             }
             this.scheduleDetachedRelease();
             this.uploaded = this.makeUploaded();
             this.dropCompositeCaches();
             this.touchSource(this.sel);
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             this.polyPoints = null; this.lassoPoints = null; this.shapePoints = null; this.shapeDrag = null;
-            this.cloneSource = null; this.hover = null;
+            this.cloneSource = null; this.cloneOffset = null; this.lastStrokeEnd = null; this.hover = null;
             if (this.extendInputs) for (const k of Object.keys(this.extendInputs)) this.extendInputs[k].value = 0;
             this.renderLayers(); this.renderHistory(); this.renderSelectionList(); this.renderInfo(); this.updateSubbar();
             this.fitView(); this.drawThumb();
@@ -1218,6 +1309,7 @@ export class GeometryPart {
         if (this.frameCustomRow) this.frameCustomRow.hidden = this.tool !== "canvas" || this.frameAspect !== "custom";
         if (this.frameStraightenBtn) this.frameStraightenBtn.classList.toggle("ipc-on", !!this.frameStraighten);
         if (this.canvasInfo) this.canvasInfo.textContent = this.frameInfoText();
+        this.syncExtendGenerate();
     }
 
     /**
@@ -1230,6 +1322,24 @@ export class GeometryPart {
         // a job that would land in the old geometry: the frame stays for when it is in
         const blocked = this.turnBlocked();
         if (blocked) { this.setStatus(blocked); return false; }
+        // item 63: with Generate the new border on, a run that costs money is asked once per apply, before anything
+        // changes (the switch holds for every tab); No still extends, and generates nothing
+        let generateNo = false;
+        const grows = !f.angle && (f.y < 0 || f.x < 0 || f.x + f.w > this.width || f.y + f.h > this.height);
+        if (grows && this.extendGenerate) {
+            const s = this.resultInputState();
+            if (s && s.charged) {
+                const yes = await this.ask({
+                    title: "Generate the new border",
+                    message: `After the extend, Generate runs on the new border with ${s.recipeName || "the selected recipe"} on ${s.label || "an API provider"}: a paid run, charged as any Generate. Cancel extends the canvas and generates nothing.`,
+                    ok: "Extend and generate",
+                });
+                if (this.frame() !== f || !this.framePending()) { this.setStatus("The frame changed while the question was open: apply it again."); return false; }
+                const again = this.turnBlocked();
+                if (again) { this.setStatus(again); return false; }
+                generateNo = !yes;
+            }
+        }
         // taken off at once (a second Enter during the run must not apply it again), put back when the apply was refused
         this.canvasFrame = null;
         this.frameStraighten = false;
@@ -1253,14 +1363,68 @@ export class GeometryPart {
                 this.draw();
                 return false;
             }
-            if (Object.values(pos).some((x) => x > 0)) await this.extendCanvas(pos);
+            let extended = false;
+            if (extending) {
+                await this.extendCanvas(pos);
+                extended = this.base !== base0 && this.width === W + pos.left + pos.right && this.height === H + pos.top + pos.bottom;
+            }
             if (Object.values(neg).some((x) => x < 0)) await this.cropCanvas(neg);
             ok = this.base !== base0;
+            // item 63: "Generate the new border" starts Generate on the border the extend selected (not awaited: a run
+            // takes as long as it takes, the frame is applied)
+            if (extended && this.extendGenerate) {
+                if (generateNo) this.setStatus(`Canvas is ${this.width} × ${this.height}; the new border is selected and was not generated (the question was cancelled): press Generate to outpaint it.`);
+                else this.generateAfterExtend();
+            }
         }
         if (!ok && this.base === base0 && this.width === W && this.height === H && !this.canvasFrame) this.canvasFrame = f;
         this.syncFrameControls({ force: true });
         this.draw();
         return !!ok;
+    }
+
+    /**
+     * Item 63: the selected recipe's Generate on the new border, as the Generate button starts it (its refusals, its
+     * run and its result layer are Generate's own; the extend stays its own undo step). Returns Generate's promise.
+     */
+    generateAfterExtend() {
+        // the result's landing is an undo step of its own (addResults), so Ctrl+Z takes the result back first and the
+        // extend with the next one
+        this.lastExtendGenerate = this.generate();
+        return this.lastExtendGenerate;
+    }
+
+    /**
+     * Item 63: the Canvas tool's "Generate the new border" switch, off unless set; remembered per machine, so every tab
+     * reads the one value (this tab's own copy only where there is no storage).
+     */
+    get extendGenerate() {
+        try { const v = localStorage.getItem("ipc.extendGenerate"); if (v !== null) return v === "1"; } catch (_) { /* no storage */ }
+        return !!this._extendGenerate;
+    }
+
+    setExtendGenerate(on) {
+        this._extendGenerate = !!on;
+        try { localStorage.setItem("ipc.extendGenerate", on ? "1" : "0"); } catch (_) { /* no storage */ }
+        this.syncExtendGenerate();
+    }
+
+    /** Every checkbox of the switch set from it (another tab may have changed it). */
+    syncExtendGenerate() {
+        if (!this.extendGenerateInputs) return;
+        const on = this.extendGenerate;
+        for (const c of this.extendGenerateInputs) c.checked = on;
+    }
+
+    /** A checkbox for the switch (the options bar's and the Canvas section's). */
+    extendGenerateInput() {
+        const c = document.createElement("input");
+        c.type = "checkbox";
+        c.checked = this.extendGenerate;
+        c.title = "After an extend, start Generate with the selected recipe on the new border (it is selected already); an API recipe is charged as for Generate";
+        c.addEventListener("change", () => { this.setExtendGenerate(c.checked); if (this.root) this.root.focus({ preventScroll: true }); });
+        (this.extendGenerateInputs || (this.extendGenerateInputs = [])).push(c);
+        return c;
     }
 
     /** The frame as sides in frame space (positive: added, negative: cut off): what the Canvas section shows. */
@@ -1309,21 +1473,23 @@ export class GeometryPart {
                     l.w = nw; l.h = nh; l._fcache = null;
                     // a new object (the canvas undo step holds the old one): the old mask placed at -left, -top
                     if (l.maskPx) { l.maskPx = l.maskPx.resized(nw, nh, { x: -left, y: -top }); l.maskDirty = true; }
+                    if (ownPx(l) && l.px) { l.px = l.px.resized(nw, nh, { x: -left, y: -top }); l.dirty = true; }
+                    else plainFilterPx(this, l, nw, nh);
                 } else {
                     l.x -= left; l.y -= top;
                 }
             }
             // a new object (the canvas undo step holds the old one): the old selection placed at -left, -top
-            this.sel = this.sel.resized(nw, nh, { x: -left, y: -top });
+            this.selState.replace(this.sel.resized(nw, nh, { x: -left, y: -top }));
             this.base = { ref, px };
             this.width = nw; this.height = nh;
             pushed = true;
             this.pushUndoSnapshot(before, { tracked: true, label: "Crop canvas" });
             this.uploaded = this.makeUploaded();
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             this.followGeometry("crop", xfTranslate(-left, -top), { width: W, height: H }, { width: nw, height: nh });
             this.renderLayers(); this.renderHistory(); this.renderInfo(); this.fitView(); this.drawThumb(); this.notifyChanged();
+            storeGeometryFiles(this, "cropped");
             this.setStatus(`Canvas cropped to ${nw} × ${nh}; the layers keep their pixels (Ctrl+Z takes it back).`);
         } catch (err) {
             if (!pushed) this.releaseSnapshot(before);
@@ -1388,6 +1554,9 @@ export class GeometryPart {
                         if (sp) snap.params = sp;
                     }
                     if (l.maskPx) { const m = makeCanvas(nw, nh); const mc = m.getContext("2d"); mc.imageSmoothingEnabled = true; l.maskPx.drawTo(mc, 0, 0, nw, nh); l.maskPx = this.pixels.Mask.fromCanvas(m); l.maskDirty = true; }
+                    // Deep paint's paint is resampled to the new size (a new object: the canvas step holds the old one)
+                    if (ownPx(l) && l.px) { const c = makeCanvas(nw, nh); const cc = c.getContext("2d"); cc.imageSmoothingEnabled = true; cc.imageSmoothingQuality = "high"; l.px.drawTo(cc, 0, 0, nw, nh); l.px = this.pixels.Layer.fromCanvas(c); l.dirty = true; }
+                    else plainFilterPx(this, l, nw, nh);
                 } else {
                     l.x = Math.round(l.x * sx); l.y = Math.round(l.y * sy);
                     l.w = Math.max(1, Math.round(l.w * sx)); l.h = Math.max(1, Math.round(l.h * sy));
@@ -1398,16 +1567,16 @@ export class GeometryPart {
             const sc = sel.getContext("2d");
             sc.imageSmoothingEnabled = true;
             this.sel.drawTo(sc, 0, 0, nw, nh);
-            this.sel = this.pixels.Mask.fromCanvas(sel);
+            this.selState.replace(this.pixels.Mask.fromCanvas(sel));
             this.base = { ref, px };
             this.width = nw; this.height = nh;
             pushed = true;
             this.pushUndoSnapshot(before, { tracked: true, label: base ? "Upscale image" : "Resize image" });
             this.uploaded = this.makeUploaded();
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             this.followGeometry("resize", xfScale(sx, sy), { width: W, height: H }, { width: nw, height: nh });
             this.renderLayers(); this.renderHistory(); this.renderInfo(); this.fitView(); this.drawThumb(); this.notifyChanged();
+            storeGeometryFiles(this, "resized");
             let scaledNote = scaledFilters ? ` The sizes in pixels of ${scaledFilters} filter layer${scaledFilters === 1 ? "" : "s"} scaled along.` : "";
             if (keptFilters) scaledNote += keptFilters === 1 ? " 1 filter layer of a plugin that is off kept its sizes." : ` ${keptFilters} filter layers of plugins that are off kept their sizes.`;
             this.setStatus(`Image ${base ? "upscaled" : "resized"} to ${nw} × ${nh} (Ctrl+Z takes it back). Layers keep their own resolution.${scaledNote}`);
@@ -1516,10 +1685,23 @@ export class GeometryPart {
                 if (bottom && left) ctx.drawImage(flat, 0, H - 1, 1, 1, 0, top + H, left, bottom);
                 if (bottom && right) ctx.drawImage(flat, W - 1, H - 1, 1, 1, left + W, top + H, right, bottom);
             } else if (fill === "noise") {
-                const img = ctx.createImageData(nw, nh);
-                const d = img.data;
-                for (let i = 0; i < d.length; i += 4) { d[i] = Math.random() * 255; d[i + 1] = Math.random() * 255; d[i + 2] = Math.random() * 255; d[i + 3] = 255; }
-                ctx.putImageData(img, 0, 0);
+                // only the new border, in strips of about a megapixel: the picture covers the rest (the whole canvas of
+                // noise was 0.7 GB and seconds of the window at 15k)
+                const noise = (x, y, w, h) => {
+                    if (w <= 0 || h <= 0) return;
+                    const rows = Math.max(1, Math.min(h, Math.floor((1 << 20) / w)));
+                    const img = ctx.createImageData(w, rows);
+                    const d = img.data;
+                    for (let y0 = 0; y0 < h; y0 += rows) {
+                        const hh = Math.min(rows, h - y0);
+                        for (let i = 0, n = w * hh * 4; i < n; i += 4) { d[i] = Math.random() * 255; d[i + 1] = Math.random() * 255; d[i + 2] = Math.random() * 255; d[i + 3] = 255; }
+                        ctx.putImageData(img, x, y + y0, 0, 0, w, hh);
+                    }
+                };
+                noise(0, 0, nw, top);
+                noise(0, top + H, nw, bottom);
+                noise(0, top, left, H);
+                noise(left + W, top, right, H);
             } else {
                 let color = "#808080";
                 if (fill === "green") color = "#00ff00";
@@ -1538,18 +1720,41 @@ export class GeometryPart {
             const { ref } = await uploadCanvas(nb, `n${this.node.id}_base`);
             const px = this.pixels.Layer.fromCanvas(nb);   // C6 (d): not the upload decoded again
 
-            // Everything visible was baked into the new base; keep control and reference layers.
-            const kept = this.layers.filter((l) => this.isControl(l) || this.isReference(l));
+            // Everything visible was baked into the new base; keep control and reference layers, and the layers the
+            // flatten left out (hidden, in a hidden group, or clipped to one of those): they were not baked, and dropping
+            // them took their pixels out of the document without a word
+            const kept = [], keptSet = new Set(), baseOf = new Map();
+            this.layers.forEach((l, i) => {
+                const cb = l.clip ? this.clipBaseOf(l, i) : null;
+                if (cb) baseOf.set(l, cb);
+                if (this.isControl(l) || this.isReference(l) || !this.shown(l) || (cb && keptSet.has(cb))) { kept.push(l); keptSet.add(l); }
+            });
+            const hiddenKept = kept.filter((l) => !this.isControl(l) && !this.isReference(l)).length;
             for (const l of kept) {
-                if (l.kind === "paint" && l.px.width === W && l.px.height === H && l.w === W && l.h === H) {
-                    // a new object (the canvas undo step holds the old one): the old pixels placed at left, top
+                // a kept layer clipped to a layer that went into the base would clip to whatever lies below it now
+                // (review 2026-11-16 p1-review-fixes/extend-canvas-kept-layers-corrupt-clip-and-dirty-state)
+                if (l.clip && !keptSet.has(baseOf.get(l))) l.clip = false;
+                let replaced = false;
+                if (l.kind === "filter") {
+                    l.x = 0; l.y = 0; l.w = nw; l.h = nh;   // a filter covers the whole canvas
+                    if (l.maskPx && l.maskPx.width === W && l.maskPx.height === H) { l.maskPx = l.maskPx.resized(nw, nh, { x: left, y: top }); l.maskDirty = true; l._maskedValid = false; }
+                    if (ownPx(l) && l.px && l.px.width === W && l.px.height === H) { l.px = l.px.resized(nw, nh, { x: left, y: top }); replaced = true; }
+                    else plainFilterPx(this, l, nw, nh);
+                    l._fcache = null;
+                } else if (l.kind === "paint" && l.px && l.px.width === W && l.px.height === H && l.w === W && l.h === H
+                    && l.x === 0 && l.y === 0 && !this.isReference(l)) {
+                    // a new object (the canvas undo step holds the old one): the old pixels placed at left, top. A layer
+                    // moved away from 0, 0 or a reference only moves (review 2026-11-16 canvas-tools/extend-moved-full-size-paint-layer-jumps)
                     l.px = l.px.resized(nw, nh, { x: left, y: top });
                     l.x = 0; l.y = 0; l.w = nw; l.h = nh;
                     if (l.maskPx) { l.maskPx = l.maskPx.resized(nw, nh, { x: left, y: top }); l.maskDirty = true; l._maskedValid = false; }
+                    replaced = true;
                 } else {
                     l.x += left; l.y += top;
                 }
-                l.dirty = true;
+                // only new pixels need a new file: a layer that only moved keeps its own (a reference its lossless one),
+                // and a plain filter layer's px is an empty store with no file of its own to upload
+                if (replaced) l.dirty = true;
             }
             this.layers = kept;
             this.activeLayerId = null;
@@ -1557,14 +1762,13 @@ export class GeometryPart {
             this.base = { ref, px };
             this.width = nw; this.height = nh;
             // a new object (the canvas undo step holds the old one): the new border selected
-            this.sel = this.pixels.Mask.empty(nw, nh);
+            this.selState.replace(this.pixels.Mask.empty(nw, nh));
             this.sel.fill(null, "#ff0000");
             this.sel.clear([left, top, left + W, top + H]);
             pushed = true;
             this.pushUndoSnapshot(before, { tracked: true, label: "Extend canvas" });
             this.uploaded = this.makeUploaded();
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             this.followGeometry("extend", xfTranslate(left, top), { width: W, height: H }, { width: nw, height: nh });
             for (const k of Object.keys(this.extendInputs)) this.extendInputs[k].value = 0;
             this.renderHistory();
@@ -1573,7 +1777,9 @@ export class GeometryPart {
             this.fitView();
             this.drawThumb();
             this.notifyChanged();
-            this.setStatus(`Canvas is ${nw} × ${nh}. The new border is selected; press Generate to outpaint it (Ctrl+Z takes the extension back).`);
+            storeGeometryFiles(this, "extended");
+            const hiddenNote = hiddenKept ? ` ${hiddenKept} hidden layer${hiddenKept === 1 ? " stays a layer" : "s stay layers"}, moved with the picture.` : "";
+            this.setStatus(`Canvas is ${nw} × ${nh}. The new border is selected; press Generate to outpaint it (Ctrl+Z takes the extension back).${hiddenNote}`);
         } catch (err) {
             if (!pushed) this.releaseSnapshot(before);   // its selection PNG is revoked, not left behind
             console.error(err);

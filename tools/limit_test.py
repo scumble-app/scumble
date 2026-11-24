@@ -102,10 +102,25 @@ JS = r"""
     const overCpu = GL.glToCanvas(F.applyFilter("levels", ramp256, pOver, { cpu: true, cache: {}, limitOver: true }));
     const plainCpu = GL.glToCanvas(F.applyFilter("levels", ramp256, { inBlack: 50, inWhite: 200 }, { cpu: true, cache: {} }));
     const pxAt = (c, x) => Array.from(c.getContext("2d").getImageData(x, 128, 1, 1).data);
+    const pxAt8 = (c) => Array.from(c.getContext("2d").getImageData(8, 8, 1, 1).data);
     for (const [name, c] of [["gpu", overGpu], ["cpu", overCpu]]) {
         const out = pxAt(c, 40), inn = pxAt(c, 128), ref = pxAt(plainCpu, 128);
         check(`Case 2d ${name}: w = 0 is transparent`, out[3] === 0, out);
         check(`Case 2d ${name}: w = 1 is the filtered picture, opaque`, inn[3] === 255 && Math.abs(inn[0] - ref[0]) <= 2, { inn, ref });
+    }
+
+    // 2e. a result over a clear pixel (Deep paint raises the alpha, plain: no limitOver) with a feathered weight: the
+    // premultiplied colours mix, so the paint keeps its colour and only its alpha falls, on both paths (review
+    // 2026-11-16 p1-deeppaint-layer/plain-limit-darkens-over-transparency: the edge went dark)
+    {
+        const LM = await import("./editor/inpaint_limit.js");
+        const clear = mk(16, 16), paint = mk(16, 16);
+        { const x = paint.getContext("2d"); x.fillStyle = "rgb(200, 100, 50)"; x.fillRect(0, 0, 16, 16); }
+        const lim = { source: "luma", lo: 0.1, hi: 1, fLo: 0.2, fHi: 0 };
+        for (const [name, info] of [["gpu", {}], ["cpu", { cpu: true }]]) {
+            const p = pxAt8(GL.glToCanvas(LM.limitStage(clear, paint, lim, info)));
+            check(`Case 2e ${name}: over a clear pixel the paint keeps its colour, half its alpha`, Math.abs(p[0] - 200) <= 3 && Math.abs(p[1] - 100) <= 3 && Math.abs(p[2] - 50) <= 3 && Math.abs(p[3] - 128) <= 1, p);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -137,12 +152,30 @@ JS = r"""
         const flat = ed.flattenToCanvas({ forRun: true });
         const p = Array.from(flat.getContext("2d").getImageData(200, 150, 1, 1).data);
         check("Case 0 multiply under a limit of 0 leaves the picture (#204060)", p[0] === 0x20 && p[1] === 0x40 && p[2] === 0x60, p);
+        // the same on the tiles program (a plain export, a run's crop): review 2026-11-12 filters/band-filter-limit-not-over
+        const rb0 = await ed.readBoxBytes([200, 150, 201, 151], { forRun: true });
+        const pb = Array.from(rb0.data.subarray(0, 4));
+        check("Case 0 multiply under a limit of 0 leaves the picture on the band path too (" + rb0.how + ")", pb[0] === 0x20 && pb[1] === 0x40 && pb[2] === 0x60, pb);
+        if (ed.tileMode) check("Case 0 the band read went through the program", rb0.how === "program", rb0.how);
         await commands.run("set_filter", { doc: ed.node.id, layer: mul.id, params: { inBlack: 0, inWhite: 128, limit: { source: "luma", lo: 0, hi: 1, fLo: 0, fHi: 0 } } });
         await settle(ed);
         const flat1 = ed.flattenToCanvas({ forRun: true });
         const q = Array.from(flat1.getContext("2d").getImageData(200, 150, 1, 1).data);
         // levels 0..128 doubles the picture (clamped), multiply with the picture: r 64 * 32 / 255 = 8, b 191 * 96 / 255 = 72
         check("Case 0 multiply under a limit of 1 multiplies the filtered picture in", q[0] >= 6 && q[0] <= 10 && q[2] >= 68 && q[2] <= 76, q);
+        const rb1 = await ed.readBoxBytes([200, 150, 201, 151], { forRun: true });
+        const qb = Array.from(rb1.data.subarray(0, 4));
+        check("Case 0 under a limit of 1 the band path multiplies the filtered picture in", qb[0] >= 6 && qb[0] <= 10 && qb[2] >= 68 && qb[2] <= 76, qb);
+        // a depth limit without a map over the picture: the layer shows nothing on both paths
+        if (!(ed.maps && ed.maps.depth)) {
+            await commands.run("set_filter", { doc: ed.node.id, layer: mul.id, params: { inBlack: 0, inWhite: 128, limit: { source: "depth", lo: 0, hi: 0.5, fLo: 0, fHi: 0 } } });
+            await settle(ed);
+            const fm = Array.from(ed.flattenToCanvas({ forRun: true }).getContext("2d").getImageData(200, 150, 1, 1).data);
+            const rbm = await ed.readBoxBytes([200, 150, 201, 151], { forRun: true });
+            const bm = Array.from(rbm.data.subarray(0, 4));
+            check("Case 0 a depth limit without a map leaves the picture (flatten)", fm[0] === 0x20 && fm[1] === 0x40 && fm[2] === 0x60, fm);
+            check("Case 0 a depth limit without a map leaves the picture (band path, " + rbm.how + ")", bm[0] === 0x20 && bm[1] === 0x40 && bm[2] === 0x60, bm);
+        }
         await commands.run("remove_layer", { doc: ed.node.id, layer: mul.id });
         await settle(ed);
     }
@@ -356,6 +389,16 @@ JS = r"""
 
     const diffNoMap = diffStat(flatNoMap, base1600, 1600, 1200);
     check("Case 4 output equals picture without layer", diffNoMap.max === 0, diffNoMap);
+
+    // (review 2026-11-16, nice) the range widened to 0..1 is still a depth limit without its map: nothing drawn
+    await commands.run("set_filter", { doc: ed3.node.id, layer: flDepth.id, params: { limit: { source: "depth", lo: 0, hi: 1 } } });
+    await settle(ed3);
+    const flatFull = ed3.flattenToCanvas({ forRun: true });
+    const lastFull = ed3._lastFilterInfoBySite && ed3._lastFilterInfoBySite.filteredCanvas;
+    const diffFull = diffStat(flatFull, base1600, 1600, 1200);
+    check("Case 4b a depth limit at 0..1 without a map draws nothing and says so", diffFull.max === 0 && lastFull && lastFull.limitMissing === true, { diffFull, missing: lastFull && lastFull.limitMissing });
+    await commands.run("set_filter", { doc: ed3.node.id, layer: flDepth.id, params: { limit: { source: "depth", lo: 0.2, hi: 0.8 } } });
+    await settle(ed3);
 
     // Case 5: setMap -> effect appears with no manual refresh
     const u16DocDepth = new Uint16Array(1600 * 1200);
@@ -703,6 +746,37 @@ JS = r"""
         const layersAfterOff = await commands.run("list_layers", { doc: edRow.node.id });
         const flAfterOff = layersAfterOff.layers.find((l) => l.id === rawFl.id);
         check("Row group: list_layers shows no limit", flAfterOff && (!flAfterOff.params || !flAfterOff.params.limit), flAfterOff);
+    }
+
+    // 6. A colour limit: the swatch and the Tolerance field change the limit, then a drag of the bar (begin, preview,
+    // commit, as its pointer handlers call them) keeps the new colour and tolerance (the bar's copy taken at mount used
+    // to bring the old ones back, BUGS.md "The Limit row's range bar keeps an old colour")
+    rawFl.params = { ...rawFl.params, limit: { source: "color", lo: 0, hi: 0.7, fLo: 0.05, fHi: 0.05, invert: false, color: "#ffffff", tol: 30 } };
+    const fxCol = edRow.buildFilterControls(rawFl);
+    const colBlock = fxCol.querySelector(".ipc-limit-block");
+    const colBar = colBlock ? (colBlock.rangeBar || rawFl._rangeBar) : null;
+    const swatch = colBlock ? colBlock.querySelector("input[type=color]") : null;
+    const tolField = colBlock ? colBlock.querySelector(".ipc-limit-color-row input[type=number]") : null;
+    check("Row group: a colour limit has its swatch, tolerance and bar", !!(colBar && swatch && tolField));
+    if (colBar && swatch && tolField) {
+        swatch.value = "#ff0000";
+        swatch.dispatchEvent(new Event("input"));
+        swatch.dispatchEvent(new Event("change"));
+        tolField.value = "55";
+        tolField.dispatchEvent(new Event("input"));
+        tolField.dispatchEvent(new Event("change"));
+        const afterSwatch = { ...rawFl.params.limit };
+        const undoBefore = edRow.undo.length;
+        colBar.begin();
+        colBar.preview({ lo: 0.1 });
+        const mid = { ...rawFl.params.limit };
+        colBar.commit({ lo: 0.1 });
+        const done = rawFl.params.limit;
+        check("Row group: a drag of the bar after the swatch keeps the swatch's colour and the new tolerance",
+            afterSwatch.color === "#ff0000" && afterSwatch.tol === 55 && mid.color === "#ff0000" && mid.tol === 55
+            && done.color === "#ff0000" && done.tol === 55 && done.lo === 0.1,
+            { afterSwatch, mid, done });
+        check("Row group: the colour limit's drag is still one undo step on the layer", edRow.filterPreview === null && edRow.undo.length === undoBefore + 1, { before: undoBefore, now: edRow.undo.length });
     }
 
     shell.closeDocument && shell.closeDocument(edRow, { force: true });

@@ -8,6 +8,17 @@ import { failKind } from "./inpaint_status.js";
 import { LAYER_PENDING_KEYS, MAX_SNAPSHOTS, MAX_UNDO, MAX_UNDO_BYTES, SNAP_CANVAS_PX, UNDO_LABELS } from "./inpaint_consts.js";
 import { fileGone, needImage, refKey, snapImage, tileDiffBox } from "./inpaint_load.js";
 
+/**
+ * The document maps as a turn snapshot keeps them: each map its own object with its own `xf` (the pixel buffers are
+ * shared, nothing writes into them). A turn of the document sets `map.xf` on the live map objects, which the snapshot
+ * shared, so a restore brought the turned placement back (review 2026-11-16 canvas-core/turn-snapshot-maps-xf-shared).
+ */
+function mapsCopy(maps) {
+    const out = {};
+    for (const [k, m] of Object.entries(maps || {})) out[k] = m && typeof m === "object" ? { ...m, xf: m.xf && typeof m.xf.slice === "function" ? m.xf.slice() : m.xf } : m;
+    return out;
+}
+
 export class HistoryPart {
     // ---- undo ----------------------------------------------------------------
 
@@ -131,11 +142,14 @@ export class HistoryPart {
             if (l._textUndo) { this.releaseSnapshot(l._textUndo); l._textUndo = null; }
             if (l._matchUndo) { this.releaseSnapshot(l._matchUndo); l._matchUndo = null; }
         }
+        // a record taken during a text edit on canvases holds the text before it, not its pixels (snapshotLayer): drawn now
+        for (const l of this.layers) if (l && l._textRedraw) { delete l._textRedraw; if (l.text) this.renderTextLayer(l); }
     }
 
     releaseSnapshot(snap) {
         if (!snap) return;
-        this.undoBytes -= snap.bytes || 0;
+        // only a step whose bytes the budget counted takes them off again (the history keeps the count: inpaint_history.js)
+        this.undoHistory.uncount(snap);
         for (const k of ["url", "mask", "selection"]) {
             const v = snap[k];
             if (!v || v === true) continue;   // a layerrect step's `mask` is a flag
@@ -174,6 +188,9 @@ export class HistoryPart {
     snapshotLayer(l) {
         const c = { ...l };
         for (const k of LAYER_PENDING_KEYS) delete c[k];
+        // an upload still running: the record has the new pixels and the old file, so it stores its own (syncLayersOnce)
+        if (l._uploading) c.dirty = true;
+        if (l._maskUploading) c.maskDirty = true;
         if (l.text) c.text = JSON.parse(JSON.stringify(l.text));
         if (l.params && typeof l.params === "object") {
             c.params = { ...l.params };
@@ -186,6 +203,32 @@ export class HistoryPart {
         const committed = this.committedFilter(l);
         if (committed) { c.params = committed.params; if (committed.name) c.name = committed.name; }
         for (const k of ["match", "lut", "plate"]) if (l[k] && typeof l[k] === "object") c[k] = { ...l[k] };
+        // the same for an edit of a live layer still in progress (a result can land meanwhile: its step records the layers
+        // as they are): the record holds the edit's "before", never the edit half done (LAYER_PENDING_KEYS). A text typed
+        // on the canvas or in the panel, a colour match drag, a move or scale held; the edit itself goes on
+        if (this.layers && this.layers.includes(l)) {
+            // the panel's held step only while its field has the focus: one left from a blur is settled later and is no edit
+            // in progress (the layer may have changed by other ways since)
+            const act = typeof document !== "undefined" ? document.activeElement : null;
+            const row = act && this.layerList ? this.layerList.querySelector(`[data-layer="${l.id}"]`) : null;
+            const typing = !!(row && row !== act && row.contains(act));
+            const tb = this.textEdit && this.textEdit.layer === l ? this.textEdit.before : typing && l._textUndo && l._textUndo.kind === "text" ? l._textUndo : null;
+            if (tb && l.text) {
+                c.text = JSON.parse(JSON.stringify(tb.text));
+                Object.assign(c, { x: tb.x, y: tb.y, w: tb.w, h: tb.h, dirty: true });
+                // tiles: the "before" pixels themselves; canvases keep them as a PNG, so the text is drawn again when the record comes back
+                // on canvases the record's px is an empty one of the "before" size: the redraw reads its scale from it (the
+                // typed text's pixels gave a wrong one; review 2026-11-16 p1-outpaint-shadow/canvas-text-redraw-wrong-scale-on-undo)
+                if (tb.px) c.px = tb.px.clone();
+                else { c._textRedraw = true; c.px = this.pixels.Layer.empty(Math.max(1, tb.cw || 1), Math.max(1, tb.ch || 1)); }
+            }
+            // a text whose render is still on its way (typed, debounced): the record's pixels are older than its text
+            if (!tb && l.text && (l._textTimer || l._textRendering)) c._textRedraw = true;
+            if (l._matchUndo && l._matchUndo.match) c.match = { ...l._matchUndo.match };
+            const held = this.pointer && this.pointer.undoSnap;
+            const g = !held ? null : held.kind === "transform" ? (held.id === l.id ? held : null) : held.kind === "transforms" ? held.items.find((i) => i.id === l.id) : null;
+            if (g) Object.assign(c, { x: g.x, y: g.y, w: g.w, h: g.h });
+        }
         return c;
     }
 
@@ -207,7 +250,8 @@ export class HistoryPart {
         const pixels = [];
         const layers = this.layers.map((l) => {
             const record = this.snapshotLayer(l);
-            pixels.push({ id: l.id, px: l.px ? l.px.clone() : null, maskPx: l.maskPx ? l.maskPx.clone() : null });
+            // a text edit in progress: the record holds its "before" pixels (snapshotLayer), already a clone
+            pixels.push({ id: l.id, px: record.px && record.px !== l.px ? record.px : l.px ? l.px.clone() : null, maskPx: l.maskPx ? l.maskPx.clone() : null });
             // the restore takes the clones above; the record's own references to the live pixels and the layer's caches
             // would only keep what the document replaces later alive (a named snapshot lives as long as the user wants)
             record.px = null; record.maskPx = null;
@@ -224,7 +268,7 @@ export class HistoryPart {
             groups: this.groupsCopy(),
             pixels,
             activeLayerId: this.activeLayerId,
-            maps: this.maps ? { ...this.maps } : {},
+            maps: mapsCopy(this.maps),
             ...this.geometrySnapshot(),
             doc: {
                 prompt: this.promptText,
@@ -321,6 +365,7 @@ export class HistoryPart {
             selPx: snap.selPx ? snap.selPx.clone() : null,
             layers: snap.layers.map((l) => this.snapshotLayer(l)),
             pixels: (snap.pixels || []).map((p) => ({ id: p.id, px: p.px ? p.px.clone() : null, maskPx: p.maskPx ? p.maskPx.clone() : null })),
+            maps: mapsCopy(snap.maps),
             doc: JSON.parse(JSON.stringify(snap.doc || {})),
         };
     }
@@ -354,6 +399,18 @@ export class HistoryPart {
         // the plugins' per-document data alone (scumble.documents.data(doc).set(patch, { undo })): a plugin's own change
         // of what it keeps with the document, no pixels; a canvas or turn step carries the same copy beside its pixels
         if (step.kind === "data") return { kind: "data", pluginData: this.pluginDataCopy() };
+        if (step.kind === "maps" && step.maps) {
+            // several maps in one step (Deep paint's shading, residual and normals: `setMaps`): each one's state now
+            const prevs = {};
+            let snapBytes = 0;
+            for (const kind of Object.keys(step.maps)) {
+                const prev = (this.maps && this.maps[kind]) || null, target = step.maps[kind];
+                prevs[kind] = prev;
+                if (prev && (!target || prev.data !== target.data)) snapBytes += prev.data ? prev.data.byteLength : 0;
+                if (prev && (!target || prev.guide !== target.guide)) snapBytes += prev.guide ? prev.guide.byteLength : 0;
+            }
+            return { kind: "maps", maps: prevs, bytes: snapBytes };
+        }
         if (step.kind === "maps") {
             const prev = (this.maps && this.maps[step.map]) || null;
             const target = step.prev;
@@ -364,7 +421,16 @@ export class HistoryPart {
             }
             return { kind: "maps", map: step.map, prev, bytes: snapBytes };
         }
-        if (step.kind === "layers") return { kind: "layers", layers: this.layers.map((l) => this.snapshotLayer(l)), groups: this.groupsCopy(), activeLayerId: this.activeLayerId };
+        // `data: "<plugin id>"`: the step holds that one plugin's per-document data too (a plugin whose layers and data
+        // change together: the 3D object plugin's placement and its parameters), and only that plugin's: another
+        // plugin's data written meanwhile without a step of its own is not taken back. Its other side (`dataKey` on the
+        // step) keeps the same key.
+        if (step.kind === "layers") {
+            const key = typeof step.data === "string" && step.data ? step.data : typeof step.dataKey === "string" ? step.dataKey : null;
+            const snap = { kind: "layers", layers: this.layers.map((l) => this.snapshotLayer(l)), groups: this.groupsCopy(), activeLayerId: this.activeLayerId };
+            if (key) Object.assign(snap, this.pluginDataSlice(key));
+            return snap;
+        }
         if (step.kind === "transforms") {
             // the places of several layers moved or scaled together (a multi-selection): one step, no pixels
             const ids = step.ids || step.items.map((i) => i.id);
@@ -402,10 +468,20 @@ export class HistoryPart {
             return { kind: "filter", id: layer.id, filter: layer.filter, params: p, lut: layer.lut ? { ...layer.lut } : null, lutData: layer._lutData || null, plate: layer.plate ? { ...layer.plate } : null, plateImg: layer._plateImg || null, name: layer.name, _selectedLightId: layer._selectedLightId || null, _deselected: !!layer._deselected };
         }
         if (step.kind === "text") return { kind: "text", id: layer.id, text: JSON.parse(JSON.stringify(layer.text || TEXT_DEFAULTS)), ...pixelsOf(layer.px), cw: layer.px.width, ch: layer.px.height, x: layer.x, y: layer.y, w: layer.w, h: layer.h,
-            behind: !!layer._textRendering };
+            behind: !!(layer._textRendering || layer._textTimer) };   // a render on its way, or a typed one still debounced
         if (step.kind === "layerfull") return { kind: "layerfull", id: layer.id, ...pixelsOf(layer.px), cw: layer.px.width, ch: layer.px.height, x: layer.x, y: layer.y, w: layer.w, h: layer.h,
             ...maskOf(layer.maskPx), mw: layer.maskPx ? layer.maskPx.width : 0, mh: layer.maskPx ? layer.maskPx.height : 0, maskOff: !!layer.maskOff };
         return null;
+    }
+
+    /**
+     * One plugin's per-document data as a layers step keeps it: `dataKey` the plugin id, `dataValue` a copy (undefined
+     * when the plugin has none), `bytes` the copy's size on the undo budget (two bytes a character, as a string costs).
+     */
+    pluginDataSlice(key) {
+        const v = this.pluginData && typeof this.pluginData === "object" && Object.prototype.hasOwnProperty.call(this.pluginData, key) ? this.pluginData[key] : undefined;
+        const json = v === undefined ? null : JSON.stringify(v);
+        return { dataKey: key, dataValue: json == null ? undefined : JSON.parse(json), bytes: json == null ? 0 : json.length * 2 };
     }
 
     pushUndo(step) {
@@ -426,31 +502,19 @@ export class HistoryPart {
         if (label) snap.label = label;
         if (!snap.label) snap.label = UNDO_LABELS[snap.kind] || snap.kind;
         snap.at = Date.now();
-        // the redo steps go first: the budget counts them, and trimming against it while they are
-        // still counted threw away older undo steps that fit once the redo steps were gone
-        for (const s of this.redo) this.releaseSnapshot(s);
-        this.redo = [];
-        this.undo.push(snap);
-        this.undoBytes += snap.bytes || 0;
-        this.trimUndo();
+        this.undoHistory.push(snap);   // the redo steps go, it is counted, the oldest steps past the depth go
         this.scheduleDetachedRelease();
         this.historyChanged();
     }
 
     /** Drop the oldest steps past the depth (the instance's maxUndo / maxUndoBytes, which the app's settings set). */
     trimUndo() {
-        const steps = Math.max(1, this.maxUndo || MAX_UNDO), bytes = this.maxUndoBytes || MAX_UNDO_BYTES;
-        while (this.undo.length > steps || (this.undoBytes > bytes && this.undo.length > 1)) {
-            this.releaseSnapshot(this.undo.shift());
-            this.undoTrimmed = true;
-        }
+        this.undoHistory.trim();
     }
 
     /** A new depth: applied at once (the oldest steps past it go), and to every step after. */
     setUndoDepth({ steps, bytes } = {}) {
-        if (steps != null) this.maxUndo = Math.max(1, Math.round(+steps) || MAX_UNDO);
-        if (bytes != null) this.maxUndoBytes = Math.max(1048576, Math.round(+bytes) || MAX_UNDO_BYTES);
-        this.trimUndo();
+        this.undoHistory.setDepth({ steps, bytes }, { steps: MAX_UNDO, bytes: MAX_UNDO_BYTES });
         this.historyChanged();
     }
 
@@ -468,13 +532,7 @@ export class HistoryPart {
      * were taken back). `steps` is what `stepHistory` takes to get there: negative undoes, positive redoes.
      */
     undoList() {
-        const rows = [{ label: this.undoTrimmed ? "Oldest kept" : "Start", at: null, steps: -this.undo.length }];
-        this.undo.forEach((s, i) => rows.push({ label: s.label || UNDO_LABELS[s.kind] || s.kind, at: s.at || null, steps: i + 1 - this.undo.length }));
-        for (let j = this.redo.length - 1; j >= 0; j--) {
-            const s = this.redo[j];
-            rows.push({ label: s.label || UNDO_LABELS[s.kind] || s.kind, at: s.at || null, steps: this.redo.length - j });
-        }
-        return rows.map((r) => ({ ...r, current: r.steps === 0, future: r.steps > 0 }));
+        return this.undoHistory.rows(UNDO_LABELS);
     }
 
     /**
@@ -551,13 +609,7 @@ export class HistoryPart {
      * the tab kept one undo step, and leaked the PNG blobs of its whole-layer steps.
      */
     clearUndo() {
-        this.historyGen++;
-        for (const s of this.undo) this.releaseSnapshot(s);
-        for (const s of this.redo) this.releaseSnapshot(s);
-        this.undo = [];
-        this.redo = [];
-        this.undoBytes = 0;
-        this.undoTrimmed = false;
+        this.undoHistory.clear();   // the generation moves, every step is released, the count back at zero
         this.historyChanged();
     }
 
@@ -577,6 +629,11 @@ export class HistoryPart {
             // (a clean-up, a file removed by hand) is uploaded from its pixels
             this.recheckRestoredFiles({ layers: this.layers, outgoing });
             this.groups = (snap.groups || []).map((g) => ({ ...g }));
+            if (typeof snap.dataKey === "string") {
+                if (!this.pluginData || typeof this.pluginData !== "object") this.pluginData = {};
+                if (snap.dataValue === undefined) delete this.pluginData[snap.dataKey];
+                else this.pluginData[snap.dataKey] = JSON.parse(JSON.stringify(snap.dataValue));
+            }
             this.activeLayerId = this.layers.some((l) => l.id === snap.activeLayerId) ? snap.activeLayerId : null;
             this.uploaded.baseHash = null;
             this.uploaded.controlHash = null;
@@ -600,16 +657,12 @@ export class HistoryPart {
             return;
         }
         if (snap.kind === "maps") {
-            const kind = snap.map;
-            if (!this.maps) this.maps = {};
-            if (snap.prev) {
-                this.maps[kind] = snap.prev;
-            } else {
-                delete this.maps[kind];
-            }
-            this.mapsVersion++;
+            const entries = snap.maps ? Object.entries(snap.maps) : [[snap.map, snap.prev]];
+            for (const [kind, prev] of entries) this.docMaps.put(kind, prev);
+            this.docMaps.bump();
+            const kinds = entries.map(([k]) => k || "depth");
             for (const l of this.layers) {
-                if (l.kind === "filter" && (l.params?.limit?.source === (kind || "depth") || this.mapsOf(l).includes(kind || "depth"))) {
+                if (l.kind === "filter" && kinds.some((kind) => l.params?.limit?.source === kind || this.mapsOf(l).includes(kind))) {
                     this.markFilterChanged(l);
                 }
             }
@@ -621,6 +674,9 @@ export class HistoryPart {
             if (this.textEdit) this.endTextEdit(false);
             const byId = new Map((snap.pixels || []).map((p) => [p.id, p]));
             const resized = snap.width !== this.width || snap.height !== this.height;
+            // the snapshot's maps carry their own placement: the outgoing ones (kept by the step on the other stack) are
+            // not turned back first, and the restored ones are not turned a second time
+            this.docMaps.replaceAll(null, { bump: false });
             this.restoreGeometry(snap);
             this.groups = (snap.groups || []).map((g) => ({ ...g }));
             if (snap.base !== this.base) this.recheckRestoredFiles({ base: snap.base });   // the layers below are all uploaded again
@@ -630,7 +686,7 @@ export class HistoryPart {
             const outgoing = this.layers;
             this.layers = snap.layers.map((l) => {
                 const kept = byId.get(l.id);
-                const copy = installLayerAliases({ ...l, dirty: true, exportRef: null, _maskedValid: false, _mcache: null, _fcache: null, _fxCache: null }, this.pixels);
+                const copy = installLayerAliases({ ...l, dirty: l.kind !== "filter" || this.hasOwnPixels(l), exportRef: null, _maskedValid: false, _mcache: null, _fcache: null, _fxCache: null }, this.pixels);
                 // the clones move into the document; the step must not hand them out twice
                 if (kept) {
                     if (kept.px) { copy.px = kept.px; kept.px = null; }
@@ -643,12 +699,11 @@ export class HistoryPart {
             this.activeLayerId = this.layers.some((l) => l.id === snap.activeLayerId) ? snap.activeLayerId : null;
             const sel = snap.selPx || this.pixels.Mask.empty(this.width, this.height);
             snap.selPx = null;
-            this.sel = sel;
+            this.selState.replace(sel);
             this.touchSource(sel);
             this.uploaded = this.makeUploaded();
             this.dropCompositeCaches();
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             if (resized) this.fitView();   // a snapshot from before a quarter turn or a crop
             this.renderSelectionList();
             // what no undo step holds: the fields set_prompt, set_generation, set_crop and
@@ -663,8 +718,7 @@ export class HistoryPart {
             if (doc.crop) { this.cropSettings = JSON.parse(JSON.stringify(doc.crop)); this.syncCropControls(); }
             if (doc.settings) this.settings = JSON.parse(JSON.stringify(doc.settings));
             this.syncGenControls();
-            this.maps = snap.maps ? { ...snap.maps } : {};
-            this.mapsVersion++;
+            this.docMaps.replaceAll(mapsCopy(snap.maps));
             this.renderSettings();
             this.renderLayers();
             this.renderInfo();
@@ -691,7 +745,7 @@ export class HistoryPart {
             this.width = snap.width;
             this.height = snap.height;
             const outgoing = this.layers;
-            this.layers = snap.layers.map((l) => installLayerAliases({ ...l, dirty: true, exportRef: null, _maskedValid: false, _mcache: null, _fxCache: null, maskDirty: !!l.maskPx }, this.pixels));
+            this.layers = snap.layers.map((l) => installLayerAliases({ ...l, dirty: l.kind !== "filter" || this.hasOwnPixels(l), exportRef: null, _maskedValid: false, _mcache: null, _fxCache: null, maskDirty: !!l.maskPx }, this.pixels));
             this.releaseDroppedEdits(outgoing);
             this.activeLayerId = snap.activeLayerId;
             let sel = snap.selPx || null;   // on tiles the step's clone, taken out of the step (it is released after this)
@@ -700,12 +754,11 @@ export class HistoryPart {
                 sel = this.pixels.Mask.empty(this.width, this.height);
                 if (selImg) sel.drawInto(null, (ctx) => ctx.drawImage(selImg, 0, 0));
             }
-            this.sel = sel;
+            this.selState.replace(sel);
             this.touchSource(sel);
             this.uploaded = this.makeUploaded();
             this.dropCompositeCaches();
-            this.selectionDirty = true; this.selectionLoose = false;
-            this.selectionDataUrl = null; this.selectionEncoded = false;
+            this.selState.invalidate();
             if (this.extendInputs) for (const k of Object.keys(this.extendInputs)) this.extendInputs[k].value = 0;
             this.refsMutated();
             this.renderLayers();
@@ -807,6 +860,7 @@ export class HistoryPart {
                 // description that is being undone on top of the restored one
                 layer._textToken = (layer._textToken || 0) + 1;
                 layer._textRendering = 0;
+                clearTimeout(layer._textTimer); layer._textTimer = null;   // the same for one still debounced (typing)
                 layer.px = snap.px || this.pixels.Layer.fromImage(needImage(images.url), snap.cw, snap.ch);   // replaced: rule 2
                 snap.px = null;   // the document's now (C4)
                 Object.assign(layer, { x: snap.x, y: snap.y, w: snap.w, h: snap.h });
@@ -1022,7 +1076,7 @@ export class HistoryPart {
             return;
         }
         if (this.pending) this.cancelPending();
-        now.pop();
+        this.undoHistory.popTop(redo);   // still counted: released (and uncounted) once it is put back
         if (failed) {
             // a step whose pixels could not be kept (its encode failed): said, not thrown at a key handler
             console.error(`Inpaint Canvas: ${word} step could not be restored`, failed);
@@ -1035,7 +1089,7 @@ export class HistoryPart {
         this.cancelPreviews();
         // the present, as the other stack's step: it keeps the step's label and time, so the list reads the same
         const current = this.snapshot(snap);
-        if (current) { (redo ? this.undo : this.redo).push(current); this.undoBytes += current.bytes || 0; }
+        if (current) this.undoHistory.pushOther(current, redo);
         try {
             this.applySnapshot(snap, images);
             if (snap.kind === "turn") this.setStatus(`${redo ? "Redone" : "Undone"}: ${snap.label || UNDO_LABELS.turn}.`);   // the whole document changed

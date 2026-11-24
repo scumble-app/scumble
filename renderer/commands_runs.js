@@ -10,6 +10,7 @@ import { lacksNodesText } from "./editor/comfyprompt.js";
 import { refusal } from "./editor/inpaint_status.js";
 import { AREA_CAP } from "./editor/eacharea.js";
 import { SPLIT_COUNT_DEFAULT, SPLIT_TIERS } from "./editor/splitlayers.js";
+import { layerBoxes, layerMoves } from "./editor/boxes_model.js";
 import { P, RELIGHT_FROM_LIGHTS, RELIGHT_MODEL, agentRefs, aspectText, bounds, checkParams, clampInt, filterStepLabel, findLayer, generateEachArea, groupSummary, layerSummary, rectMask, relightModel, sizeForAspect, targetSize, touch, until, wait, writeParams, writeRelightModel, writeTarget } from "./commands_util.js";
 
 /** @typedef {import("./commands.js").Command} Command */
@@ -89,9 +90,16 @@ export const RunCommandsPart = {
             // the white crop: 26e names them), everything selected, the recipe run, then the result flattened into the
             // base; flatten keeps the reference layers. The boxes go as fractions of the picture they were drawn on, scaled
             // to the fresh canvas (host.queueGenerate reads `_newBoxes` once)
-            const drawnOn = [ed.width, ed.height];
+            const drawnOn = [ed.width, ed.height], refsBefore = layerBoxes(ed.layers.filter((l) => ed.isReference(l)));
             await ed.newCanvas(`${w}x${h}`, { keepRefs: true });
             if (ed.width !== w || ed.height !== h) throw new Error(ed.status);
+            // what the plugins keep in image coordinates (the boxes) follows the new picture, as the API path's resize does
+            // (host_generate.js); the run's own boxes were measured above (boxPlan, a copy) and are scaled once by the queue
+            // (review 2026-11-16 prompt-refs/local-generate-new-leaves-boxes-in-old-pixels)
+            if (drawnOn[0] > 0 && drawnOn[1] > 0 && (w !== drawnOn[0] || h !== drawnOn[1])) {
+                // the reference layers were placed again on the new picture: a From box's src follows its layer (`layers`)
+                host.changed(ed, { geometry: { kind: "resize", m: [w / drawnOn[0], 0, 0, h / drawnOn[1], 0, 0], from: { width: drawnOn[0], height: drawnOn[1] }, to: { width: w, height: h }, layers: layerMoves(refsBefore, ed.layers) } });
+            }
             ed.applyMaskToSelection(rectMask(ed, 0, 0, ed.width, ed.height), "replace");
             ed._newBoxes = { from: drawnOn, aspect, plan: boxPlan };
             let res;
@@ -232,7 +240,7 @@ export const RunCommandsPart = {
     },
     split_layers: {
         needsImage: true,
-        description: `Split the visible picture, or one layer's own pixels, into layers with Seedream's layer decomposition (a paid API run on the user's key). It runs on the recipe's chosen provider when that one has a layer mode (seedream_5_5: BytePlus ModelArk, WaveSpeedAI or Oxen.ai), else on BytePlus ModelArk (seedream_5_pro always, up to 16 layers); never on a provider without one. list_recipes layers says, per recipe, the provider, the most layers and which options it takes; seedream_5_5 makes up to 99 layers and a base. The answer lands as new layers above every existing layer, in one new group named after the source, bottom to top by the model's stacking order, its base lowest, each named by the model and placed from its box in document pixels; a layer the provider gives no box (WaveSpeedAI and Oxen.ai document none) covers the whole source (unplaced names them). One undo step takes them all back; the layers already in the document are not touched. Output is at most about 2K, so on a larger picture the layers are scaled up to the document and are lower resolution than it (scaled_up, and the status line says so). The picture must be 512 × 512 to 6000 × 6000 in area and no steeper than 16:1, else it is refused before anything is sent. cancel_run stops it like any API run. What it costs is not known to Scumble (Seedream 5.5 is not on BytePlus's public price list; WaveSpeedAI charges for every picture asked for, the count and the base). Answers { group, recipe, provider, model, seconds, size, asked (the count asked for, null where the model takes none), answered ([w, h] of the model's base), scaled_up, left_out (names of the layers that could not land: no usable box, or a failed download), unplaced (names of the layers laid over the whole source), layers ([{ the layer summary, z_index, base, description }], bottom to top), status }.`,
+        description: `Split the visible picture, or one layer's own pixels, into layers with Seedream's layer decomposition (a paid API run on the user's key). It runs on the recipe's chosen provider when that one has a layer mode (seedream_5_5: BytePlus ModelArk, WaveSpeedAI, Oxen.ai or OpenRouter, up to 32 layers there), else on BytePlus ModelArk (seedream_5_pro always, up to 16 layers); never on a provider without one. list_recipes layers says, per recipe, the provider, the most layers and which options it takes; seedream_5_5 makes up to 99 layers and a base. The answer lands as new layers above every existing layer, in one new group named after the source, bottom to top by the model's stacking order, its base lowest, each named by the model and placed from its box in document pixels; a layer the provider gives no box (WaveSpeedAI, Oxen.ai and OpenRouter document none) covers the whole source (unplaced names them). One undo step takes them all back; the layers already in the document are not touched. Output is at most about 2K, so on a larger picture the layers are scaled up to the document and are lower resolution than it (scaled_up, and the status line says so). The picture must be at least 512 × 512 in area and no steeper than 16:1, else it is refused before anything is sent; a larger one than 4096 × 4096 in area goes scaled down to that in its own shape, and the layers land at the document's scale. cancel_run stops it like any API run. What it costs is not known to Scumble (Seedream 5.5 is not on BytePlus's public price list; WaveSpeedAI charges for every picture asked for, the count and the base). Answers { group, recipe, provider, model, seconds, size, asked (the count asked for, null where the model takes none), answered ([w, h] of the model's base), scaled_up, left_out (names of the layers that could not land: no usable box, or a failed download), unplaced (names of the layers laid over the whole source), layers ([{ the layer summary, z_index, base, description }], bottom to top), status }.`,
         params: {
             source: P.str("\"picture\" (the default: the visible picture) or a layer whose own pixels are split (id, name, a unique part, or \"active\")", { default: "picture" }),
             recipe: P.str("the recipe that splits: seedream_5_5 or seedream_5_pro. Default: the selected recipe if it can, else seedream_5_5"),
@@ -270,6 +278,7 @@ export const RunCommandsPart = {
             ambient: P.num("ambient light 0..100 % (default 15)"),
             depth_scale: P.num("depth scale 5..200 % (default 50)"),
             shadows: P.num("shadow strength 0..100 % (default 60)"),
+            surface: P.bool("route 'app': light the picture's own colour from Deep paint's surface maps (surface_maps) and keep its reflections, in place of the colour estimated from the depth map; a new layer has it on when the maps are there. Refused true without the maps"),
             route: P.str("relight route: 'app' (the in-app filter), 'magnific', 'fal-iclight', 'fal-bria', 'comfycloud' or 'comfyui' (a generative route renders now). Omitted: a new layer is 'app', an edited layer keeps its route and nothing renders"),
             prompt: P.str("additional prompt text for generative routes"),
             // the generative routes' model values, as the Relight panel offers them for each route (stored on the layer)
@@ -301,6 +310,7 @@ export const RunCommandsPart = {
             const route = given || "app";
             // the model values, checked before anything changes
             const model = relightModel(a);
+            if ((a.surface === true || a.surface === "true") && !(ed.hasSurfaceMaps && ed.hasSurfaceMaps())) throw new Error("surface needs Deep paint's surface maps: run surface_maps first");
             let l;
             if (a.layer != null && a.layer !== "") {
                 l = findLayer(ed, a.layer);
@@ -313,6 +323,7 @@ export const RunCommandsPart = {
                 if (a.ambient !== undefined) raw.ambient = a.ambient;
                 if (a.depth_scale !== undefined) raw.depth_scale = a.depth_scale;
                 if (a.shadows !== undefined) raw.shadows = a.shadows;
+                if (a.surface !== undefined) raw.surface = a.surface;
                 // a route goes in the same step as the values, and only when it changes (a render on the layer's own
                 // route pushes no empty step)
                 if (given && given !== ((l.params && l.params.route) || "app")) raw.route = given;
@@ -338,6 +349,7 @@ export const RunCommandsPart = {
                 if (a.ambient !== undefined) raw.ambient = a.ambient;
                 if (a.depth_scale !== undefined) raw.depth_scale = a.depth_scale;
                 if (a.shadows !== undefined) raw.shadows = a.shadows;
+                if (a.surface !== undefined) raw.surface = a.surface;
                 const vals = Object.keys(raw).length ? checkParams("relight", raw, { width: ed.width, height: ed.height }) : {};
                 if (vals.lights) vals.lights = normalizeLights(raw.lights, { width: ed.width, height: ed.height });
 
@@ -439,7 +451,7 @@ export const RunCommandsPart = {
     },
     cancel_run: {
         scope: "app",
-        description: `Cancel the runs in flight, as the title row's Cancel does: API runs (generate, generate_new and upscale on an API model) and the runs on the user's ComfyUI that hold a document (realism_pass, key_screen, upscale of the whole picture with a local recipe), whose job is taken off the server; a generate each_area going stops after the run going, its areas not yet sent never go. doc: only that tab's runs; without it every tab's. A command waiting on a cancelled run (generate, generate_new, upscale, realism_pass, key_screen) ends with the cancel once the provider answered the stop (Comfy Cloud, Comfy Router: up to about 10 s), and nothing lands. A Generate with a recipe on the user's own ComfyUI is not stopped (Scumble never interrupts the user's server). cancelled: the runs (none: nothing was running), each with said: how it ended as Scumble knows it (Scumble asked the provider to stop the job; the job had already finished and is charged, its picture not kept; the job had already ended on the provider without a picture, with its status; nothing had gone to the provider; or Scumble stopped waiting and the provider may still finish and charge it, and for a Comfy Cloud job whose stop was not confirmed that Scumble keeps the job and opens its picture as a document of its own when Comfy has it), null while it has not ended; landing: runs whose answer was already in and is landing (no longer cancellable; Ctrl+Z takes the result back once it is in); ended: whether they have let go of their documents (waited for up to 25 s for an API run, 10 s for a run on the user's ComfyUI); note: those words together, and for a run that did not end in time that a provider may still finish a job it already had and charge it.`,
+        description: `Cancel the runs in flight, as the title row's Cancel does: API runs (generate, generate_new and upscale on an API model) and the runs on the user's ComfyUI that hold a document (realism_pass, key_screen, upscale of the whole picture with a local recipe), whose job is taken off the server; the helper jobs there (select_by_text, a background removal, the object map, a prompt upsampling through a node), taken off the server too, their document free at once; a generate each_area going stops after the run going, its areas not yet sent never go. doc: only that tab's runs; without it every tab's. A command waiting on a cancelled run (generate, generate_new, upscale, realism_pass, key_screen) ends with the cancel once the provider answered the stop (Comfy Cloud, Comfy Router: up to about 10 s), and nothing lands. A Generate with a recipe on the user's own ComfyUI is not stopped (Scumble never interrupts the user's server). cancelled: the runs (none: nothing was running), each with said: how it ended as Scumble knows it (Scumble asked the provider to stop the job; the job had already finished and is charged, its picture not kept; the job had already ended on the provider without a picture, with its status; nothing had gone to the provider; or Scumble stopped waiting and the provider may still finish and charge it, and for a Comfy Cloud job whose stop was not confirmed that Scumble keeps the job and opens its picture as a document of its own when Comfy has it), null while it has not ended; landing: runs whose answer was already in and is landing (no longer cancellable; Ctrl+Z takes the result back once it is in); ended: whether they have let go of their documents (waited for up to 25 s for an API run, 10 s for a run on the user's ComfyUI); note: those words together, and for a run that did not end in time that a provider may still finish a job it already had and charge it.`,
         params: { doc: P.int("only this tab's runs (the id from list_documents); every tab's when left out") },
         async run(_, a) {
             let ed = null;

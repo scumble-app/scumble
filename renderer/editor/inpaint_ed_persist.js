@@ -15,14 +15,22 @@ import { orientIsUp, validXf } from "./inpaint_orient.js";
 import { CROP_DEFAULTS, CROP_LEGACY, GEN_DEFAULTS, randomSeed } from "./inpaint_backends.js";
 import { imageOfBlob, loadImageEl, pixelsFromPngStream, pixelsOffThread, viewUrl } from "./inpaint_load.js";
 
+
+/** A stored wrap link (inpaint_ed_filters.js putWrap) as it was, or null when it is not one. */
+function wrapLink(w) {
+    if (!w || typeof w !== "object" || typeof w.source !== "string") return null;
+    const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const box = Array.isArray(w.box) && w.box.length === 4 && w.box.every((v) => n(v) !== null) ? w.box.slice() : null;
+    if ([w.x, w.y, w.w, w.h].some((v) => n(v) === null)) return null;
+    return { source: w.source, angle: n(w.angle) || 0, x: w.x, y: w.y, w: w.w, h: w.h, box };
+}
+
 export class PersistPart {
     getValue() {
         if (!this.base) return this.lastValueString || "{}";
         if (this.sel && !this.selectionEncoded) {
             if (this.width * this.height <= SYNC_ENCODE_PX) {
-                this.selectionDataUrl = this.sel.toCanvas().toDataURL("image/png");
-                this.selectionBox = null;
-                this.selectionEncoded = true;
+                this.selState.stored(this.sel, this.sel.toCanvas().toDataURL("image/png"), null, this.selState.seq);
             } else {
                 // a 100 MP toDataURL blocks the editor for seconds: encode in the background,
                 // keep the last finished PNG until it lands
@@ -37,7 +45,7 @@ export class PersistPart {
             groups: this.groupsCopy(),
             layers: this.layers.map((l) => ({
                 id: l.id, name: l.name, kind: l.kind, role: l.role || "none", blend: l.blend || "normal", ref: l.ref,
-                x: l.x, y: l.y, w: l.w, h: l.h, opacity: l.opacity, visible: l.visible, mask: l.maskRef || null,
+                x: l.x, y: l.y, w: l.w, h: l.h, opacity: l.opacity, visible: l.visible, mask: l.maskPx ? (l.maskRef || null) : null,
                 ...(l.maskOff && l.maskPx ? { maskOff: true } : {}),
                 ...(l.match && l.match.strength > 0 ? { match: l.match } : {}),
                 ...(l.locked ? { locked: true } : {}),
@@ -47,6 +55,7 @@ export class PersistPart {
                 ...(l.kind === "filter" ? { filter: l.filter, params: l.params, lut: l.lut || null, plate: l.plate || null } : {}),
                 ...(l.kind === "text" && l.text ? { text: l.text } : {}),
                 ...(l.relightOf ? { relightOf: l.relightOf } : {}),
+                ...(l.kind === "filter" && l.wrap ? { wrap: l.wrap } : {}),
             })),
             history: this.history.slice(-100).map((h) => ({ key: h.key, name: h.name, ref: h.ref, x: h.x, y: h.y, w: h.w, h: h.h, prompt: h.prompt, layerId: h.layerId, time: h.time, seed: h.seed, mode: h.mode, denoise: h.denoise,
                 ...(h.negative ? { negative: h.negative } : {}), ...(h.refs && typeof h.refs === "object" ? { refs: { ...h.refs } } : {}),
@@ -103,6 +112,8 @@ export class PersistPart {
         this.lastValueString = raw;
         const token = (this._loadToken = (this._loadToken || 0) + 1);
         const stale = () => this._loadToken !== token;
+        // an open still under way (a large file decoding, an SVG's size dialog) is over: it would land over this document
+        this._openToken = (this._openToken || 0) + 1;
         this._loading = true;
         try {
             // E5: the files of a document larger than any canvas are PNGs the browser's decoder has nowhere to put; they
@@ -174,7 +185,27 @@ export class PersistPart {
                 for (const l of state.layers || []) {
                     if (l.kind === "filter") {
                         try {
-                            const pixels = this.pixels.Layer.empty(this.width, this.height);
+                            // a filter whose own pixels are an input (Deep paint) has them in its file; every other one an empty layer
+                            let pixels = null, paintLost = false;
+                            if (l.ref && l.ref.filename && FILTERS[l.filter] && FILTERS[l.filter].ownPixels) {
+                                try {
+                                    const got = await streamed(l.ref, this.pixels.Layer);
+                                    if (stale()) { if (got && got.px) got.px.release(); return; }
+                                    pixels = got && got.px;
+                                    if (!pixels) {
+                                        const limg = await imageOf(got, l.ref);
+                                        if (stale()) return;
+                                        pixels = this.pixels.Layer.fromImage(limg, this.width, this.height);
+                                    }
+                                    if (pixels.width !== this.width || pixels.height !== this.height) throw new Error(`its pixels are ${pixels.width} x ${pixels.height}, the picture ${this.width} x ${this.height}`);
+                                } catch (err) {
+                                    console.warn("Inpaint Canvas: Deep paint pixels missing", l.ref, err);
+                                    if (pixels && pixels.release) pixels.release();
+                                    pixels = null; paintLost = true;
+                                    missing.push(String(l.name || l.id || "layer") + " (its paint)");
+                                }
+                            }
+                            if (!pixels) pixels = this.pixels.Layer.empty(this.width, this.height);
                             let maskPx = null;
                             if (l.mask && l.mask.filename) {
                                 try { maskPx = this.pixels.Mask.fromImage(await loadImageEl(viewUrl(l.mask)), pixels.width, pixels.height); } catch (err) { console.warn("Inpaint Canvas: layer mask missing", l.mask, err); }
@@ -193,12 +224,18 @@ export class PersistPart {
                             // an id that is not installed here (a plugin switched off, a document from elsewhere) is kept with
                             // its params: applyFilter passes the picture through, and the next save writes it back unchanged
                             const fid = typeof l.filter === "string" && l.filter ? l.filter : "grain";
+                            // a paint or LUT file that could not be read is not kept as the layer's file (as a mask or a plate
+                            // is not): the next save would refuse the whole document over it
                             this.layers.push(installLayerAliases({
-                                id: l.id, name: l.name, kind: "filter", role: "none", blend: normalBlend(l.blend), ref: null, px: pixels,
-                                x: 0, y: 0, w: this.width, h: this.height, opacity: l.opacity ?? 1, visible: l.visible !== false, dirty: false, locked: !!l.locked, clip: !!l.clip, group: l.group || null,
+                                id: l.id, name: l.name, kind: "filter", role: "none", blend: normalBlend(l.blend), ref: paintLost ? null : l.ref || null, px: pixels,
+                                x: 0, y: 0, w: this.width, h: this.height, opacity: l.opacity ?? 1, visible: l.visible !== false, dirty: false, locked: !!l.locked, alphaLock: !!l.alphaLock, clip: !!l.clip, group: l.group || null,
                                 maskPx, maskRef: maskPx ? l.mask : null, maskDirty: false, maskEdit: false, maskOff: !!(maskPx && l.maskOff),
-                                filter: fid, params: FILTERS[fid] ? { ...filterDefaults(fid), ...(l.params || {}) } : { ...(l.params || {}) }, lut: l.lut || null, _lutData: lutData,
+                                filter: fid, params: FILTERS[fid] ? { ...filterDefaults(fid), ...(l.params || {}) } : { ...(l.params || {}) }, lut: l.lut && l.lut.ref && !lutData ? null : l.lut || null, _lutData: lutData,
                                 plate: plateImg ? l.plate : null, _plateImg: plateImg,
+                                // a wrap's link to its source (Deep paint), checked: numbers and a source id, else none. Stamped
+                                // with the geometry it is restored in, so a turn or crop as the first edit detaches it instead of
+                                // stamping the geometry after it (review 2026-11-16 p1-deeppaint-maps/restored-wrap-geo-unstamped-corrupts-on-crop-or-turn)
+                                wrap: wrapLink(l.wrap) ? { ...wrapLink(l.wrap), geo: this.wrapGeo() } : null,
                             }, this.pixels));
                             this.filterCounter += 1;
                         } catch (err) {
@@ -285,7 +322,7 @@ export class PersistPart {
                     const blob = await (await fetch(state.selection)).blob();
                     const px = await pixelsFromPngStream(blob, this.pixels.Mask);
                     if (stale()) { px.release(); return; }
-                    if (px.width === this.width && px.height === this.height) { this.sel.release(); this.sel = px; }
+                    if (px.width === this.width && px.height === this.height) { this.sel.release(); this.selState.replace(px); }
                 } else {
                     const sel = await loadImageEl(state.selection);
                     if (stale()) return;
@@ -298,13 +335,10 @@ export class PersistPart {
                 // levels of the empty selection under the same version, and above 1 MP the bounds
                 // came from those, so a restored selection counted as none
                 this.touchSource(this.sel);
-                this.selectionDirty = true; this.selectionLoose = false;
                 // and encoded again: a getValue while the layers loaded (the app's autosave, ComfyUI
                 // serializing the graph) stored the empty selection's PNG as up to date, and every
                 // later save wrote that until the selection was changed by hand
-                this.selectionSeq++;
-                this.selectionEncoded = false;
-                this.selectionDataUrl = null;
+                this.selState.invalidate();
             }
             if (state.depth) {
                 let thumb = null;
@@ -325,7 +359,7 @@ export class PersistPart {
             } else {
                 this.depth = null;
             }
-            this.maps = {};
+            this.docMaps.replaceAll(null, { bump: false });   // filled below, one new version at the end
             if (state.maps && typeof state.maps === "object") {
                 for (const [kind, j] of Object.entries(state.maps)) {
                     if (!j || !j.ref) continue;
@@ -333,7 +367,7 @@ export class PersistPart {
                         const map = await mapFromJSON(kind, j, async (ref) => loadImageEl(viewUrl(ref)));
                         if (stale()) return;
                         if (map) {
-                            this.maps[kind] = map;
+                            this.docMaps.put(kind, map);
                             if (kind === "depth" && j.guide && !map.guide) {
                                 this.setStatus("the depth map's guide is missing; Recompute restores the edges", "warn");
                             }
@@ -346,7 +380,7 @@ export class PersistPart {
                     }
                 }
             }
-            this.mapsVersion++;
+            this.docMaps.bump();
             this.renderLayers();
             this.renderHistory();
             this.renderInfo();
@@ -354,6 +388,10 @@ export class PersistPart {
             if (this.boxes) this.boxes.refresh(true);
             this.draw();
             this.drawThumb();
+            // the listeners hear of the document once it is all in: the only notice before came from setBasePixels, while
+            // the layers, the settings and the selection were still empty (Each area, the plugin panels; review 2026-11-16
+            // canvas-core/setvalue-skips-final-notify-changed)
+            if (!stale()) this.notifyChanged();
         } catch (err) {
             console.error(err);
             this.setStatus("Could not restore canvas: " + (err.message || err), failKind(err));
@@ -416,7 +454,7 @@ export class PersistPart {
         const references = [];
         const refLayers = this.refLayersFor(opts.refIds);
         for (const l of refLayers) {
-            if (!l.maskPx && l.ref && !l.dirty) { references.push(l.ref); continue; }
+            if (!l.maskPx && l.ref && !l.dirty && !l._uploading) { references.push(l.ref); continue; }   // a ref being replaced: its pixels
             if (!l.exportRef) {
                 const up = await uploadCanvas(this.layerPixels(l), `n${id}_ref`);
                 l.exportRef = up.ref;

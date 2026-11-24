@@ -2,7 +2,362 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
-## Unreleased
+## 0.1.60 - 2026-11-24
+
+- **Realism Pass on workstation cards:** when the node pack on your ComfyUI still refuses an RTX PRO Blackwell, RTX
+  Ada or RTX A card by its name, the status line now names a fork of the pack that carries the fix
+  (github.com/DenRakEiw/ComfyUI-DLSS5-Enhancer; the original has not taken the change, offered to it as its pull request
+  #17) and how to put it in place (issue #8).
+- **Relight on the whole picture:** while the picture is read for the run, an edit you make meanwhile no longer records
+  the relight layer as hidden (an undo of that edit later hid it), and a layer's eye clicked during the read stays as you
+  set it. The shadow maps still being made when you undo a step now land on the layer you see.
+- **Fixed, from the code review:**
+  - A click with the smudge brush, or on a handle of a rotation not yet applied, no longer adds an empty undo step, so
+    what you undid before stays on redo.
+  - *Selection › Layer* reads only the layer's own area, so on a large picture it takes a small layer at once instead
+    of seconds and gigabytes. On a filter layer it now says the layer has no pixels instead of clearing the selection.
+  - *Selection › Range*: Ctrl+Z during the run waits for it and then takes it back; before, the run went on writing into
+    the selection the undo had restored. Escape during the run no longer fails on a large selection with the tile
+    engine off.
+  - *Generate new* on your ComfyUI moves the boxes to the new picture's size, as the API models' *Generate new* does. A
+    From box's source follows its reference layer when the new picture places that layer again (both routes).
+  - Deep paint: a soft depth, brightness or colour limit over transparent pixels no longer darkens the paint at its
+    edge, and *Wrap* with the depth points no longer tears a pattern at an object's outline against the sky.
+  - *Distort* and *Warp* no longer bake a grid of darker lines into a half-transparent layer (a soft brush stroke, a
+    feathered cutout, smooth text edges): every pixel of the result is now made once. The preview shows that same
+    result as soon as you let go of a handle. While you drag, the quick preview still draws in pieces, but a layer
+    below full opacity or with a blend mode no longer shows their seams on its solid parts.
+  - *Wrap onto Surface* on a paint layer takes the part you painted, not the whole canvas the layer covers: a small logo
+    on a large picture wraps at once and round its own middle, instead of freezing the window. An empty layer is
+    refused, and a wrap that would cover more than 36 megapixels of the picture says so instead of running out of
+    memory.
+  - *Relight whole picture* with *Detail from original* off reads the picture at the size it is sent at and lands the
+    answer at its own size over the whole picture. On a very large picture it no longer builds two copies at full
+    size on the way (about 1.8 GB at 15000 x 10000) and no longer freezes the window for seconds.
+  - Deep paint on a very large picture: the reduced copies of its paint for a zoomed-out view and for a picture read
+    (Save's thumbnail, the magic wand) are made in the background like every other layer's, instead of in one long
+    stall of the window, and are no longer kept on the paint for good (about 200 MB at 15000 x 10000).
+  - API keys: with *Use curl for API calls* off (or no curl found), a provider's own key header (BFL, Magnific, Gemini,
+    Anthropic, Comfy Cloud and Comfy's partner nodes) no longer goes along when an answer redirects to another host. An
+    error text that repeats your key shows `[key]` instead, in the log and in the message, for every provider.
+  - Comfy Cloud on its legacy API takes a picture's download link relative to the cloud, refuses one that is not HTTPS
+    to a public host, and tries a failed download again. Magnific and ToAPIs try a download again when the connection
+    drops in the middle of a large picture, and a Cancel during the download stops at once.
+  - A brush tip whose file another program held at start (a virus scanner, a sync client) is no longer deleted by the
+    next change to the brush library: the library is not saved that session.
+  - A settings file that could not be read at start no longer loses your language models or your disabled plugins
+    when you change a setting before it is read again.
+  - Two cutouts at once on the GPU no longer fail the second. LaMa's process, ended right as it starts, no longer
+    stays behind.
+  - A prompt template put into the folder by hand whose name has spaces or other letters can be removed, and removing
+    it never deletes another template.
+  - A picture your ComfyUI stored under a name of its own (it held another file of that name) is no longer uploaded
+    again with every run.
+  - A split into layers kept while its window was away can no longer be swept up by the window's return before it is
+    written, and a close during that write warns as during a run.
+  - `Scumble --run`: an app handed over to a window or another agent after the run quits as itself (an update
+    installs, unfinished saves are cleaned up), not with the run's exit code. Its launcher no longer ends the app when
+    the reader of its output goes away (`| head`).
+  - The assistant: a contact shadow, a dodge and burn layer, a wrap, a frequency separation or a generated border it
+    made counts as its own, so changing it next asks nothing. It asks before it redraws a 3D object you placed and
+    before it moves a layer locked by its group. On ToAPIs its cost shows in dollars (it showed the credits as dollars,
+    200 times too much). Two saves of one chat no longer write over each other.
+  - Nine or more pictures read by path at once (an agent's parallel calls) no longer fail the first ones.
+  - A Deep paint layer keeps its alpha lock when the document is saved and opened again.
+  - *Layer › New Light Brush Layer*: one Ctrl+Z takes the layer away again (it lifted the mask, and the sun lit the
+    whole picture).
+  - *Apply mask* on a text layer right after typing in the side panel bakes the mask into the text you typed, not the
+    text from before.
+  - A reference layer you paint on during a local run's start is sent as you painted it, not as its last saved file.
+  - *Generate the new border* on a ComfyUI recipe that runs ComfyUI's paid API nodes asks about the cost first, as on
+    an API provider.
+  - A layer mask removed while its autosave upload ran no longer comes back when the document is opened again.
+  - Delete, Ctrl+E, Ctrl+G, Ctrl+J or Ctrl+Shift+N while a stroke is still held waits for the mouse to let go (Delete
+    removed the layer the stroke was painting on).
+  - Changing the stock of a film look and then Ctrl+Z gives the look its old name back too.
+  - After a crop, a turn or a flip, `sample_depth` reads the depth at the point you name, and a depth map that followed
+    a turn is no longer reported as stale. Surface maps with an infinite or undefined point no longer flatten the
+    whole map.
+  - PSD, ORA and TIFF files dropped on the Layers or References list are added (they were ignored without a word), and
+    the file pickers offer PSD and ORA.
+  - A box's description being typed on the canvas closes with its tab, and is kept when another tab comes to the front;
+    it no longer hangs over the next tab or writes into a closed one.
+  - *Flatten* is refused when a layer is hidden, soloed or changed in opacity or blend while it runs, instead of baking
+    that change in.
+  - A Colour LUT layer takes a `.cube` file of size 256 (resampled to 128); a size outside 2 to 256 is refused in words.
+    A LUT or grain plate still loading waits for Ctrl+Z, and lands on the layer as it is then.
+  - A depth limit without a depth map limits the filter to nothing at any range (at 0..1 it drew it everywhere), and a
+    limit shown as its mask stays shown at 0..1.
+  - A depth map made from surface maps of a picture that has changed since says it is stale.
+  - ORA files: a layer whose name holds `x='800'` or a `>` opens at its own place (it moved, or was left out).
+  - An upscale, an edit or *Generate new* through an API provider that answers after its tab was closed lands
+    nothing and writes no file. A whole-picture upscale on your ComfyUI checks for missing model files before it
+    uploads the picture, and never takes another recipe's Settings row.
+  - A box naming a hidden or removed reference layer is refused on your ComfyUI too, as on an API provider, instead of
+    sending its token to the model as words.
+  - Film looks with a part switched off (Black and white's Structure at 0) no longer fall back to the slow path on the
+    GPU, and the display keeps within its GPU memory budget while it falls back to Canvas 2D.
+  - A TIFF export that runs short of memory in the fast kernels falls back to the slower ones instead of failing.
+  - A depth or surface map whose file could not be stored is tried again by the next autosave even without a pixel
+    edit, and a map stored right before a save that then failed is kept in the autosave.
+  - The video frame picker: a frame it cannot read (a damaged or cut-off part of the file) says so instead of taking
+    the frame shown before, and a seek while a frame is being taken no longer gives the file another frame's time.
+    Two videos opened one right after the other no longer close each other's picker.
+  - *File › Open* into a tab you close while the file is read opens nothing (it opened the file in a new tab anyway).
+  - The scope no longer counts the whole picture again and again while you pan, zoom or drag the compare divider.
+  - Florence-2: a Cancel while the picture is read stops the describe, and nothing lands in the prompt. A layer named
+    automatically while you type another layer's name no longer ends your typing.
+  - Shift+click's straight line and Clone's source follow a crop, an extend or a resize; a turn forgets them.
+  - Loading, reloading and switching plugins run one after the other.
+  - A local result still being fetched holds back an undo of the extend before it, a crop and a turn.
+  - A paid run's crop is read with Deep paint's pixels as they were at the click, even when you paint during the read.
+  - `sample.mean_color` reads a large picture in strips instead of all at once.
+  - A turned square or chisel brush tip keeps its corners when the stroke ends.
+
+## 0.1.59 - 2026-11-20
+
+- **The assistant: templates.** A task you give more than once (upscale, a detail pass on the eyes, a grade) can be
+  kept under a name: *Templates* beside *Send* lists them, and a click puts one into the chat field, where you can
+  change it before you send it. A template is only its text; it never switches *Approve everything* on.
+- **The assistant: Approve everything.** A switch beside *Send* takes the questions away for one chat, for a task
+  of many steps you do not want to answer card by card. It asks once whether you mean it; after that every call
+  runs without a question, paid runs and files included, and each card says what it would have asked. What the
+  assistant refuses stays refused, and after 30 paid or queued runs in one turn the next one asks again
+  (*Settings › Assistant* sets the number). A new chat asks as before. Mind what it means: the model reads layer
+  names, file names and text in the picture, and with everything approved such text can make it spend money or
+  overwrite a file.
+- **Fixed, from the code review of 2026-11-16** (the editor's part):
+  - A layer clipped to the layer under a reference picture clipped to the reference instead, and was left out of
+    exports and runs.
+  - Colour and gradient fill layers vanished while you painted or moved a layer under them.
+  - The Scope counted visible reference pictures into the histogram and the clipping warning.
+  - Choosing a filter option from the preview list left the layer's own menu on the old option.
+  - Dragging a corner of a polygon control point could not be undone; an unfinished polygon stayed on screen in
+    other tools and moved into another tab.
+  - An AI label and the sample plugin's *Selection to new layer* added their layer without an undo step, so Ctrl+Z
+    undid the edit before it.
+  - `set_text` from an external agent recorded no undo step.
+  - *Extend canvas* moved a full-size paint layer that had been moved away from the corner, kept the clip of a hidden
+    layer whose base went into the picture, and wrote untouched layers again.
+  - An undo of a crop or turn re-encoded every filter layer's empty pixels.
+  - The undo memory budget could count below zero and then let the history grow past it.
+  - A contact shadow of a clipped layer went under the layer it clips to, where it was hidden.
+  - Undoing a reference change rewrote the box descriptions inside restored snapshots.
+  - Relight of the whole picture could send a layer an undo had just taken away, or the old relight result through a
+    cached filter.
+  - Surface maps made while you painted were fitted to the new strokes under the old picture's fingerprint; they are
+    dropped now, with a note.
+  - A wrap read from a file took the geometry of the first turn or crop after it, and erased the wrong part.
+  - Florence-2 read a long strip at full size (a 46 MB canvas, or a failure above 65,535 px) and squashed it; it is
+    fitted now. A local Generate freed its memory only in the tab where it ran.
+  - With *Sample: layer*, the eyedropper, the bucket and the wand on a Deep paint layer read the whole picture instead
+    of the layer's own paint.
+  - Opening a `.scumble` did not tell the plugin panels and *Each area* once the document was all in.
+  - Undoing a turn of the picture or a named snapshot could turn the depth and surface maps a second time.
+  - On the canvas backend, a text being typed when a result landed came back at the wrong size on undo.
+  - The assistant's switch of recipe or tab took a turn snapshot of the tab in front, which *Undo this turn* then
+    took back too.
+  - A box description cut at 400 characters could cut a reference marker in two and send it as text.
+  - Opening a PSD or ORA made its bottom layer the background even when it was in a group or had a layer clipped to
+    it; the clipped layer then spread over the whole picture.
+  - The range bar's *Pick* and *Invert* left the red preview on the canvas and the dialog's own Invert box out of step;
+    a cancelled *Pick* on a filter's limit could put a stale undo step on the next slider drag.
+  - A wrap's live link was cut by an undo of a crop or turn, and did not follow a recolour, a flip or a stroke on its
+    source.
+  - Relight of a whole strip steeper than 8:1 stretched the picture it sent; it is refused with a note now.
+  - A click with a selection tool and nothing selected put an empty step on the undo list (and dropped the redo
+    steps); a click that deselects is one step, not two.
+- **Fixed: the assistant stopped longer tasks in the middle** with "the step limit of this turn was reached". A turn
+  ended after 25 tool calls, and every screenshot and every read of the layers counted. The limit is now 100 by
+  default (*Settings › Assistant*, up to 1,000), the note has a **Continue** button that goes on with the same task,
+  and the model is told that its turn was cut short, so it carries on instead of starting over. A limit you set
+  yourself stays as it is.
+
+## 0.1.58 - 2026-11-18
+
+- **Deep paint: Stay on surface.** A stroke of the brush or the eraser and a bucket fill on a Deep paint layer now
+  land only on the surface they begin on: paint a wall and the arm in front of it stays free, paint a table and the cup standing on it
+  stays free. The switch is in the options bar while a Deep paint layer is active and is on by default; off, they
+  paint every surface under them, as before. The surface is read from the surface maps (it ends where the depth
+  jumps and where something rests on it), so its border is as fine as the maps are: a few pixels on a 2,000 pixel
+  picture, coarser on a very large one. A part of the same surface that is cut off entirely by what stands in front
+  is not reached; begin a second stroke there.
+- **Fixed: a selection by text stayed on "Segmenting ..." for good when ComfyUI was restarted while it ran** (issue
+  #15): the tab refused a new selection and Generate new until Scumble was restarted, and Cancel knew nothing of the
+  job. A helper job on your ComfyUI (a selection by text, a background removal, the object map, prompt upsampling
+  through a node) now ends its wait when the server no longer holds it (a restart, a cleared queue), when it is
+  interrupted there or when the connection is lost, and the status line says which; a result the connection missed
+  is read from the server's history. A helper job that runs longer than a moment shows in the title row with its
+  seconds and *Cancel*, which takes the job off your ComfyUI and frees the document at once; `cancel_run` stops it
+  too, and a mask that still arrives after a Cancel is not applied.
+- **Fixed: GPT Image on Comfy Cloud failed about every second run.** The editor's random seed can be larger than the
+  Partner Node takes, and Comfy Cloud refused the workflow after the pictures were uploaded. The seed now goes inside
+  the node's range (GPT Image 2, 2.5 and 2.6).
+- **Fixed: Seedream 5.0 lite and pro on Comfy Cloud refused near-square and small crops.** At *Highres fix › Maximum* a
+  square crop went larger than the model takes (lite 16.8 MP, pro 4.6 MP), and a small crop on lite went under its
+  3.7 MP floor. The crop is now planned inside the model's own range; crops that fit before go as before.
+- **FLUX.1 Fill is no longer offered for Generate new** on Black Forest Labs, fal, Replicate and WaveSpeedAI: it is an
+  inpaint model whose endpoints require the picture and the mask, so those runs could only fail.
+- **Qwen Image 3.0 on Oxen.ai** sends Thinking off beside the prompt expansion that is off (Oxen's schema ties the two).
+- **Fixed: prompt rewriting with a local reasoning model could put the model's thoughts into the prompt** when the
+  answer was cut off inside its `<think>` block; such an answer is now an error that names the reason. A GPT-4 model
+  you added under *Settings › Language models* for OpenAI is no longer refused (it was sent a reasoning setting it
+  does not take).
+- **Boxes: an `@img` token in a box's description or text that names no reference layer now stops the run** before
+  anything is sent, as it does in the prompt (it went to the model as written, in a paid run).
+- **Workflow import: a setting wired through a Reroute or a bypassed node, or into several inputs, becomes a Settings
+  row for each input.** Before, such an input kept a link to the canvas node that a run never filled, and the recipe
+  failed on ComfyUI.
+- **ComfyUI window: *Save as new recipe* from another workflow tab starts from that graph alone.** It used to take the
+  open recipe's task, picture rules, model list, LoRA rows and row values along, which could leave the new recipe
+  unusable.
+- **Assistant: deleting a chat stops the answer that is still running in it**, and a deleted chat no longer comes
+  back in the list when that answer ends. Asking the assistant to describe the picture no longer shows
+  "Undo this turn" (nothing changed) and no longer takes the previous turn's undo away; a layer's role set by the
+  assistant is one undo step, not two.
+- **Assistant: clipping a layer you made to the layer below, or releasing it, now asks first**, as changing its
+  opacity or blend mode does. On a layer the assistant made itself it goes on without asking.
+
+## 0.1.57 - 2026-11-16
+
+- **Florence-2 as a helper model** (Microsoft, MIT): download it in *Settings › Helpers* (277 MB, every file checked by
+  its sha256); it runs in the helpers' process, on the graphics card where it can. New results, pastes, cut-outs and
+  reference images get a short name from what it sees ("Woman sitting on the hood of a blue car" instead of "Result 3")
+  a moment after they land: only a name that says nothing (Result, Paste, IMG_1234, image) is replaced, never one you
+  typed meanwhile, and the name is no undo step (*Name new layers automatically* turns it off). *Image › Describe
+  Selection* (and *in Detail*) puts a caption of the selection or the picture in a note to copy or use as the prompt;
+  Shift+click puts it into the prompt field. MCP `describe`, 124 tools.
+- **A Generate result is one undo step of its own**: Ctrl+Z takes exactly that result back, also when it lands after
+  you went on working and for each area's result, and Ctrl+Y brings it back. Before, Ctrl+Z took back whatever came
+  before the result (after a layers step, the result too). Each result takes one of the history's steps (30 by default).
+- **Split into layers through OpenRouter** for Seedream 5.5 (up to 32 layers and a base, with the count and Text
+  recognition). Written from OpenRouter's endpoint list and Image API guide, not run live: how the layers come back
+  through OpenRouter is not documented, and an answer with the picture only says so in red.
+- **Fixed: a Split into layers run was lost when its window reloaded or crashed during the run**: Scumble keeps the
+  base and every layer and opens them as a document of its own (at the base's size), the layers in one group.
+- **File › Open and `load_image` no longer send the file to the window in one message**: the window reads it from a
+  link only it can use, so opening a large PSD, TIFF or PNG no longer freezes the window (a 15k PSD was 1.8 s), files
+  over 2 GB open, and a missing file or a folder is reported in plain words.
+- **Fixed: a save while a layer was still uploading** named the layer's old file; it now waits for the upload.
+- **Fixed: a filter layer with a limit and a blend mode or opacity** whose filter changed nothing (untouched Curves,
+  for example) was blended with itself outside the limit in exports and runs; the screen was right.
+- Relight on the surface maps uses the depth map's normals where MoGe-2 saw no surface (the sky), as Wrap does.
+- *Settings › Helpers*: a *Deep paint normals* select picks MoGe-2 ViT-B or ViT-S.
+- A surface or depth map whose upload failed is stored again; a save says so instead of leaving the map out.
+- The Limit row's and Select range's bar keep a colour, tolerance or Invert you just changed when you drag it.
+- Comfy Cloud: LoRA rows kept for a recipe whose route takes no LoRAs give a plain status line, not a red one.
+- An ORA saved over by another program while it opens says "<name> changed on disk while it was opened; open it again".
+- A cancelled save reads as a plain line again, not as an error.
+- A document with a depth map no longer carries the model's raw numbers in its saved state (about 11 MB of text per
+  autosave; after *Depth from layer* on a large picture a save could refuse); files saved before shrink on the next save.
+- A mask made on a filter layer after a resize, turn, crop or extend is the picture's size again (it was squashed,
+  offset or the wrong shape, in exports and paid runs too).
+- After a crop, resize or extend, a Deep paint layer's paint is stored at once, so a crash right after no longer loses it.
+- Opening a document and opening, dropping or pasting a picture no longer mix layers when one starts while the other
+  is still loading.
+- A document with a Deep paint or LUT file that could not be read saves again (the layer stays, without that file).
+- Undoing Bold, Italic or a text edit right after typing shows the right text on the canvas and in exports.
+- The mask row's Apply and Remove buttons: an applied mask on a text layer stays applied after the next text edit.
+- A result that lands while you type in a layer's field or hold a slider in the layer list no longer takes that edit
+  back when you undo the result.
+- Split into layers on a very large picture (above about 268 MP) no longer loses the paid answer, and at 15k the
+  layers land without a 600 MB canvas per layer.
+- fal.ai, Replicate and WaveSpeedAI: the API key goes only to https status and result links on the provider's own
+  host; WaveSpeedAI's upload link gets the picture only over https and never to this machine or its network.
+- BFL, Magnific and ToAPIs: a paid job is no longer given up when the machine slept past the run's time or the network
+  was gone for a few seconds; a Cancel during the download says the job had finished and is charged.
+- Select range in Add mode with a range nothing matches leaves the selection's box as it was.
+- A 3D object or mannequin edit that would write a locked layer is refused before anything changes.
+- *Parameters* in the ComfyUI window: a row you untick keeps the recipe's value instead of the node's default.
+- A change made while a document was still settling after an open or a restore keeps the tab marked as changed, and
+  edits to plugin data alone (Boxes rows, 3D placements) mark it too, so closing it asks to save.
+- *View › Reload* pressed while the window is saving before closing no longer cuts that save short; *Settings ›
+  Rendering*'s Restart waits for a document save and asks first while a render on your ComfyUI runs.
+- *Clean up* in *Settings › Local files* keeps the files of an autosave the window could not restore, and stops when it
+  cannot read it.
+- A paid result brought back from an earlier session is deleted from its kept place only after its document is stored.
+- An assistant call that is refused no longer throws away your redo steps or leaves an empty undo step;
+  `add_surface_layer` is an undo step of its own.
+- Plugins: refreshing a filter layer after changing its mask, or a Deep paint layer after changing its pixels, stores it.
+- Saved assistant chats no longer change long text that only looks like a picture, and a chat whose screenshot file
+  is gone can go on.
+- A crafted PNG or ORA with an oversized palette or transparency chunk is refused instead of exhausting memory.
+
+- **Fixed: Comfy Cloud results opened as a new document instead of landing as a layer.** Comfy Cloud took the
+  job, but it now answers with job links Scumble's Cloud client sent no key to, so the first status read was refused
+  ("Missing or invalid API key"); the run gave up and the finished picture came back later as a document of its own.
+  Status reads now always go to cloud.comfy.org with the key, and the result lands on the layer stack again.
+- **Fixed: Seedream on OpenRouter refused about half of all runs** with "seed must be between -1 and 2147483647":
+  the editor's seed runs up to 4,294,967,295, and Seedream 5.5, 5.0 pro and 5.0 lite take half that. Their seed now
+  stays inside the model's range.
+- **Outpainting in one step**: tick *Generate the new border* in the Canvas tool, and applying an extend starts
+  Generate with your selected recipe on the new border. A recipe on an API provider asks first, since it is a paid
+  run; the result and the extend are one Ctrl+Z each. Agents use `extend_canvas` with `generate: true`.
+- **Scope and clipping warning**: a *Scope* section in the Image tab shows the live histogram of the visible picture
+  and how much of it is pure black or pure white. Alt+J (*View › Clipping Warning*) marks pure black blue and pure
+  white red on the screen while you grade; exports and the document are never touched.
+- **A frame from a video**: File › Open and a drop on the window take .mp4, .m4v, .webm and .mov files and show a
+  small player with a slider and one-frame steps; the frame you stop on becomes a new picture, a layer or a
+  reference layer at the video's own size. Videos the built-in player cannot decode (ProRes, some HEVC) are refused
+  with a plain line.
+- **Contact shadow** (Layer menu and a layer's right-click menu): a cut-out, a keyed subject or a pasted picture gets
+  a soft shadow of its own shape under it, darkest where it meets the ground and fading away from it. Distance,
+  softness, opacity and direction show live in a small dialog, a depth map fades the shadow where the ground lies
+  farther away, and it lands as an ordinary multiply layer in one undo step (MCP `contact_shadow`; 123 tools).
+- **Parameters in the ComfyUI window**: the window's bar has a *Parameters* list. Tick any input of the graph
+  (denoise, steps, a LoRA or ControlNet strength, a sampler, a text) and it becomes a row of the recipe's Settings
+  panel once you save; it starts with the value it had in ComfyUI, and unticking takes the row away.
+- **A posable mannequin** in the 3D object tool: a built-in figure about 1.75 m tall with seven base poses and
+  turnable joints, placed and lit like a 3D object, with its depth and an OpenPose bones layer as control layers.
+  The pose is saved with the document, and one undo takes an edit back, pose included (now also for other 3D
+  objects).
+
+## 0.1.56 - 2026-11-15
+
+- **Deep paint**: paint on the picture's surfaces. *Image › Surface Maps* splits the picture once into its light, its
+  reflections and its surface shapes, on your own computer (two models in Settings › Helpers: Marigold IID Lighting
+  and MoGe-2). On a *Deep paint layer* (Layer menu) what you paint lands under the picture's own light and keeps its
+  highlights; the eyedropper picks the surface's own colour, Fill and the bucket work on it, *Keep reflections* sets
+  how much shine stays, and a selection, a mask or the layer's Limit keep it in place. Where nothing is painted the
+  picture stays exactly as it was.
+- **Light brush**: *Layer › New Light Brush Layer* paints light where the brush goes; Relight layers on a picture with
+  surface maps light the picture's own colour and keep its reflections (the *Surface maps* switch). Without Depth
+  Anything downloaded, a picture with surface maps takes its depth map from them, so the light brush and Relight need
+  no second download. In deep shadows, where the surface maps' light is too dark to trust, Relight goes over smoothly
+  to its way without them, so shadows stay clean instead of speckled or coloured.
+- **Wrap onto Surface** (Layer menu): a logo, a pattern or a word laid round a curved surface such as a cup or a
+  bottle, under the picture's light, in perspective; drag the flat picture with the Transform tool and the wrap follows.
+  A large picture placed small keeps smooth edges.
+  The layer list's sparkle button holds the Deep paint layer, the light brush and Wrap.
+- Agents: `surface_maps`, `add_surface_layer`, `wrap_layer`, and `relight`'s `surface` (122 tools).
+- Seedream 5.5 runs on OpenRouter too (one key for many models; 1K, 1.5K and 2K, a transparent background on request,
+  up to ten pictures). Not run live yet.
+- **Gemini 4 Hydrogen for prompt upsampling**, on your Google key and on your OpenRouter key. It comes after Gemini 3.8 Flash in the list, so the model you have picked stays as it is.
+
+Fixes from a review of the whole code (54 defects, two of them able to lose or change your pixels):
+
+- **A layer copied, or an undo step taken, while the autosave stored a large layer keeps its pixels.** A Ctrl+J, or a reorder, delete or group followed by Ctrl+Z, during that upload left a layer that reopened with the picture from before your last stroke.
+- **Exports and runs now match the screen for a limited filter layer in a blend mode.** A filter layer with a Limit in Multiply, Screen, Overlay and the like darkened or lightened the picture where the Limit is 0 in a plain export, in the picture sent to a run and in frequency separation; a depth Limit without a depth map did so over the whole layer.
+- **Paid API runs on fal.ai, Replicate and WaveSpeedAI keep waiting through a network drop or a sleep of up to two minutes** instead of giving up on a finished, charged picture, and no longer ask the provider to stop it. Cancel during a WaveSpeedAI download says the job had already finished and is charged.
+- **Generate new keeps its new tab while the render still runs on your ComfyUI**, so the picture is not lost; a New that fails in a tab of its own says why in the tab you were on.
+- **Requests through curl on Windows check certificate revocation the way a browser does**, so they work behind company proxies and antivirus HTTPS scanning. Leftover upload files from a crash are cleaned from the temp folder at start.
+- **Split into layers works on large pictures**: a picture larger than 4096 x 4096 in area goes scaled down, and the layers land at your picture's size.
+- **Settings changed while settings.json was briefly unreadable no longer wipe your stored per-recipe values, LoRA rows, presets or plugin data**; a damaged settings file that cannot be moved aside no longer slows the app, and you are told about it. Imported brush tips survive a damaged brushes.json, and saving tips quickly one after another no longer loses one.
+- **Blur and the effects pack's Glass frost no longer make half-transparent pixels more opaque** (a 50 % area stays 50 %; opaque pictures are unchanged).
+- **Extend canvas keeps hidden layers**, moved with the picture, and its noise border is much faster on large pictures (only the new border gets noise).
+- Opening a picture into a tab that is still restoring its document now waits instead of mixing the two. A tab you edit right after opening or restoring it keeps its unsaved-changes marker.
+- Flatten, Merge into base, a bucket fill, the magic wand, grow, shrink, feather, invert and frequency separation no longer land an answer over a picture or selection that changed while they ran: they say so, and you run them again. Ctrl+Z pressed during a large bucket fill takes back the fill.
+- A click that moves nothing no longer adds an undo step and clears redo; undoing a text edit no longer also takes back the style changes and moves made before it. A second touch or pen contact no longer throws away the stroke in progress.
+- Apply mask on a text layer turns it into pixels, so a later text edit can no longer bring the hidden parts back.
+- A box description's `@img` reference keeps naming its picture when references are moved, hidden or deleted; Copy rows names From pictures by their `@img` number.
+- After an undo or redo while it ran, a relight through a provider hides the right relight layer, and a background removal or a pasted mask lands on its layer. Key screen on Auto asks for the screen colour when a layer's fill and its screen would disagree.
+- Picking another recipe while a ComfyUI run uploads no longer sends the other recipe's model files into the run. Save as new recipe never writes over a recipe file of yours with a similar name. The ComfyUI status no longer shows an error after an earlier, slower connect fails.
+- Krea 3 Edit on Comfy Cloud fits a slightly off-shape answer back onto the selection. A Split into layers run whose window reloaded no longer brings back only its base picture.
+- Importing a damaged or crafted .abr brush pack no longer freezes the window. A second question opened while a dialog is open no longer leaves the first one stuck over the editor. Closing a busy tab twice no longer puts it on Reopen Closed Tab twice. During a compare with only one result chosen, the middle of the view takes clicks again.
+- Selection by text, Selection → box and the sample colour probe use far less memory on large pictures; an Object intersect keeps the selection's true bounds.
+- 3D object: placing or editing an object is one undo step, and its preview no longer piles up GPU memory while you drag.
+- Assistant: the cost line counts cached tokens once and includes Gemini's thinking tokens, and "last turn" is that turn's cost; Undo this turn shows only under the turn it takes back; a chat deleted while its turn runs stays deleted; Stop during a question is no longer recorded as a decline; long chats keep less in memory and on disk.
+- A security update of a library the MCP server ships with (proxy-addr 2.0.8).
 
 ## 0.1.55 - 2026-11-12
 

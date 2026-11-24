@@ -1508,13 +1508,30 @@ JS = r"""
         return out;
     };
 
+    // during the read the relight layer is left out of the picture without a write to its eye (item 77,
+    // inpaint_relightstate.js): what an undo step pushed meanwhile would record keeps it shown
+    const uEnc0 = docU.encodeComposite;
+    let uDuringRead = null;
+    docU.encodeComposite = async function (opts) {
+        const live = docU.layers.find((l) => l.id === uFx.id);
+        if (!uDuringRead) uDuringRead = { visible: live && live.visible, shown: live && docU.shown(live), recorded: live && docU.snapshotLayer(live).visible };
+        return uEnc0.call(this, opts);
+    };
     // Run relight command with route magnific
-    const uRes = await commands.run("relight", {
-        doc: docU.id,
-        layer: uFx.id,
-        route: "magnific",
-        timeout: 60,
-    });
+    let uRes;
+    try {
+        uRes = await commands.run("relight", {
+            doc: docU.id,
+            layer: uFx.id,
+            route: "magnific",
+            timeout: 60,
+        });
+    } finally {
+        docU.encodeComposite = uEnc0;
+    }
+    check("u: during the read the relight layer keeps its eye, is not shown, and a step records it shown",
+        !!uDuringRead && uDuringRead.visible === true && uDuringRead.shown === false && uDuringRead.recorded === true, uDuringRead);
+    check("u: after the read no layer is left hidden for it", docU.relightState.hidden.size === 0, Array.from(docU.relightState.hidden.keys()));
 
     check("u: relight command succeeded", !!uRes && uRes.route === "magnific", uRes);
     check("u: landed layer returned", !!(uRes && uRes.layer));
@@ -1626,6 +1643,48 @@ JS = r"""
         !!uS2 && uS2.width === 2048 && uS2.height === 512 && qOff <= 1.5, { q1, q2 });
     check("u: the first render's relit layer is shown again after the second read", docU.layers.some((l) => l.id === landedId && l.visible));
     notes.u = { tbBase, tbLand, sent: uS1 && [uS1.width, uS1.height], answer: uA1 && [uA1.width, uA1.height], q1, q2, leftBaseU, leftShownU };
+
+    // without detail restoration (the review of 2026-11-16, relight-whole-full-canvas-15k-and-huge): the picture is read
+    // at the size it is sent at, the answer lands at its own size over the whole picture, and no canvas of the picture's
+    // size is made on the way (tiles; the canvas backend's own read is its whole canvas anyway)
+    {
+        await commands.run("relight", { doc: docU.id, layer: uFx.id, detail: false });
+        const made = [];
+        const ce0 = document.createElement;
+        document.createElement = function (tag, ...rest) { const el = ce0.call(this, tag, ...rest); if (String(tag).toLowerCase() === "canvas") made.push(el); return el; };
+        const nSent = uSent.length;
+        host.relightSend = async (req, token) => {
+            const image = req && req.image ? req.image.slice() : null;
+            const out = await uSend0.call(host, req, token);
+            uSent.push({ image, answer: out && out.bytes ? out.bytes.slice() : null });
+            return out;
+        };
+        let uRes3 = null;
+        try {
+            uRes3 = await commands.run("relight", { doc: docU.id, layer: uFx.id, route: "magnific", timeout: 60 });
+        } finally {
+            host.relightSend = uSend0;
+            document.createElement = ce0;
+        }
+        const L3 = uRes3 && uRes3.layer && docU.layers.find((l) => l.id === uRes3.layer.id);
+        const uS3 = uSent[nSent] && uSent[nSent].image ? await decode(new Blob([uSent[nSent].image])) : null;
+        const q3 = quadU(uS3);
+        const q3Off = q1.length === 4 && q3.length === 4 ? Math.max(...q1.map((v, i) => Math.abs(v - q3[i]))) : Infinity;
+        check("u (no detail): the picture went at 2048 x 512, the same picture as with detail (four band means within 2 levels)",
+            !!uS3 && uS3.width === 2048 && uS3.height === 512 && q3Off <= 2, { size: uS3 && [uS3.width, uS3.height], q1, q3 });
+        check("u (no detail): the answer lands at its own size (1024 x 256) over the whole picture",
+            !!L3 && L3.x === 0 && L3.y === 0 && L3.w === uW && L3.h === uH && L3.px.width === 1024 && L3.px.height === 256,
+            L3 && { x: L3.x, y: L3.y, w: L3.w, h: L3.h, pw: L3.px.width, ph: L3.px.height });
+        const big = made.filter((c) => c.width * c.height >= uW * uH).map((c) => [c.width, c.height]);
+        check("u (no detail): no canvas of the picture's size on the way (tiles)", !docU.tileMode || big.length === 0, { big, tiles: docU.tileMode, made: made.length });
+        const at3 = docU.layers.findIndex((l) => l.id === L3.id);
+        const px3 = docU.flattenToCanvas({ forRun: true, upTo: at3 + 1 }).getContext("2d").getImageData(0, 0, uW, uH).data;
+        const lr3 = bandMean(px3, uW, 10, uH - 10, 10, 400) / Math.max(1, bandMean(px3, uW, 10, uH - 10, uW - 400, uW - 10));
+        check("u (no detail): the landed layer shows the mock's light (left over 1.2 x the right)", lr3 > 1.2, lr3);
+        await docU.undoStep();
+        await docU.undoStep();
+        notes.uNoDetail = { q3, lr3, big };
+    }
 
     // Clean up docU and restore settings/keys
     await commands.run("close_document", { doc: docU.id, force: true });
@@ -1895,6 +1954,31 @@ JS = r"""
         } finally {
             host.relightSend = zbSaved;
             host.setRelightSettings({ light_type: undefined });   // the profile ends as it began: no pick
+        }
+    }
+    // review_full_2026-11-12 relight-depth-key/relight-whole-stale-layer-object: an undo of a layers step while a
+    // generative route waits rebuilds every layer object; the landing hides the live relight filter layer, not the one
+    // handed in, or the relight lands twice on the screen and in exports
+    {
+        const zsSaved = host.relightSend;
+        try {
+            const ans = document.createElement("canvas"); ans.width = zW; ans.height = zH;
+            const ax = ans.getContext("2d"); ax.fillStyle = "#c08040"; ax.fillRect(0, 0, zW, zH);
+            const ansBytes = new Uint8Array(await (await new Promise((r) => ans.toBlob(r, "image/png"))).arrayBuffer());
+            const zIn = docZ.layers.find((l) => l.id === zFx.id);
+            zIn.visible = true; zIn.params.route = "fal-bria";
+            host.relightSend = async () => {
+                docZ.applySnapshot(docZ.snapshot({ kind: "layers" }));   // what an undo of a layers step does meanwhile
+                return { bytes: ansBytes, mime: "image/png", seed: 7 };
+            };
+            let zsErr = null, zsRes = null;
+            try { zsRes = await host.relightWhole(docZ, zIn, { route: "fal-bria" }); } catch (e) { zsErr = String(e && e.message); }
+            const liveFx = docZ.layers.find((l) => l.id === zFx.id);
+            check("z: a relight landing after a layers undo hides the live relight layer",
+                !zsErr && !!zsRes && !!zsRes.layer && liveFx !== zIn && liveFx.visible === false && !!(liveFx.params.last && liveFx.params.last.seed === 7),
+                { err: zsErr, rebuilt: liveFx !== zIn, visible: liveFx && liveFx.visible, last: liveFx && liveFx.params.last });
+        } finally {
+            host.relightSend = zsSaved;
         }
     }
     await commands.run("close_document", { doc: docZ.id, force: true });
@@ -2445,11 +2529,12 @@ async def run_cdp(cdp, doc_path, mock, scratch_dir=None):
         print("[FAIL] no result from JS evaluate")
         return False
     fails = val.get("fails", [])
-    # case u from the mock's side: the render and the second render each sent the picture at 2048 x 512
+    # case u from the mock's side: the render, the second render and the one without detail each sent the picture at
+    # 2048 x 512
     sent = [[p.get("dims") for p in (c.get("pictures") or []) if p.get("field") == "image"]
             for c in mock.all_calls() if c.get("method") == "POST" and c.get("path", "").split("?")[0] == "/v1/ai/image-relight"]
-    if sent != [[[2048, 512]], [[2048, 512]]]:
-        fails.append(f"u: the mock's record of relight requests: {sent} (expected two, each picture 2048 x 512)")
+    if sent != [[[2048, 512]], [[2048, 512]], [[2048, 512]]]:
+        fails.append(f"u: the mock's record of relight requests: {sent} (expected three, each picture 2048 x 512)")
     for f in fails:
         print(f"[FAIL] {f}")
     if val.get("notes"):

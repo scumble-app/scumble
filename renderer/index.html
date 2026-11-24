@@ -119,10 +119,12 @@
           <option value="cpu">CPU</option>
         </select></label>
         <label class="shell-field">Object tool <select id="set-helpers-sam2"></select></label>
+        <label class="shell-field" title="The MoGe-2 model Compute Surface Maps uses for Deep paint's normals">Deep paint normals <select id="set-helpers-normals"></select></label>
       </div>
       <div class="shell-row"><span class="shell-note" id="set-helpers-dir" title=""></span><button id="set-helpers-browse" type="button">Change folder ...</button><button id="set-helpers-default" type="button">App folder</button><button id="set-helpers-open" type="button">Open folder</button><button id="set-helpers-scan" type="button" title="Walk the folder once: ONNX files under any name or in a Hugging Face layout are linked, weights in other formats are reported per model.">Scan folder</button></div>
       <p id="set-helpers-scan-note" class="shell-help"></p>
       <div id="set-helpers-models"></div>
+      <div class="shell-row"><label class="shell-check" title="New results, pastes, cutouts and reference images get a short name from Florence-2's caption of them, a moment after they land. A name you typed is never replaced."><input id="set-helpers-autoname" type="checkbox"> Name new layers automatically</label><span id="set-helpers-autoname-note" class="shell-note"></span></div>
       <div class="shell-provider" id="set-hf-row">
         <span>Hugging Face token</span>
         <input id="set-hf-token" type="password" placeholder="hf_... (only for gated models such as RMBG-2.0)" autocomplete="off" spellcheck="false">
@@ -131,16 +133,19 @@
         <span id="set-hf-state" class="shell-key-state"></span>
       </div>
       <p id="set-helpers-note" class="shell-help"></p>
-      <p class="shell-help">The object tool (O), layer cutouts and the Remove tool (Shift+J) run these models inside the app through ONNX Runtime, no ComfyUI needed. Point the folder at a ComfyUI <code>models</code> folder to share the files: it is scanned at once, every ONNX file it holds for one of these models is linked whatever its name or subfolder, and downloads go to its <code>onnx</code> subfolder. The PyTorch weights the ComfyUI nodes use (<code>.safetensors</code>, <code>.pt</code>, <code>.pth</code>) are reported but cannot be loaded here; the ONNX download stays necessary for those. Selection by text (SAM3) still runs on the server.</p>
+      <p class="shell-help">The object tool (O), layer cutouts and the Remove tool (Shift+J) run these models inside the app through ONNX Runtime, no ComfyUI needed. Point the folder at a ComfyUI <code>models</code> folder to share the files: it is scanned at once, every ONNX file it holds for one of these models is linked whatever its name or subfolder, and downloads go to its <code>onnx</code> subfolder. The PyTorch weights the ComfyUI nodes use (<code>.safetensors</code>, <code>.pt</code>, <code>.pth</code>) are reported but cannot be loaded here; the ONNX download stays necessary for those. Florence-2 describes pictures: it names new results, pastes, cutouts and reference images, and answers <em>Image › Describe Selection</em> (Shift+click puts the text into the prompt field). Selection by text (SAM3) still runs on the server.</p>
     </section>
     <section>
       <h3>Assistant</h3>
       <div class="shell-row">
         <label for="set-as-keep">Keep the last</label><input id="set-as-keep" type="number" min="1" max="200" step="1" style="width:5em"><span class="shell-note">chats</span>
-        <label for="set-as-steps">at most</label><input id="set-as-steps" type="number" min="1" max="100" step="1" style="width:5em"><span class="shell-note">tool calls per turn</span>
+        <label for="set-as-steps">at most</label><input id="set-as-steps" type="number" min="1" max="1000" step="1" style="width:5em"><span class="shell-note">tool calls per turn</span>
+      </div>
+      <div class="shell-row">
+        <label for="set-as-runs">Approve everything starts at most</label><input id="set-as-runs" type="number" min="0" max="1000" step="1" style="width:5em"><span class="shell-note">paid or queued runs per turn, then it asks</span>
       </div>
       <div class="shell-row"><button id="set-as-reset" type="button">Delete all assistant data ...</button><span id="set-as-note" class="shell-note"></span></div>
-      <p class="shell-help">The chat assistant keeps its chats and their screenshots under <code>assistant/</code> in the app data folder, one file per chat. Deleting removes every chat and its screenshots, the dates of the privacy notices, the assistant's settings and its lines in the app log. <strong>Your API keys stay</strong>: they belong to <em>API providers</em> above.</p>
+      <p class="shell-help">The chat assistant keeps its chats and their screenshots under <code>assistant/</code> in the app data folder, one file per chat. Deleting removes every chat and its screenshots, the dates of the privacy notices, the assistant's settings and its lines in the app log. <strong>Your API keys stay</strong>: they belong to <em>API providers</em> above. <em>Approve everything</em> is a switch under the chat: it lets the assistant run every call of that chat without asking, and is off again in a new chat.</p>
     </section>
     <section id="set-appearance">
       <h3>Appearance</h3>
@@ -183,14 +188,14 @@
       <h3>Updates</h3>
       <div class="shell-row"><label class="shell-check"><input id="set-update-auto" type="checkbox"> Check for updates at start</label><button id="set-update-check" type="button">Check now</button><button id="set-update-install" type="button" hidden>Restart and install</button><span id="set-update-note" class="shell-note"></span></div>
       <pre id="set-update-notes" class="shell-notes" hidden></pre>
-      <p id="set-update-help" class="shell-help">Updates come from the GitHub releases of <code>DenRakEiw/scumble</code>. A new version is downloaded in the background and installed when you restart from here, or on the next quit. Nothing is sent to GitHub apart from the version request.</p>
-      <p id="set-update-help-notify" class="shell-help" hidden>This copy does not update itself: Scumble tells you when a new version is out, and Download opens its page in the GitHub releases of <code>DenRakEiw/scumble</code>. Nothing is sent to GitHub apart from the version request.</p>
+      <p id="set-update-help" class="shell-help">Updates come from the GitHub releases of <code>scumble-app/scumble</code>. A new version is downloaded in the background and installed when you restart from here, or on the next quit. Nothing is sent to GitHub apart from the version request.</p>
+      <p id="set-update-help-notify" class="shell-help" hidden>This copy does not update itself: Scumble tells you when a new version is out, and Download opens its page in the GitHub releases of <code>scumble-app/scumble</code>. Nothing is sent to GitHub apart from the version request.</p>
     </section>
     <section>
       <h3>About</h3>
       <img id="set-about-mascot" src="mascot.svg" alt="Scumble's mascot" draggable="false">
       <p id="set-about" class="shell-help"></p>
-      <p class="shell-help">Scumble is free software under the GNU General Public License v3.0, source at <a id="set-about-repo" href="#">github.com/DenRakEiw/scumble</a>. The editor is the same code as the ComfyUI node Inpaint Canvas.</p>
+      <p class="shell-help">Scumble is free software under the GNU General Public License v3.0, source at <a id="set-about-repo" href="#">github.com/scumble-app/scumble</a>. The editor is the same code as the ComfyUI node Inpaint Canvas.</p>
       <div class="shell-row"><a id="set-about-star" href="#">&#x2B50; Star on GitHub</a><a id="set-about-share" href="#">&#x2197; Share the project</a></div>
       <div id="set-about-share-row" class="shell-row" hidden><button id="set-share-copy" type="button">Copy link</button><span id="set-share-targets"></span><span id="set-share-note" class="shell-note"></span></div>
     </section>

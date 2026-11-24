@@ -92,7 +92,20 @@ contextBridge.exposeInMainWorld("scumble", {
         saveFinish: (args) => ipcRenderer.invoke("file:saveFinish", args),
         saveAbort: (args) => ipcRenderer.invoke("file:saveAbort", args),
         read: (file) => ipcRenderer.invoke("file:read", file),
+        // a path as a token and URL (electron/main/grantedfiles.js): { name, path, size, token, url }; the window fetches
+        // `url` into a File (renderer/grantfile.js) and releases the token
+        grant: (file) => ipcRenderer.invoke("file:grant", file),
+        release: (token) => ipcRenderer.invoke("file:release", token),
+        // File › Open on a picture or a layered file: { name, path, size, token, url } (or { name, path, error }), no bytes
         onOpened: (cb) => on("file:opened", cb),
+        // File › Open on a video (electron/main/videofiles.js): { name, path, token, url }, no bytes; the frame picker
+        // plays `url` and releases the token when it closes
+        onOpenedVideo: (cb) => on("file:openedVideo", cb),
+        releaseVideo: (token) => ipcRenderer.invoke("file:releaseVideo", token),
+        // the videoframe gate, dev builds only (main registers it unpackaged): File › Open's route for a fixture
+        testOpenVideo: (name) => ipcRenderer.invoke("file:testOpenVideo", name),
+        // the openfile gate and the Ctrl+O measurement, dev builds only: File › Open's route for a path
+        testOpen: (file) => ipcRenderer.invoke("file:testOpen", file),
     },
     // .scumble documents (electron/main/documents.js): main writes and reads the file, streamed into the mirror
     documents: {
@@ -196,7 +209,7 @@ contextBridge.exposeInMainWorld("scumble", {
         scan: () => ipcRenderer.invoke("helpers:scan"),
         browseDir: () => ipcRenderer.invoke("helpers:browseDir"),
         openFolder: () => ipcRenderer.invoke("helpers:openFolder"),
-        download: (id) => ipcRenderer.invoke("helpers:download", id),
+        download: (id, opts) => ipcRenderer.invoke("helpers:download", id, opts),
         cancel: (id) => ipcRenderer.invoke("helpers:cancel", id),
         remove: (id) => ipcRenderer.invoke("helpers:remove", id),
         free: () => ipcRenderer.invoke("helpers:free"),
@@ -206,6 +219,11 @@ contextBridge.exposeInMainWorld("scumble", {
         inpaint: (req) => ipcRenderer.invoke("helpers:inpaint", req),
         warmInpaint: (req) => ipcRenderer.invoke("helpers:warmInpaint", req),
         depth: (req) => ipcRenderer.invoke("helpers:depth", req),
+        intrinsic: (req) => ipcRenderer.invoke("helpers:intrinsic", req),
+        normals: (req) => ipcRenderer.invoke("helpers:normals", req),
+        // Florence-2 (item 62): a caption of RGBA 768², stopped by cancelDescribe(jobId)
+        describe: (req) => ipcRenderer.invoke("helpers:describe", req),
+        cancelDescribe: (jobId) => ipcRenderer.invoke("helpers:cancelDescribe", jobId),
         onProgress: (cb) => on("helpers:progress", cb),
         // { kind, cause, message } once, when SAM2, matting and depth fall back to main's thread for the session
         onNotice: (cb) => on("helpers:notice", cb),
@@ -247,6 +265,7 @@ contextBridge.exposeInMainWorld("scumble", {
         send: (text) => ipcRenderer.invoke("assistant:send", { text }),
         stop: () => ipcRenderer.invoke("assistant:stop"),
         answer: (call, allow) => ipcRenderer.invoke("assistant:answer", { call, allow }),
+        approveAll: (on) => ipcRenderer.invoke("assistant:approveAll", { on: on === true }),
         reset: (opts) => ipcRenderer.invoke("assistant:reset", opts || {}),
         state: () => ipcRenderer.invoke("assistant:state"),
         models: () => ipcRenderer.invoke("assistant:models"),

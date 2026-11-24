@@ -1651,6 +1651,28 @@ async function retouchRouteCases(js) {
             }
         }
         {
+            // (review 2026-11-16, nice) the same mid-call recovery with the rows as a raw SharedArrayBuffer (Px accepts one):
+            // the rest of the rows go to the JS twin as views (it threw on rgba.buffer), and the twin takes one itself
+            const p = K.rustPx();
+            const sab = new SharedArrayBuffer(larInit.length);
+            new Uint8Array(sab).set(larInit);
+            const origIn = p._in;
+            let copies = 0, err = null;
+            p._in = function (arena, src, bytes) {
+                if (src && src.buffer === sab) { copies++; if (copies === 2) return this.alloc(0xffff0000); }
+                return origIn.call(this, arena, src, bytes);
+            };
+            try { K.limitAlphaRows(sab, rtdMap, 16, 16, larXf, 0, 0, larW, larH, rtdLim, rtdSnap, rtdGuide, null); } catch (e) { err = e; }
+            const sab2 = new SharedArrayBuffer(larInit.length);
+            new Uint8Array(sab2).set(larInit);
+            let err2 = null;
+            try { js.limitAlphaRows(sab2, rtdMap, 16, 16, larXf, 0, 0, larW, larH, rtdLim, rtdSnap, rtdGuide, null); } catch (e) { err2 = e; }
+            if (err || err2 || !eqBytes(new Uint8Array(sab), want.lar) || !eqBytes(new Uint8Array(sab2), want.lar)) {
+                ok = false;
+                detail = `limitAlphaRows on a SharedArrayBuffer: ${err || err2 || firstDiff(new Uint8Array(sab), want.lar)}`;
+            }
+        }
+        {
             const p = K.rustPx(), i0 = K.pxInstances();
             p.guidedFar = function () { return this.alloc(0xffff0000); };
             const got = K.guidedFar(gfRaw, 16, 12, gfGrey, 32, 24, 2, 1e-3, -10, 10);
@@ -5231,6 +5253,18 @@ async function pngCases(ref, label, js) {
 async function pngPartCases(px, label, js) {
     const zlib = require("node:zlib");
     const png = await import(pathToFileURL(path.join(ROOT, "renderer", "editor", "inpaint_png.js")).href);
+    {   // a PLTE / tRNS header claiming gigabytes is refused before anything is allocated for it
+        let said = "";
+        for (const [code, kind] of [[[80, 76, 84, 69], "PLTE"], [[116, 82, 78, 83], "tRNS"]]) {
+            const b = new Uint8Array(41), dv = new DataView(b.buffer);
+            b.set([137, 80, 78, 71, 13, 10, 26, 10]); dv.setUint32(8, 13); b.set([73, 72, 68, 82], 12);
+            dv.setUint32(16, 20000); dv.setUint32(20, 20000); b[24] = 8; b[25] = 3;
+            dv.setUint32(33, 0x70000000); b.set(code, 37);
+            try { await png.readPng(new Blob([b]), { onRows: async () => {} }); said += `${kind}: read; `; }
+            catch (e) { if (!/damaged/.test(e.message)) said += `${kind}: ${e.message}; `; }
+        }
+        check(`${label} readPng refuses a PLTE / tRNS chunk longer than the spec allows`, !said, said);
+    }
     const w = 700, rows = [5, 1, 64, 30];
     const total = rows.reduce((a, b) => a + b, 0);
     const src = randomRGBA(w, total, 21);

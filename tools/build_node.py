@@ -40,24 +40,24 @@ FILES = [
     "inpaint_canvas.js", "inpaint_filters.js", "inpaint_filters_gl.js", "inpaint_curves.js", "inpaint_rangebar.js", "inpaint_weights.js", "inpaint_maps.js", "inpaint_limit.js",
     "inpaint_text.js", "inpaint_raster.js", "inpaint_export.js", "inpaint_worker.js",
     "inpaint_compositor.js", "inpaint_brushes.js", "inpaint_pixels.js", "inpaint_resample.js", "inpaint_tiles.js", "inpaint_arena.js", "inpaint_pool.js", "inpaint_png.js", "inpaint_bands.js", "inpaint_boxstack.js", "inpaint_stroke.js", "inpaint_tippicker.js", "inpaint_remove.js", "inpaint_liquify.js",
-    "inpaint_jobs.js", "inpaint_encode.js", "inpaint_upload.js", "inpaint_modal.js", "inpaint_layered.js", "inpaint_tiff.js", "inpaint_theme.js", "inpaint_depth.js", "inpaint_edges.js", "inpaint_depthfx.js", "inpaint_haze.js", "inpaint_grade.js", "inpaint_wheels.js", "inpaint_adjustments.js", "inpaint_lensblur.js", "inpaint_relight.js", "edgefit.js",
+    "inpaint_jobs.js", "inpaint_encode.js", "inpaint_upload.js", "inpaint_modal.js", "inpaint_layered.js", "inpaint_tiff.js", "inpaint_theme.js", "inpaint_depth.js", "inpaint_surface.js", "inpaint_surfacefx.js", "inpaint_wrap.js", "inpaint_shadow.js", "inpaint_edges.js", "inpaint_depthfx.js", "inpaint_haze.js", "inpaint_grade.js", "inpaint_wheels.js", "inpaint_adjustments.js", "inpaint_lensblur.js", "inpaint_relight.js", "edgefit.js",
     "reftokens.js", "prompt_field.js", "blend_modes.js", "inpaint_status.js", "inpaint_progress.js", "inpaint_sizelimit.js", "inpaint_areas.js", "inpaint_parts.js",
-    "inpaint_platform.js", "inpaint_consts.js", "inpaint_orient.js", "inpaint_shaders.js", "inpaint_dom.js", "inpaint_mesh.js", "inpaint_backends.js", "inpaint_style.js", "inpaint_strokebuf.js", "inpaint_load.js",
+    "inpaint_platform.js", "inpaint_consts.js", "inpaint_orient.js", "inpaint_shaders.js", "inpaint_dom.js", "inpaint_mesh.js", "inpaint_meshwarp.js", "inpaint_backends.js", "inpaint_style.js", "inpaint_strokebuf.js", "inpaint_load.js",
     "inpaint_ed_tips.js", "inpaint_ed_heal.js", "inpaint_ed_liquify.js", "inpaint_ed_shape.js",
     "inpaint_ed_select.js", "inpaint_ed_stack.js", "inpaint_ed_segment.js", "inpaint_ed_masks.js",
     "inpaint_ed_geometry.js", "inpaint_ed_pointer.js",
     "inpaint_ed_depth.js", "inpaint_ed_filters.js",
-    "inpaint_ed_history.js", "inpaint_ed_persist.js",
+    "inpaint_ed_history.js", "inpaint_history.js", "inpaint_selection.js", "inpaint_docmaps.js", "inpaint_relightstate.js", "inpaint_ed_persist.js",
     "inpaint_ed_export.js", "inpaint_ed_open.js", "inpaint_ed_strokes.js",
     "inpaint_ed_display.js", "inpaint_ed_composite.js", "inpaint_ed_match.js", "inpaint_ed_draw.js", "inpaint_ed_relight.js",
-    "inpaint_ed_chrome.js", "inpaint_ed_view.js", "inpaint_ed_refs.js",
-    "inpaint_ed_panels.js", "inpaint_ed_layers.js", "inpaint_ed_histpanel.js", "inpaint_ed_text.js",
+    "inpaint_ed_chrome.js", "inpaint_ed_view.js", "inpaint_ed_refs.js", "inpaint_ed_shadow.js",
+    "inpaint_ed_panels.js", "inpaint_ed_layers.js", "inpaint_ed_histpanel.js", "inpaint_ed_text.js", "inpaint_ed_scope.js",
     "boxes.js", "boxes_format.js", "boxes_tool.js", "boxes_model.js", "inpaint_boxes.js",
     "px/kernels_js.js", "px/kernels.js", "px/px.js",
 ]
 BINARIES = ["px/px.wasm"]
 NODE_OWN = ["host.js", "inpaint_node.js", "inpaint_bridge.js"]
-HEADER = "// Generated from DenRakEiw/scumble renderer/editor/{name} by tools/build_node.py. Do not edit here: edit it in the app repo and build.\n"
+HEADER = "// Generated from scumble-app/scumble renderer/editor/{name} by tools/build_node.py. Do not edit here: edit it in the app repo and build.\n"
 DEV_MARK = "> **js/ is generated**"
 
 
@@ -240,7 +240,7 @@ def main():
         dev_path = os.path.join(args.node, "DEVELOPMENT.md")
         dev = read(dev_path)
         line = (f"{DEV_MARK} (build {digest} from scumble {app_revision()}): every file in js/ except host.js, "
-                "inpaint_node.js and inpaint_bridge.js comes from `renderer/editor/` in DenRakEiw/scumble through its "
+                "inpaint_node.js and inpaint_bridge.js comes from `renderer/editor/` in scumble-app/scumble through its "
                 "`tools/build_node.py`. Edit the editor there, build, commit both repos.\n")
         lines = dev.split("\n")
         lines = [l for l in lines if not l.startswith(DEV_MARK)]

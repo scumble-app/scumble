@@ -633,6 +633,22 @@ function renderHelpers(status) {
         ui.helpersSam2.appendChild(o);
     }
     ui.helpersSam2.value = st.sam2 || (sam2s[0] && sam2s[0].id) || "";
+    // Deep paint's normal model (MoGe-2 ViT-B or ViT-S): the chosen one when it is downloaded (host.surfaceModels),
+    // else the first downloaded, which is what the select shows then
+    const normals = (st.models || []).filter((m) => m.kind === "normals");
+    ui.helpersNormals.innerHTML = "";
+    for (const m of normals) {
+        const o = document.createElement("option");
+        o.value = m.id; o.textContent = m.label + (m.present ? "" : " (not downloaded)");
+        ui.helpersNormals.appendChild(o);
+    }
+    const normalsIn = normals.filter((m) => m.present);
+    ui.helpersNormals.value = (normalsIn.find((m) => m.id === st.normals) || normalsIn[0] || normals.find((m) => m.id === st.normals) || normals[0] || { id: "" }).id;
+    // Florence-2's names for new layers (item 62): offered once the model is there, on unless turned off
+    const vlm = (st.models || []).find((m) => m.kind === "vlm" && m.present);
+    ui.helpersAutoName.checked = !!vlm && st.autoName !== false;
+    ui.helpersAutoName.disabled = !vlm;
+    ui.helpersAutoNameNote.textContent = vlm ? `with ${vlm.label}` : "needs Florence-2 (download it above)";
     ui.helpersDir.textContent = (st.dir || "") + (st.isComfyDir ? " (ComfyUI models folder, downloads go to onnx/)" : st.isDefaultDir ? " (app folder)" : "");
     ui.helpersDir.title = st.downloadDir || "";
     ui.helpersDefault.disabled = !!st.isDefaultDir;
@@ -655,7 +671,7 @@ function renderHelpers(status) {
         row.className = "shell-model";
         const name = document.createElement("span");
         name.textContent = m.label;
-        name.title = `${({ sam2: "objects (SAM2)", matting: "background removal", inpaint: "the Remove tool (inpainting)", depth: "depth maps (Select by depth, Limit by depth)" })[m.kind] || m.kind} · ${m.source} · ${m.license}`;
+        name.title = `${({ sam2: "objects (SAM2)", matting: "background removal", inpaint: "the Remove tool (inpainting)", depth: "depth maps (Select by depth, Limit by depth)", intrinsic: "Deep paint: the picture's colour, light and reflections", normals: "Deep paint: surface normals and shape", vlm: "captions: names for new layers, Describe selection" })[m.kind] || m.kind} · ${m.source} · ${m.license}`;
         row.appendChild(name);
         const info = document.createElement("span");
         info.className = "shell-model-info";
@@ -706,10 +722,28 @@ function renderHelpers(status) {
             btn.textContent = "Download";
             btn.addEventListener("click", async () => {
                 delete downloadErrors[m.id];
+                // a model with licence terms (a set's `terms`): its paragraph first, accepted once per terms version
+                let accept = null;
+                if (m.terms && m.termsText && !m.termsAccepted) {
+                    const links = (m.terms.links || []).filter((l) => l && l.url);
+                    for (;;) {
+                        const i = await dialogs.ask({
+                            title: `${m.label}: licence`, message: m.termsText,
+                            detail: links.map((l) => `${l.label}: ${l.url}`).join("\n"),
+                            buttons: ["Accept and download", ...(links.length ? ["Read the licence"] : []), "Cancel"],
+                            // Enter does not accept a licence: the default is Read (or Cancel)
+                            defaultId: 1, cancelId: links.length ? 2 : 1,
+                        });
+                        if (links.length && i === 1) { window.scumble.openExternal(links[0].url); continue; }
+                        if (i !== 0) return;
+                        break;
+                    }
+                    accept = m.terms.version;
+                }
                 btn.disabled = true;
                 try {
                     renderHelpers(await window.scumble.helpers.status());
-                    const r = await window.scumble.helpers.download(m.id);
+                    const r = await window.scumble.helpers.download(m.id, accept != null ? { acceptTerms: accept } : undefined);
                     if (r) renderHelpers(r);
                 } catch (e) {
                     downloadErrors[m.id] = String(e.message || e);
@@ -881,7 +915,8 @@ async function openSettings() {
     ui.setUndoMB.value = depth.mb;
     const as = shellState.settings.assistant || {};
     ui.setAsKeep.value = Math.max(1, Math.round(Number(as.keepChats) || 20));
-    ui.setAsSteps.value = Math.max(1, Math.round(Number(as.maxSteps) || 25));
+    ui.setAsSteps.value = Math.max(1, Math.round(Number(as.maxSteps) || 100));
+    ui.setAsRuns.value = Number.isFinite(Number(as.autoRuns)) && as.autoRuns != null ? Math.min(1000, Math.max(0, Math.round(Number(as.autoRuns)))) : 30;
     ui.setAsNote.textContent = "";
     await renderTileMode();
     refreshGpuMemory();   // not awaited (P18): the card's read starts nvidia-smi or a PowerShell counter

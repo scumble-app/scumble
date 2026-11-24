@@ -81,6 +81,14 @@ Test with real runs: start `./node_modules/.bin/electron . --remote-debugging-po
   canvas with pixels that are not opaque can differ by a level from a read of the whole canvas (measured 2026-09-28,
   286 of 108k bytes, only where alpha < 255; 0 on tiles): an expectation for such a picture is built from the reader
   the tool uses (`brushSource("all").bytes`), as the move step's case 15 does.
+  `node tools/deeppaint_helpers_test.js <modelsDir> [--cpu]` runs Deep paint's decomposition set and MoGe-2 normal
+  (`onnx/intrinsic/` and the registry names in the folder) on a synthetic lit ball: the registry rows, the size
+  refusals, the answers' sense, the seed's determinism, an odd size, every answer the same bytes in the helpers' process
+  and on this thread (DirectML about 0.1 s warm at 512 x 384, the CPU 19 s).
+  Gate `deeppaint` (`tools/deeppaint_test.py`) is the Deep paint layer on synthetic maps (SP4-SP7 of
+  docs/PLAN_SURFACE_PAINT.md: the formula, the GPU and its CPU twin, geometry, storage, strokes and the live stroke, the
+  eyedropper's surface colour, Fill and the bucket, relight on the surface maps and the light brush, Wrap); gate `wrap`
+  (`node tools/wrap_test.js`) is the arc-length unwrap in plain Node (flat, scaled, turned, a cylinder within a pixel).
   `node tools/helpers_test.js` runs the ONNX modules without Electron (LaMa in its own process too); it needs the
   model files, a missing one is skipped. With `--process` (U1) it runs the jobs through the helpers' process and the
   main-thread engine and requires the same bytes, then the kill, the deaths, the fallback and the idle unload
@@ -157,8 +165,8 @@ Test with real runs: start `./node_modules/.bin/electron . --remote-debugging-po
   `wand_and_bucket_flood_a_region_not_the_image` require `sel_combine` calls on tiles while the route is on Rust
   (`InpaintEditor.pxCalls`). `px_jobs.py` times the window's combine per row (`combine`, `combineN` in the JSON) and
   checks the route ran; `ab_median.py` takes `combine` as the `selCombine` route's kernel row and prints "not touched by
-  the route" for a row whose combine ran in neither arm. The `depth` gate has no script of its own (`docs/BUGS.md`):
-  run `node tools/depth_test.js` in its place.
+  the route" for a row whose combine ran in neither arm. The `depth` gate is `node tools/depth_test.js` (plain Node, no
+  app; it had no rule in `run_gates.sh` until 2026-11-18 and could only fail).
   W1 (the PNG writer's filter choice in SIMD lanes, `crates/px/src/png.rs` `row_filter` / `lanes`, no ABI change):
   `node tools/px_test.js`'s `pngFilterCases` twin `png_filter_rows` on both builds against `kernels_js.js`
   `pngFilterRows` (each case also at an odd offset), that twin against px_test's own `reference.pngFilterRows`, and the
@@ -261,7 +269,11 @@ V3: the bar's Save to recipe overwrites the held recipe with the fake page's `gr
 a user copy, its rows and labels kept, the UI graph stored) and the editor selects it, Save as new recipe takes the
 name in the bar, a graph without the node and an answer that is no prompt are refused; the recipes it saves are
 removed at the end, and it refuses a profile holding a user recipe it would overwrite; `tools/recipes_test.js`
-section 6 checks `recipes.fromGraph`; V4: `tools/comfyhosts_test.js` (the sign-in hosts, popups and navigation in plain
+section 6 checks `recipes.fromGraph`; item 66, Parameters: on a stand-in for LiteGraph in the stub page
+(`tools/fixtures/comfyview/minigraph.js`) the bar's list ticks the held recipe's rows, an untick and two ticks link
+the canvas node's lowest free setting outputs, Save as new recipe keeps the rows with the page's widget value, and the
+editor's Settings panel shows them and sends a value set there in the queued prompt (`tools/comfyparams_test.js` in
+plain Node: the list, the page script, the read's values, the round trip through `fromGraph`); V4: `tools/comfyhosts_test.js` (the sign-in hosts, popups and navigation in plain
 Node; since H1 also the session's permission list), `tools/links_test.js` (`electron/main/links.js`: only http(s) to
 the system browser, the main window only on the app's page) and `tools/comfyprobe_test.js` (Settings › ComfyUI's
 Test against a stub server: the requests after `/system_stats` together, the answer the serial probe's key for key,
@@ -296,7 +308,7 @@ against Canvas 2D, lock, solo, the clip's group edge, the steps and drops throug
 getValue / setValue with a damaged state repaired, PSD both writers, opened and dropped, ORA, the commands; both
 backends: the PNG export and the stack box are the tiles' only).
 
-Release 1 gates (`docs/PLAN_NIK9_BUILD.md`): `tools/selection_test.py` (gate `selection`, Select by depth, luminosity, colour, SAM2 object tool box drag with logits bilinear sampling, Intersect mode, soft selection combine), `tools/limit_test.py` (gate `limit`, WebGL2 and CPU twin filter limits on filter layers and fill layers, depth, luma, colour ranges, falloffs), `tools/maps_test.py` / `node tools/maps_test.js` (gate `maps`, document auxiliary maps store, geometry following, persistence, and staleness fingerprinting), `tools/depth_test.py` (gate `depth`, Depth Anything V2 Small ONNX model in main, IPC, guided filter worker job, and `depth_map` command), `tools/maskview_test.py` (gate `maskview`, Layer-mask overlay, black-and-white alone view, filter effect view with limit rendering on black, memory bounds). Every gate name `X` without a rule of its own
+Release 1 gates (`docs/PLAN_NIK9_BUILD.md`): `tools/selection_test.py` (gate `selection`, Select by depth, luminosity, colour, SAM2 object tool box drag with logits bilinear sampling, Intersect mode, soft selection combine), `tools/limit_test.py` (gate `limit`, WebGL2 and CPU twin filter limits on filter layers and fill layers, depth, luma, colour ranges, falloffs), `tools/maps_test.py` / `node tools/maps_test.js` (gate `maps`, document auxiliary maps store, geometry following, persistence, and staleness fingerprinting; since SP1 of `docs/PLAN_SURFACE_PAINT.md` also the colour maps rgb16 / rgba8: every value through pack, `.scumble` and autosave exact, minReader 7), `tools/depth_test.py` (gate `depth`, Depth Anything V2 Small ONNX model in main, IPC, guided filter worker job, and `depth_map` command), `tools/maskview_test.py` (gate `maskview`, Layer-mask overlay, black-and-white alone view, filter effect view with limit rendering on black, memory bounds). Every gate name `X` without a rule of its own
 in `tools/run_gates.sh` runs `tools/X_test.py`.
 
 Release 2 gates: `tools/edges_test.py` / `node tools/edges_test.js` (gate `edges`, depth edge snap mathematics, bilateral colour guidance, robust tile fitting and raised-cosine overlap fusion, rangeMax and edgeTiles detection, and edge-snapped Select by depth on both backends with bounded scratch allocations and 15k memory limits); `tools/depthfx_test.py` / `node tools/haze_test.js` (gate `depthfx`, built-in `haze` and `dehaze` filters, bilateral edge snap, dark-channel prior, airlight estimation, van Herk / Gil-Werman minFilter, and guided transmission refinement).
@@ -835,6 +847,43 @@ text (`skins`, `quit`, `comfyrouter`, `ark`, `genpresets`, `comfyprompt`) find i
 (`tools/srcfind.js`: `inpaint_canvas.js` -> `inpaint_*.js`, `shell.js` -> `shell_*.js`, `host.js` -> `host_*.js`,
 `recipes.js` -> `recipes_*.js`), so a move does not break them; a name found in two files of a family throws.
 
+`tools/videoframe_test.py` (gate `videoframe`, item 68, a frame from a video; normal tier, tiles; about 5 s) runs
+`node tools/videofiles_test.js` first (main's token route `electron/main/videofiles.js`: ranges as Chromium's player
+sends them, HEAD, 416, unknown, path-like and released tokens, the grant cap, a file gone since its grant), then in the
+window: a drop of `tools/fixtures/video/clip.webm` (64 x 48, VP8, 2 s at 30 fps, red then blue, made by ffmpeg) opens
+the picker with *Open as new picture* focused and *Add as layer* off in an empty tab; one frame step from the last red
+frame lands on the first blue one and back; *Open as new picture* gives a 64 x 48 blue picture; File › Open's route
+with `clip.mp4` (H.264) through `scumble://app/video/<token>` (a range answers 206) adds a red layer, and the token
+answers 404 once the picker closed; a Shift drop focuses and adds a reference; the dialog's cancel takes nothing;
+`steps25.webm` (25 frames at 25 fps, each one grey further), never played, takes ten steps forward that each show the
+next frame (0.04 s on; a 1/30 s step would stay in the frame) and three back, and learns 25 fps from them (it needs
+frame callbacks, so a shown window: the runner's `Page.bringToFront`); `live.webm` (the red / blue clip written by
+ffmpeg to a pipe, so its file names no length and the player says Infinity) gets its end found, and the slider, End and
+a seconds jump reach it (mutations checked 2026-11-15: the old 1/30 s single seek fails the 25 fps step at its first
+press, no end search fails the length step);
+`prores.mov` (ProRes) and `broken.mov` (text) are refused in the status line in red with no picker; `load_image`,
+`add_image_layer` and `open_document` refuse a video path. The File › Open step drives main through
+`file:testOpenVideo`, an IPC handler main registers only unpackaged and only for a file of that fixture folder, so with
+`--exe` it is skipped and says so; the native file dialog itself is not driven.
+
+`tools/openfile_test.py` (gate `openfile`; **dev builds only**: it opens through the test hook `file:testOpen`, which a
+packaged exe does not register, so against `--exe` it fails with "No handler registered" and is left out of the exe
+gates; File › Open and `load_image` hand the window a token, not the file; full tier,
+both backends; about 15 s) runs `node tools/grantedfiles_test.js` (main's token route `electron/main/grantedfiles.js`:
+the checked grant of a missing file and a folder, a whole file across many 1 MiB read pieces, ranges across a piece's
+border, HEAD, 416, 405, unknown, path-like, released and capped tokens, a file gone since its grant, the words) and
+`tools/videofiles_test.js` first, then in the window: a two-layer document (a noise base, a half-transparent layer
+placed off the origin) exported as PSD, ORA, TIFF and PNG, saved as `.scumble`, and a JPEG, a lossless WebP and an LZW
+TIFF from Pillow; each through File › Open's route (`file:testOpen`, main's `openChosen` without the dialog, unpackaged
+builds only) and `load_image` arrives as a File with the file's name, the old type, size and SHA-256; each opens the
+same size, stack and bytes (every layer, mask and the base) by those two routes as by a disk-backed File (an
+`<input type=file>` given the path over CDP: the drop route, untouched); after an open the token's URL answers 404, a
+grant serves ranges until it is released; an open while the active tab holds a picture goes to a new tab and leaves it
+as it was; a `.scumble` through File › Open's route still opens as a document; a missing file and a folder are refused
+in words (File › Open's in the status line, red; `load_image`'s as its error), a file deleted after its grant is refused
+in words and its token gone, one grown after its grant is refused as changed. With `--exe` the hook steps are skipped
+and say so. The 15k numbers are in `docs/measurements/ctrlo_2026-11-16/`.
+
 ## Faster runs without less coverage
 
 Added 2026-11-07 (the user: "Tests auslassen: nein. Schneller machen: ja, deutlich"). Nothing here leaves a check out
@@ -1009,6 +1058,25 @@ sequential gate (`run_gates_both.sh` without `--shards`, or `run_gates.sh`) befo
 
 Known flakes; **re-run before believing any of these**:
 
+- 2026-11-23 (item 77 step 1, `hist3`, both backends side by side after two runs had collided on the same ports and
+  were killed): `editor` on tiles failed `a_settled_read_builds_its_levels_in_the_worker_not_here` ("took no cell from
+  the worker", listed below too), then a rerun alone timed out at 420 s after 59 steps; `document` on canvas failed
+  three round trips with "differs from its mirror file" / "not in the local store". Green alone: `document` (canvas),
+  the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
+  change (its own test and every other gate green; the steps that failed read no undo state).
+
+- 2026-11-20 (0.1.59's exe gates, `rel59-exe`, both backends side by side): `log` `status_kinds` (the blink still on
+  after 8 s, both sides), `generate` `cancel_and_a_closed_tab_add_nothing` (canvas, the deadline's take-off),
+  `videoframe` (a frame callback timed out: an occluded window, both sides), `clip` "base off the view" (the view
+  still over the base: the window's size, both sides; GPU and Canvas 2D equal), `comfyview` (canvas, 28 of 29) and
+  `layered` `an_ora_opens_through_the_parted_reader` (tiles, arena slots 64 > 61 after the open). Every one green on
+  the rerun with one instance at a time against the same exe (`rel59r-t`, `rel59r-c`). Ruled out: the code under test
+  (no change of those paths between the runs; the one real failure of that run, `skins`, was fixed before the rerun).
+
+- 2026-11-16 (`rr57-c`, canvas): `videoframe` `a_video_without_a_duration` failed once with "the fixture had a
+  duration (1.967): it no longer tests this": Chromium read a duration from the MediaRecorder WebM it usually
+  reports as Infinity. Green on the rerun (`rr57-c2`) and on tiles; side by side (`all57`) the 25 fps step also
+  timed out waiting for a frame callback (an occluded window). Ruled out: the code under test (no change between runs).
 - 2026-11-10 (`seedream-layers`, `sl-final-tiles`): `ark_test.py` `a_model_not_activated_says_so` failed once with
   `TypeError: fetch failed`, 0 requests at the mock; `app.log` gives the cause, `connect ETIMEDOUT 127.0.0.1:<the mock's
   port>`. The connect to the loopback mock timed out before any request went out, while other agents' gates started on the
@@ -1036,6 +1104,10 @@ Known flakes; **re-run before believing any of these**:
   folder) it exits at once, and the gate alone on the canvas backend (`k27-brush-canvas-alone`) passed in 15 s, as the
   tiles side of the rerun did. The reader reads Photoshop's own .abr files and `F:/boris.abr`; not ruled out: two
   readers of those files at the same moment. Run `brush` alone when it fails side by side.
+- 2026-11-12 (`wasm-kernels`, the review's musts, `musts-full-t`, the last gate of a run of eleven on one tiles
+  instance): `layered_test.py` `an_ora_opens_through_the_parted_reader` failed with "arena slots after ... (95) > before
+  (92)"; the console lines were the crafted files' own refusals. The gate alone on a fresh instance (`step-layered`)
+  passed. Tiles still held by the earlier gates' documents come back late; rerun it alone before suspecting the reader.
 - 2026-11-07 (`wasm-kernels`, the merge of H1, `run_gates_both.sh mergeh1`): `layered_test.py`
   `crafted_files_are_refused_on_both_routes` failed on tiles with "crafted_bomb.ora (window): the renderer grew by 203
   MB" (its limit is 200 MB above where the step began) while the canvas side ran beside it; every file was refused in
@@ -1132,6 +1204,19 @@ Known flakes; **re-run before believing any of these**:
 - 2026-11-09 (the merge of K39, serial on tiles): `editor_test.py` `live_stroke_reaches_the_screen_before_the_release`
   took 344 s instead of its usual seconds, so the gate hit its 420 s limit (rc 124, no failed assertion; the same
   tree passed right after, that step 40 s). Other agents' instances were running; the cause was not looked into.
+- 2026-11-23 (item 77 step 2, both backends side by side, `e77s2-canvas`): `editor_test.py` on canvas stopped after
+  `a_transform_says_it_baked_the_mask` (85 of 149 steps printed, no failed assertion) and the gate hit its 420 s limit
+  (rc 124); the next step is `smudge_clone_and_heal_read_only_their_box`. The same tree passed 149 of 149 alone right
+  after (166 s, `e77s2-canvas-editor`), and on tiles beside it (188 s). The change under test (the selection state)
+  does not touch the smudge / clone / heal path; the cause was not looked into. Re-run it before believing it.
+  The same day (`e77m`, the document maps, 15 gates side by side): `editor_test.py` hit the 420 s limit on both
+  backends (tiles after 59 steps, canvas after 68), no failed assertion and no step stuck: every step ran about four
+  times slower (the first 59 steps 410 s against 99 s alone). Alone right after, both passed 149 of 149 (207 s, 162 s).
+  So a side-by-side `editor` that ends in rc 124 is first a slow machine: sum the step times before looking for a hang.
+- 2026-11-15 (item 66's branch, tiles, other agents' gate instances running beside it): `comfyview_test.py` "camera and
+  microphone ..." failed once with "mic denied: no question in the bar"; it passed in the run before and in the re-run
+  right after (29 of 29) on the same tree. The change under test does not touch the media path (the bar's size is the
+  same while the Parameters list is closed); the cause was not looked into.
 - 2026-11-10 (the merge of `fix-main` pack 3): `comfyview_test.py` "no target: the start page, nothing loaded, one window, bounds kept" failed once on tiles with CDP's "Cannot find default execution context" and passed 4 of 4 on a re-run on both backends (the known control-step flake failed once beside it on canvas).
 - 2026-11-09 (the merge of K15, tiles and canvas side by side): `editor_test.py`
   `selection_keeps_its_bounds_through_a_restore_above_1mp` ran into its 180 s step timeout on both backends with no

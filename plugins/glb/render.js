@@ -10,6 +10,7 @@
 import * as THREE from "./vendor/three.module.js";
 import { GLTFLoader } from "./vendor/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "./vendor/jsm/environments/RoomEnvironment.js";
+import { isPose, cleanJoints, drawBones } from "./mannequin.js";
 
 export const DEFAULTS = {
     x: 0.5, y: 0.55, depth: 3, rotX: 0, rotY: 30, rotZ: 0, scale: 1, fov: 40,
@@ -30,6 +31,11 @@ export function normalise(p) {
     if (p.shadow != null) n.shadow = !!p.shadow;
     if (p.depthLayer != null) n.depthLayer = !!p.depthLayer;
     if (p.depth_layer != null) n.depthLayer = !!p.depth_layer;
+    // the mannequin's (mannequin.js): the base pose's name, every joint's angles, and the OpenPose bones layer
+    if (isPose(p.pose)) n.pose = p.pose;
+    if (p.joints && typeof p.joints === "object") n.joints = cleanJoints(p.joints);
+    if (p.poseLayer != null) n.poseLayer = !!p.poseLayer;
+    if (p.pose_layer != null) n.poseLayer = !!p.pose_layer;
     // the frame the object is rendered in and where it lies in the picture now (PLAN_0_1_31 §7, `frameOf`). An object
     // of 0.1.31 has an `orient` instead (the whole picture turned or mirrored since it was placed: `turn` quarter turns
     // clockwise after an optional horizontal mirror), turned into a frame at the next placement or geometry event
@@ -238,6 +244,7 @@ export class GlbRenderer {
 
     /** The scene for one render: camera at the origin, the object placed by the parameters, light, optional ground shadow. */
     scene(model, p, aspect) {
+        if (typeof model.applyPose === "function") model.applyPose(p);   // the mannequin: its joints from the parameters
         const scene = new THREE.Scene();
         scene.environment = this.environment();
         scene.environmentIntensity = p.ambient;
@@ -268,14 +275,29 @@ export class GlbRenderer {
         light.shadow.bias = -0.0005;
         light.shadow.radius = 4;
         scene.add(light); scene.add(light.target);
+        let ground = null;
         if (p.shadow) {
-            const ground = new THREE.Mesh(new THREE.PlaneGeometry(radius * 12, radius * 12), new THREE.ShadowMaterial({ opacity: 0.4 }));
+            ground = new THREE.Mesh(new THREE.PlaneGeometry(radius * 12, radius * 12), new THREE.ShadowMaterial({ opacity: 0.4 }));
             ground.rotation.x = -Math.PI / 2;
             ground.position.set(group.position.x, box.min.y - 0.001, group.position.z);
             ground.receiveShadow = true;
             scene.add(ground);
         }
-        return { scene, camera, group, box, light };
+        return { scene, camera, group, box, light, ground };
+    }
+
+    /**
+     * What one render made on the GPU goes again: the light's shadow map (a 2048 x 2048 target with its depth texture)
+     * and the ground's geometry and material; the dialog's preview renders once per frame while the user drags.
+     */
+    release({ light, ground }) {
+        if (light) {
+            // the target's dispose leaves its depth texture (three's own shadow pass disposes it on its own first)
+            const map = light.shadow.map;
+            if (map && map.depthTexture) { map.depthTexture.dispose(); map.depthTexture = null; }
+            light.shadow.dispose();
+        }
+        if (ground) { ground.geometry.dispose(); ground.material.dispose(); }
     }
 
     /** The size the passes run at: the wanted size, capped by the GPU's texture limit and a 12 MP budget. */
@@ -286,7 +308,8 @@ export class GlbRenderer {
 
     /** The colour pass with alpha, as a fresh canvas of w x h; `aspect` the camera's (the frame's) when it differs from w / h. */
     render(model, p, w, h, aspect = w / h) {
-        const { scene, camera, group } = this.scene(model, p, aspect);
+        const parts = this.scene(model, p, aspect);
+        const { scene, camera, group } = parts;
         this.renderer.setSize(w, h, false);
         this.renderer.setClearColor(0x000000, 0);
         this.renderer.render(scene, camera);
@@ -294,12 +317,14 @@ export class GlbRenderer {
         out.width = w; out.height = h;
         out.getContext("2d").drawImage(this.canvas, 0, 0);
         group.remove(model.inner);
+        this.release(parts);
         return out;
     }
 
     /** The depth pass: the object's pixels white near, black far (the near / far planes hug the object), transparent elsewhere. */
     depth(model, p, w, h, aspect = w / h) {
-        const { scene, camera, group, box } = this.scene(model, { ...p, shadow: false }, aspect);
+        const parts = this.scene(model, { ...p, shadow: false }, aspect);
+        const { scene, camera, group, box } = parts;
         const near = Math.max(0.05, -box.max.z), far = Math.max(near + 0.01, -box.min.z);
         camera.near = near; camera.far = far;
         camera.updateProjectionMatrix();
@@ -313,6 +338,28 @@ export class GlbRenderer {
         out.getContext("2d").drawImage(this.canvas, 0, 0);
         scene.overrideMaterial.dispose();
         group.remove(model.inner);
+        this.release(parts);
+        return out;
+    }
+
+    /**
+     * The OpenPose bones of a model that has keypoints (the mannequin): its 18 body points projected through the same
+     * camera as the colour pass, drawn into a fresh transparent canvas of w x h (the caller lays it on black).
+     */
+    bones(model, p, w, h, aspect = w / h) {
+        const parts = this.scene(model, { ...p, shadow: false }, aspect);
+        const { camera, group } = parts;
+        camera.updateMatrixWorld(true);
+        group.updateMatrixWorld(true);
+        const pts = model.keypoints().map((v) => {
+            const q = v.clone().project(camera);
+            return q.z > 1 || q.z < -1 ? null : [(q.x + 1) / 2 * w, (1 - q.y) / 2 * h];
+        });
+        const out = document.createElement("canvas");
+        out.width = w; out.height = h;
+        drawBones(out.getContext("2d"), pts, w, h);
+        group.remove(model.inner);
+        this.release(parts);
         return out;
     }
 

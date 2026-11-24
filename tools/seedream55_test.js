@@ -133,15 +133,15 @@ async function main() {
     const spec = JSON.parse(fs.readFileSync(path.join(REFS, "comfy_cloud", "nodes", "ByteDanceSeedreamNodeV3.json"), "utf8"));
 
     await section("the recipe", async () => {
-        check("the hosts that list it: ModelArk, WaveSpeedAI, Comfy Cloud, ToAPIs, Comfy Router, Oxen.ai; ModelArk stays the default",
-            eq(R.providerIds, ["toapis", "ark", "wavespeed", "comfycloud", "comfyrouter", "oxen"]) && R.default === "ark", short([R.providerIds, R.default]));
-        check("the description names each host beside ModelArk", /Also on WaveSpeedAI\. Also on Comfy Cloud\. Also on ToAPIs\. Also on Comfy Router\. Also on Oxen\.ai\./.test(R.description), R.description);
-        check("every variant edits without a mask and says it has not run live", Object.values(R.providers).every((v) => v.input === "edit" && /not run against the live API yet/.test(v.note || "")), "");
+        check("the hosts that list it: ModelArk, WaveSpeedAI, Comfy Cloud, ToAPIs, Comfy Router, Oxen.ai, OpenRouter (listed 2026-11-12); ModelArk stays the default",
+            eq(R.providerIds, ["toapis", "ark", "wavespeed", "comfycloud", "openrouter", "comfyrouter", "oxen"]) && R.default === "ark", short([R.providerIds, R.default]));
+        check("the description names each host beside ModelArk", /Also on WaveSpeedAI\. Also on Comfy Cloud\. Also on ToAPIs\. Also on Comfy Router\. Also on Oxen\.ai\. Also on OpenRouter\./.test(R.description), R.description);
+        check("every variant edits without a mask and says it has not run live", Object.values(R.providers).every((v) => v.input === "edit" && /not run against the live API yet|this model not yet/.test(v.note || "")), "");
         check("the model ids, each from its host's page", V("ark").model === "dola-seedream-5-5-261028" && V("wavespeed").model === "bytedance/seedream-v5.5/edit" && V("comfycloud").model === "seedream 5.5"
-            && V("toapis").model === "doubao-seedream-5-5" && V("comfyrouter").model === "byteplus/seedream-5-5-261028" && V("oxen").model === "bytedance-seedream-5-5",
+            && V("toapis").model === "doubao-seedream-5-5" && V("comfyrouter").model === "byteplus/seedream-5-5-261028" && V("oxen").model === "bytedance-seedream-5-5" && V("openrouter").model === "bytedance-seed/seedream-5-5",
             short(Object.fromEntries(Object.entries(R.providers).map(([k, v]) => [k, v.model]))));
-        check("ten pictures at most on every host", ["ark", "wavespeed", "toapis", "comfyrouter", "oxen"].every((p) => V(p).options.max_images === 10), "");
-        check("a Background row wherever the host passes it on and its answer keeps the alpha; none on Comfy Cloud", ["ark", "wavespeed", "toapis", "comfyrouter", "oxen"].every((p) => (V(p).settings || []).some((s) => s.key === "background" && eq(s.spec[0], ["auto", "transparent", "opaque"]))) && !(V("comfycloud").settings || []).length, "");
+        check("ten pictures at most on every host", ["ark", "wavespeed", "toapis", "comfyrouter", "oxen", "openrouter"].every((p) => V(p).options.max_images === 10), "");
+        check("a Background row wherever the host passes it on and its answer keeps the alpha; none on Comfy Cloud", ["ark", "wavespeed", "toapis", "comfyrouter", "oxen", "openrouter"].every((p) => (V(p).settings || []).some((s) => s.key === "background" && eq(s.spec[0], ["auto", "transparent", "opaque"]))) && !(V("comfycloud").settings || []).length, "");
     });
 
     await section("WaveSpeedAI", async () => {
@@ -185,6 +185,21 @@ async function main() {
         const hiPro = await graphOf({ ...editReq("comfycloud", { seed: 3e9 }), model: "seedream 5.0 pro" });
         check("a seed of 3e9 goes inside the node's range on 5.5 and on 5.0 (modulo 2^31)", hi.inputs["model.seed"] === 3e9 % 2147483648 && hi.inputs["model.seed"] <= spec.inputs["model.seed"].max && hiPro.inputs["model.seed"] === 3e9 % 2147483648, short([hi.inputs["model.seed"], hiPro.inputs["model.seed"]]));
         check("ten pictures in all", cloud.layout(editReq("comfycloud")).max === 10, String(cloud.layout(editReq("comfycloud")).max));
+        // (review provider-refusals/comfycloud-seedream50-bounds-and-pixels) Seedream 5.0 on the same node: its execute()
+        // takes 0.92 to 4.62 MP on pro and 3.68 to 16.78 MP on lite; the sides alone (2496 / 4992) let a near-square
+        // crop past the area and a small one under lite's floor, which the node refused after the uploads
+        const size50 = async (model, w, h) => { const x = (await graphOf({ ...editReq("comfycloud", { width: w, height: h, image: pngOf(w, h, "CROP") }), model })).inputs; return [x["model.width"], x["model.height"]]; };
+        const inside = ([w, h], lo, hi, side, ratio) => w * h >= lo && w * h <= hi && w % 2 === 0 && h % 2 === 0 && Math.min(w, h) >= 1024 && Math.max(w, h) <= side && Math.abs(w / h - ratio) < 0.02;
+        const proSq = await size50("seedream 5.0 pro", 2496, 2496), proWide = await size50("seedream 5.0 pro", 2496, 1664), proBig = await size50("seedream 5.0 pro", 6000, 4800);
+        check("5.0 pro: a square crop at the side limit comes down under 4.62 MP, a 3:2 one that fits stays 2496 x 1664",
+            inside(proSq, 921600, 4624220, 2496, 1) && eq(proWide, [2496, 1664]) && inside(proBig, 921600, 4624220, 2496, 1.25), short([proSq, proWide, proBig]));
+        const liteSq = await size50("seedream 5.0 lite", 4992, 4992), liteWide = await size50("seedream 5.0 lite", 4992, 2496), liteSmall = await size50("seedream 5.0 lite", 1024, 1024), liteHd = await size50("seedream 5.0 lite", 2048, 1152);
+        check("5.0 lite: a square crop at the side limit comes down under 16.78 MP, a 2:1 one stays, a small one grows to the 3.68 MP floor in its shape",
+            inside(liteSq, 3686400, 16777216, 4992, 1) && eq(liteWide, [4992, 2496]) && inside(liteSmall, 3686400, 16777216, 4992, 1) && inside(liteHd, 3686400, 16777216, 4992, 16 / 9), short([liteSq, liteWide, liteSmall, liteHd]));
+        const lim = (id) => recipes._normalize(JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", id + ".json"), "utf8"))).providers.comfycloud.limits;
+        const lp = lim("seedream_5_pro"), ll = lim("seedream_5_lite");
+        check("the two 5.0 recipes plan the crop inside the same range (their Comfy Cloud limits), the sides as before",
+            lp.max === 2496 && lp.min === 1024 && lp.step === 2 && lp.pixels === 4624220 && lp.minPixels === 921600 && ll.max === 4992 && ll.min === 1024 && ll.step === 2 && ll.pixels === 16777216 && ll.minPixels === 3686400, short([lp, ll]));
     });
 
     // ---- Split into layers on WaveSpeedAI and Oxen.ai (kind "layers") ----
@@ -315,6 +330,92 @@ async function main() {
         check("a split that hears nothing says the split's own wait (1800 s + 30 s: 31 minutes)", !!et && /no answer within 31 minutes/.test(et), et);
     });
 
+    await section("Split into layers on OpenRouter", async () => {
+        const openrouter = P("openrouter");
+        openrouter._resetHosts();
+        const v = V("openrouter");
+        const MOCK = "http://127.0.0.1:5557";
+        check("the variant's layer mode: up to 32 (base64 only: OpenRouter has no URL answers), the count and Text recognition, the tiers, the host slug seed", v.options.layers.max === 32 && v.options.layers.options === true && v.options.layers.tiers === undefined && v.options.layers.slug === "seed" && typeof v.options.layers.price === "string", short(v.options.layers));
+        // the endpoint record of 2026-11-16 (GET /api/v1/images/models/bytedance-seed/seedream-5-5/endpoints)
+        const ENDPOINT = { provider_slug: "seed", supported_parameters: { resolution: { values: ["1K", "1.5K", "2K"] }, output_format: { values: ["png", "jpeg"] }, input_references: { min: 0, max: 10 } }, allowed_passthrough_parameters: ["layer_decomposition", "layer_decomposition_options"] };
+        const b64 = (b) => b.toString("base64");
+        const DEFAULT_DATA = [
+            { b64_json: b64(pngOf(1024, 683, "BASE")), media_type: "image/png" },
+            { b64_json: b64(pngOf(400, 400, "DOG")), media_type: "image/png", z_index: 2, name: "dog", description: "a dog", bounding_box: { absolute: [10, 20, 410, 420], normalized: [10, 29, 400, 615] } },
+            { b64_json: b64(pngOf(1024, 683, "SKY")), media_type: "image/png", z_index: 1 },
+        ];
+        const run = async (req, opts = {}) => {
+            const posts = [], calls = [];
+            const fetch = async (url, init = {}) => {
+                const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+                calls.push(`${method} ${u.origin}${u.pathname}`);
+                if (u.pathname === "/api/v1/providers") return json(200, { data: [{ slug: "seed", headquarters: "SG" }, { slug: "tencent", headquarters: "CN" }] });
+                if (method === "POST" && u.pathname === "/api/v1/images") {
+                    posts.push({ headers: init.headers, body: JSON.parse(init.body), dispatcher: !!init.dispatcher });
+                    if (opts.answer) return opts.answer(posts[posts.length - 1].body);
+                    return json(200, { created: 1789000000, data: opts.data || DEFAULT_DATA, usage: { cost: 0.068 } });
+                }
+                return json(404, { error: { code: 404, message: "no route " + u.pathname } });
+            };
+            const ctx = { key: "test-or-0123456789", base: MOCK, fetch, log() {}, sleep: async () => {} };
+            const out = await openrouter.layers(req, ctx);
+            return { out, posts, post: posts[0], calls, ctx };
+        };
+        const a = await run(layerReq("openrouter", { prompt: "  the dog  ", params: { count: 5, size: "2K", text_recognition: true } }));
+        const b = a.post.body;
+        check("one POST to <base>/api/v1/images with the test key, the host list read first, the split's own request limits", a.posts.length === 1 && eq(a.calls, [`GET ${MOCK}/api/v1/providers`, `POST ${MOCK}/api/v1/images`]) && a.post.headers.Authorization === "Bearer test-or-0123456789" && a.post.dispatcher === true, short(a.calls));
+        check("the body: the model, the prompt trimmed, the tier as resolution, png, the one picture inline, no n, no seed, no size, no aspect", eq(Object.keys(b).sort(), ["input_references", "model", "output_format", "prompt", "provider", "resolution"]) && b.model === "bytedance-seed/seedream-5-5" && b.prompt === "the dog" && b.resolution === "2K" && b.output_format === "png" && b.input_references.length === 1 && b.input_references[0].type === "image_url" && b.input_references[0].image_url.url.startsWith("data:image/png;base64,") && tagOf(Buffer.from(b.input_references[0].image_url.url.split(",")[1], "base64")) === "PICTURE", short({ ...b, input_references: b.input_references.length }));
+        const opt = b.provider && b.provider.options && b.provider.options.seed;
+        check("the layer switch as a passthrough under provider.options.seed: layer_decomposition, max_images the count and the base (6), Text recognition; only keys the endpoint allows", !!opt && eq(opt, { layer_decomposition: true, layer_decomposition_options: { max_images: 6, text_recognition: true } }) && Object.keys(opt).every((k) => ENDPOINT.allowed_passthrough_parameters.includes(k)) && eq(Object.keys(b.provider.options), [ENDPOINT.provider_slug]), short(b.provider));
+        check("the hosts in China left out as on an edit (the live list and the dated one), seed not among them", Array.isArray(b.provider.ignore) && b.provider.ignore.includes("tencent") && b.provider.ignore.includes("alibaba") && !b.provider.ignore.includes("seed"), short(b.provider.ignore));
+        check("every body field but provider is one the endpoint lists (or the model and prompt)", Object.keys(b).filter((k) => !["model", "prompt", "provider"].includes(k)).every((k) => k in ENDPOINT.supported_parameters) && ENDPOINT.supported_parameters.resolution.values.includes(b.resolution), short(Object.keys(b)));
+        check("the answer: the base first, then the layers by z_index (sky, dog)", eq(a.out.layers.map((l) => tagOf(l.bytes)), ["BASE", "SKY", "DOG"]) && a.out.layers[0].base === true && a.out.bytes.equals(a.out.layers[0].bytes) && eq(a.out.layers.map((l) => l.z_index), [0, 1, 2]), short(a.out.layers.map((l) => [tagOf(l.bytes), l.z_index])));
+        check("a box and a name where an entry carries them; one without a box lands over the whole picture (full), named by its place", eq(a.out.layers[2].bounding_box, { absolute: [10, 20, 410, 420], normalized: [10, 29, 400, 615] }) && a.out.layers[2].name === "dog" && a.out.layers[2].description === "a dog" && a.out.layers[2].full === false && a.out.layers[1].full === true && a.out.layers[1].bounding_box === null && a.out.layers[1].name === "Layer 1", short(a.out.layers.slice(1).map((l) => ({ box: l.bounding_box, full: l.full, name: l.name }))));
+        check("info: what was asked, the cost, how many came without a position; the job is marked done", a.out.info.asked === 5 && a.out.info.max_images === 6 && a.out.info.text_recognition === true && a.out.info.layers === 2 && a.out.info.unplaced === 1 && a.out.info.cost === 0.068 && a.out.info.resolution === "2K" && a.ctx.jobDone === true && eq(a.out.missing, []), short(a.out.info));
+        const plan = split.planLanding(a.out.layers, { x: 0, y: 0, w: 1200, h: 800 }, 1024, 683, new Set());
+        check("the landing: the base and the boxless sky over the whole picture, the dog at its box scaled to the document", plan.rows.length === 3 && eq(plan.rows.map((r) => r.name), ["Base", "Layer 1", "dog"]) && plan.rows[1].w === 1200 && plan.rows[2].x === 12 && plan.rows[2].y === 23 && plan.rows[2].w === 468, short(plan.rows.map((r) => [r.name, r.x, r.y, r.w, r.h])));
+        // the answer as OpenRouter's schema documents it: bare { b64_json, media_type } entries, nothing else
+        const bare = await run(layerReq("openrouter"), { data: DEFAULT_DATA.map((d) => ({ b64_json: d.b64_json, media_type: d.media_type })) });
+        check("entries without z_index or box (the documented answer schema): the base first, the rest in order, each over the whole picture", eq(bare.out.layers.map((l) => tagOf(l.bytes)), ["BASE", "DOG", "SKY"]) && bare.out.layers.slice(1).every((l) => l.full) && eq(bare.out.layers.map((l) => l.name), ["", "Layer 1", "Layer 2"]), short(bare.out.layers.map((l) => [tagOf(l.bytes), l.full, l.name])));
+        const d = await run(layerReq("openrouter"));
+        check("no count, no tier, no prompt: 16 layers (max_images 17), Text recognition off, no resolution (the host's own), the plain prompt OpenRouter requires", d.post.body.provider.options.seed.layer_decomposition_options.max_images === 17 && d.post.body.provider.options.seed.layer_decomposition_options.text_recognition === false && !("resolution" in d.post.body) && d.post.body.prompt === "Split this picture into layers of its main elements.", short(d.post.body));
+        const one = await run(layerReq("openrouter"), { data: [DEFAULT_DATA[0]] });
+        check("an answer with the base alone lands the base and says OpenRouter may have dropped the layer mode, with the cost it reported", one.out.layers.length === 1 && one.out.info.layers === 0 && one.out.layers[0].base === true && one.out.info.base_only === "OpenRouter answered with the picture only, no layers: it may not have passed the layer mode on to bytedance-seed/seedream-5-5. OpenRouter reported a cost of 0.068 USD for it.", short(one.out.info));
+        const oneNoCost = await run(layerReq("openrouter"), { answer: () => json(200, { created: 1, data: [DEFAULT_DATA[0]] }) });
+        check("... without a reported cost the line names none", oneNoCost.out.info.base_only === "OpenRouter answered with the picture only, no layers: it may not have passed the layer mode on to bytedance-seed/seedream-5-5." && !("base_only" in a.out.info), short(oneNoCost.out.info.base_only));
+        const red = split.baseOnlyWords("Seedream 5.5", "Photo", "Seedream 5.5 via OpenRouter, 12 s", one.out.info);
+        const amberLine = split.baseOnlyWords("Seedream 5.5", "Photo", "Seedream 5.5 via WaveSpeedAI, 12 s", { layers: 0 });
+        check("the landing's line for a base alone: red in OpenRouter's words; amber 'found no separate elements' where the adapter says nothing (the other hosts)", red.kind === "error" && red.text === `${one.out.info.base_only} Only its base came back, in the group "Photo" · Seedream 5.5 via OpenRouter, 12 s.` && amberLine.kind === "warn" && amberLine.text === 'Seedream 5.5 found no separate elements: only its base came back, in the group "Photo" · Seedream 5.5 via WaveSpeedAI, 12 s.', short([red, amberLine]));
+        // (review 1) a picture too large to send inline gets a split's words, not an edit's
+        {
+            let calls = 0;
+            const bigPic = pngOf(1200, 800, "BIGPIC", openrouter.MAX_INLINE);
+            const fetch = async (url) => { calls++; return String(url).endsWith("/api/v1/providers") ? json(200, { data: [] }) : json(500, {}); };
+            const err = await thrown(() => openrouter.layers(layerReq("openrouter", { image: bigPic }), { key: "test-or-0123456789", base: MOCK, fetch, log() {}, sleep: async () => {}, opaque: async () => false, toJpeg: async () => null }));
+            check("a split's picture past the inline limit (with transparency) is refused in a split's words, before any POST", !!err && /the pictures come to .* MB, more than the 18 MB this app sends in one request\. Use a smaller picture or layer\.$/.test(err) && !/Highres|Original|reference/.test(err) && calls === 0, err);
+        }
+        const empty = await thrown(() => run(layerReq("openrouter"), { data: [DEFAULT_DATA[0], { media_type: "image/png" }] }));
+        check("an answer with an empty slot is refused in words that say the job is charged", !!empty && /OpenRouter bytedance-seed\/seedream-5-5: an answer without its pictures \(1 of 2\); the job is charged, nothing landed\./.test(empty), empty);
+        const refused = await thrown(() => run(layerReq("openrouter"), { answer: () => json(400, { error: { code: 400, message: "Unknown parameter: layer_decomposition for provider seed" } }) }));
+        check("a refusal by OpenRouter is worded: request refused, its own message, the key never in it", !!refused && /^OpenRouter bytedance-seed\/seedream-5-5: request refused/.test(refused) && /layer_decomposition/.test(refused) && !refused.includes("test-or-0123456789"), refused);
+        const inErr = await thrown(() => run(layerReq("openrouter"), { answer: () => json(200, { error: { code: 502, message: "upstream failed" } }) }));
+        check("an error inside a 200 answer is worded and fails the run", !!inErr && /^OpenRouter bytedance-seed\/seedream-5-5: /.test(inErr) && /upstream failed/.test(inErr), inErr);
+        const no = async (extra, re, what, key = "test-or-0123456789", base = MOCK) => {
+            let calls = 0;
+            const err = await thrown(() => openrouter.layers(layerReq("openrouter", extra), { key, base, fetch: async () => { calls++; return json(500, {}); }, log() {}, sleep: async () => {} }));
+            check(`${what} is refused before any call`, !!err && re.test(err) && calls === 0, err);
+        };
+        await no({ params: { count: 33 } }, /1 to 32/, "a count of 33 (past base64's limit)");
+        await no({ params: { size: "4K" } }, /a tier/, "a size of 4K");
+        await no({ references: [r1] }, /exactly one picture/, "a second picture");
+        await no({ image: pngOf(400, 400, "SMALL") }, /512 × 512 to 6000 × 6000/, "a picture under 512 x 512");
+        await no({ options: { ...V("openrouter").options, layers: undefined } }, /has no layer mode/, "a variant without a layer mode");
+        await no({}, /a test key is never sent to openrouter\.ai/, "a test key to openrouter.ai", "test-or-0123456789", null);
+        await no({}, /only a test key goes there/, "a real key to the mock", "sk-or-v1-REAL", MOCK);
+        check("5.5 chosen on OpenRouter splits on OpenRouter, its spec the count, Text recognition and the tiers", split.splitProviderOf(raw, "openrouter") === "openrouter" && (() => { const s = split.layerSpecOf(raw, "openrouter"); return s.max === 32 && s.count && s.text && s.tiers; })(), short(split.layerSpecOf(raw, "openrouter")));
+        openrouter._resetHosts();
+    });
+
     await section("which host a split runs on (renderer/editor/splitlayers.js)", async () => {
         const pro = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "seedream_5_pro.json"), "utf8"));
         // (split-on-chosen-provider) the bug: a split that reads providers.ark alone, whatever the user picked
@@ -348,6 +449,34 @@ async function main() {
         await thrown(() => split.runSplitLayers(appFor({ seedream_5_5: "wavespeed" }), editor, { recipe: "seedream_5_5", count: 5 }, deps));
         check("the request and the run's row go to WaveSpeed with its variant's options, kind layers", !!sent && sent.request.provider === "wavespeed" && sent.token.provider === "wavespeed" && sent.request.kind === "layers" && sent.request.options.layers.model === "bytedance/seedream-v5.5/layer-decomposition" && sent.request.params.count === 5, short(sent && { provider: sent.request.provider, token: sent.token.provider }));
         check("the status line names the host it is sent to", (editor.said || []).some((t) => /^Split into layers: sending the picture \(1200 × 800\) to Seedream 5\.5 on WaveSpeedAI, up to 5 layers/.test(t)), short(editor.said));
+        // review finding host-gen/split-refuses-large-pictures: a picture larger than 4096 x 4096 in area goes scaled down
+        // in its own shape (a 15k document was refused); the layers still land at the document's scale (planLanding
+        // maps the answer's boxes to the source rect, whatever size went)
+        {
+            const s1 = split.splitSendSize(15000, 10000), s2 = split.splitSendSize(1200, 800), s3 = split.splitSendSize(4096, 4096);
+            check("splitSendSize: 15000 x 10000 goes at 4096 x 4096's area in its own shape; 1200 x 800 and exactly 4096 x 4096 go as they are",
+                s1.scaled && s1.w * s1.h <= 4096 * 4096 && s1.w * s1.h > 4096 * 4096 * 0.999 && Math.abs(s1.w / s1.h - 1.5) < 0.001 && !s2.scaled && s2.w === 1200 && !s3.scaled, short([s1, s2, s3]));
+            const big = { ...editor, providerPending: null, width: 15000, height: 10000, said: [], sampled: null, sampleRegionSettled: async (src, box, scale, o) => { big.sampled = { src, box, scale, o }; return {}; } };
+            const appBig = { ...appFor({ seedream_5_5: "wavespeed" }), editors: () => [big] };
+            const jb = split.splitJob(appBig, big, { recipe: "seedream_5_5", count: 5 });
+            check("a 15000 x 10000 document is not refused: the job keeps its rect and goes at the scaled size", jb.rect.w === 15000 && jb.send.scaled && jb.send.w === s1.w, short(jb.send));
+            const savedDoc = globalThis.document;
+            const drawn = [];
+            globalThis.document = { createElement: () => { const c = { width: 0, height: 0, getContext: () => ({ drawImage: (img, x, y, w, h) => drawn.push([c.width, c.height, w, h]) }) }; return c; } };
+            let sentBig = null;
+            try {
+                await thrown(() => split.runSplitLayers(appBig, big, { recipe: "seedream_5_5", count: 5 }, { ...deps, providerEdit: async (request) => { sentBig = request; throw new Error("stop here"); } }));
+            } finally { globalThis.document = savedDoc; }
+            check("... the request says the scaled size, the picture is one composite pass at that scale drawn to it exactly, and the status line says it was scaled down",
+                !!sentBig && sentBig.width === s1.w && sentBig.height === s1.h && big.sampled && big.sampled.src === "image" && eq(big.sampled.box, [0, 0, 15000, 10000]) && Math.abs(big.sampled.scale - s1.w / 15000) < 0.001 && big.sampled.o.forRun === true
+                && eq(drawn[0], [s1.w, s1.h, s1.w, s1.h]) && big.said.some((t) => /sending the picture \(15000 × 10000, scaled down to \d+ × \d+\)/.test(t)),
+                short({ w: sentBig && sentBig.width, h: sentBig && sentBig.height, sampled: big.sampled && big.sampled.scale, drawn: drawn[0], said: big.said }));
+            const plan = split.planLanding([{ base: true, name: "" }, { name: "dog", bounding_box: { absolute: [512, 256, 1024, 768] } }], jb.rect, 2048, 1365, new Set());
+            check("... and a box of the model's 2K answer lands at the document's scale", plan.rows[1].x === Math.round(512 * 15000 / 2048) && plan.rows[0].w === 15000, short(plan.rows.map((r) => [r.x, r.y, r.w, r.h])));
+            const tiny = (() => { try { split.splitJob(appBig, { ...big, providerPending: null, width: 400, height: 400 }, { recipe: "seedream_5_5", count: 5 }); return null; } catch (e) { return String(e.message); } })();
+            const steep = (() => { try { split.splitJob(appBig, { ...big, providerPending: null, width: 40000, height: 2000 }, { recipe: "seedream_5_5", count: 5 }); return null; } catch (e) { return String(e.message); } })();
+            check("... a picture too small or too steep is still refused", /512 × 512/.test(tiny || "") && /16:1/.test(steep || ""), short([tiny, steep]));
+        }
         // where boxless layers land
         const rect = { x: 50, y: 40, w: 2000, h: 1000 };
         const plan = split.planLanding([{ base: true, name: "" }, { full: true, name: "" }, { name: "dog", bounding_box: { absolute: [100, 50, 300, 250] } }], rect, 1000, 500, new Set());
@@ -360,6 +489,21 @@ async function main() {
             tall.fitted && eq(tall.box, { x: 100 + Math.round((3000 - 1367) / 2), y: 50, w: 1367, h: 2000 }) && wide.fitted && eq(wide.box, { x: 100, y: 50 + Math.round((2000 - 1025) / 2), w: 3000, h: 1025 })
             && Math.abs(tall.box.w / tall.box.h - 1400 / 2048) < 0.002 && Math.abs(wide.box.w / wide.box.h - 2048 / 700) < 0.003, short([tall, wide]));
         check("a layer without a position covers the source like the base, is named by its place and listed in `whole`; a boxed one lands from its box", eq([plan.rows[1].x, plan.rows[1].y, plan.rows[1].w, plan.rows[1].h], [50, 40, 2000, 1000]) && plan.rows[1].name === "Layer 1" && eq(plan.whole, ["Layer 1"]) && eq([plan.rows[2].x, plan.rows[2].y, plan.rows[2].w, plan.rows[2].h], [250, 140, 400, 400]) && !plan.leftOut.length, short(plan));
+        // (split-landing-full-canvas) a 2K answer scaled up to a 20000 x 15000 document on tiles: drawn into its tiles at
+        // the row's size and its PNG written by the pool, never a row-size canvas (above the limit it holds nothing and
+        // its PNG was null after the run was paid). Node has no `document`: a canvas made here throws.
+        const asked = [];
+        const tiled = { tileMode: true, pixels: { Layer: { fromImage: (img, w, h) => (asked.push(["image", w, h]), { width: w, height: h }), fromCanvas: () => { throw new Error("a row-size canvas"); } } } };
+        const img2k = { naturalWidth: 2048, naturalHeight: 1536 };
+        const pngBlob = { blob: true };
+        let ready = null, err = null;
+        try { ready = await split.readyRow(tiled, { entry: { mime: "image/png" }, w: 20000, h: 15000 }, new Uint8Array(4), img2k, { canvasBytes: () => { throw new Error("canvasBytes"); }, pixelsPng: async (px) => (asked.push(["png", px.width, px.height]), pngBlob) }); }
+        catch (e) { err = e; }
+        check("a scaled split layer on tiles: its tiles from the answer at the row's size, its PNG from the pool, no canvas on the window", !err && ready && ready.px.width === 20000 && ready.px.height === 15000 && ready.png === pngBlob && eq(asked, [["image", 20000, 15000], ["png", 20000, 15000]]), err ? String(err.message) : short(asked));
+        let noPool = null;
+        try { noPool = await split.readyRow(tiled, { entry: { mime: "image/png" }, w: 20000, h: 15000 }, new Uint8Array(4), img2k, { canvasBytes: () => { throw new Error("canvasBytes"); }, pixelsPng: async () => null }); }
+        catch (e) { noPool = e; }
+        check("without the pool the layer still lands, without a PNG (it is uploaded at the next save)", noPool && !(noPool instanceof Error) && noPool.png === null && noPool.px.width === 20000, short(noPool && noPool.message || noPool));
     });
 
     const failed = results.filter((x) => !x).length;
