@@ -43,6 +43,19 @@ node tools/mac_dev_smoke.js
 node tools/mac_lifecycle_test.js
 ```
 
+For real native inference, supply a packaged app and a folder containing the pinned SAM2 tiny
+encoder/decoder and Depth Anything V2 Small files from `electron/main/onnx/models.js`:
+
+```sh
+node tools/mac_helpers_test.js "/path/to/Scumble Dev.app" "/path/to/models"
+```
+
+This uses a fresh profile and loads depth followed by SAM in the same helper process on CPU,
+Auto/CoreML and GPU/CoreML. It verifies output, helper survival and clean app exit. It downloads
+nothing and writes its report/log to `dist/mac-helpers/run-*`. This sequence exposed a native
+CoreML crash that individual model runs missed; macOS sessions now disable the CPU memory arena
+for CoreML's CPU fallback as well. Other model families and sizes still need validation.
+
 The smoke test checks the packaged signatures, development metadata, native ONNX binding and
 absence of an update feed. Through the packaged MCP launcher it starts a headless renderer,
 lists the tools, creates a canvas and fill layer, exports a PNG, and saves/closes/reopens a

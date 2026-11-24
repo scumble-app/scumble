@@ -82,7 +82,9 @@ class Runtime {
             if (provider === "dml") { opts.executionMode = "sequential"; opts.enableMemPattern = false; }
             // the CPU arena keeps its peak for the session's life and never gives it back: BiRefNet lite at 1024 x 1024
             // held 18.2 GB of main's private bytes with it, 0.37 GB without, at the same speed (measured 2026-10-07, B5)
-            if (provider === "cpu") opts.enableCpuMemArena = false;
+            // CoreML still delegates unsupported operations to CPU. Its CPU arena can trap in Electron when
+            // depth and SAM sessions share a Mac helper process, even though each model alone succeeds.
+            if (provider === "cpu" || process.platform === "darwin") opts.enableCpuMemArena = false;
             try {
                 const session = await o.InferenceSession.create(file, opts);
                 const entry = tracked({ session, provider, file });

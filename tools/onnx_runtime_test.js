@@ -5,6 +5,8 @@
 "use strict";
 
 const path = require("node:path");
+const fs = require("node:fs");
+const vm = require("node:vm");
 const { Runtime, _tracked } = require(path.join(__dirname, "..", "electron", "main", "onnx", "runtime.js"));
 
 const results = [];
@@ -28,6 +30,28 @@ function fakeSession(ms) {
 }
 
 async function main() {
+    // CoreML's CPU fallback must use the same arena policy as an explicit CPU session.
+    // Keep GPU options on the other platforms intact; no native runtime or model is needed here.
+    const source = fs.readFileSync(path.join(__dirname, "..", "electron/main/onnx/runtime.js"), "utf8");
+    for (const [platform, provider] of [["darwin", "coreml"], ["win32", "dml"], ["linux", "cuda"]]) {
+        let options;
+        const fakeOrt = { InferenceSession: { create: async (_file, opts) => {
+            options = opts;
+            return { run: async () => ({}), release: async () => {} };
+        } } };
+        const mod = { exports: {} };
+        vm.runInNewContext(source, { module: mod, process: { platform }, console,
+            require: (name) => { if (name !== "onnxruntime-node") throw new Error(name); return fakeOrt; } });
+        const runtime = new mod.exports.Runtime();
+        await runtime.session("model.onnx");
+        check(`${platform}: auto retains ${provider}`, options.executionProviders[0] === provider);
+        check(`${platform}: GPU CPU-arena policy`, platform === "darwin" ? options.enableCpuMemArena === false : options.enableCpuMemArena === undefined);
+        await runtime.free();
+        runtime.setDevice("cpu");
+        await runtime.session("model.onnx");
+        check(`${platform}: explicit CPU disables its arena`, options.executionProviders[0] === "cpu" && options.enableCpuMemArena === false);
+        await runtime.free();
+    }
     const rt = new Runtime();
     const put = (file, ms) => { const e = _tracked({ session: fakeSession(ms), provider: "dml", file }); rt.sessions.set(file, e); return e; };
 

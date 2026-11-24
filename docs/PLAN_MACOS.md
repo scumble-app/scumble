@@ -6,6 +6,16 @@ new work. It does not authorize a release or change existing Windows/Linux behav
 
 ## Current acceptance snapshot
 
+Update 2026-11-24: local work is checkpointed on `macos/build-support`; upstream main through
+`a39c2ce6` (0.1.60) is merged by `4c3ab221`. Four conflicts were combined to retain Mac lifecycle
+and input behavior alongside upstream quit-handover and selection-undo changes. Lint (0 errors,
+26 warnings), types/68-member host contract, platform/Mac platform, local socket (17/17), quit,
+updater (11/11), MCP bundle and selection-state checks pass. All 109 shared editor modules parse
+and resolve. The packaged 0.1.60 development app passes document/MCP smoke and Mac lifecycle tests.
+The user then reported whole-app exits during SAM/depth use; a CoreML depth-then-SAM native trap
+was reproduced and an allocator mitigation added. See `BUGS.md` and `tools/mac_helpers_test.js`
+for the real inference regression. This update has not been published or notarized.
+
 The implementation scope is stages 1–4 of the chat roadmap. The user subsequently authorized
 an isolated Developer ID signed and notarized test build using their existing Apple account.
 Hardware validation, CI, production distribution, signed updates and publication remain deferred.
