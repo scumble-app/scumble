@@ -9,3 +9,5 @@ __pycache__/
 models/
 NVIDIA Corporation/
 crates/px/target/
+# Finder folder metadata is local to each Mac.
+.DS_Store

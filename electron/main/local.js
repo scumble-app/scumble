@@ -18,8 +18,15 @@ const { EventEmitter } = require("node:events");
 
 /** The socket path for this user data folder (dev and packaged app share it when they share userData). */
 function socketPath(userData) {
-    const hash = crypto.createHash("sha1").update(String(userData).toLowerCase()).digest("hex").slice(0, 12);
+    let canonical = path.resolve(String(userData));
+    try { canonical = fs.realpathSync.native(canonical); } catch (_) { /* profile not made yet */ }
+    const identity = process.platform === "win32" ? canonical.toLowerCase() : canonical;
+    const hash = crypto.createHash("sha256").update(identity).digest("hex").slice(0, 24);
     if (process.platform === "win32") return `\\\\.\\pipe\\scumble-${hash}`;
+    if (process.platform === "darwin") {
+        // Unix socket names are limited to 104 bytes on macOS. Never embed a full profile path.
+        return path.join("/private/tmp", `scumble-${process.getuid()}`, `${hash}.sock`);
+    }
     return path.join(userData, "scumble.sock");
 }
 
@@ -92,7 +99,21 @@ class LocalServer extends EventEmitter {
 
     listen(userData) {
         this.path = socketPath(userData);
-        if (process.platform !== "win32") { try { fs.unlinkSync(this.path); } catch (_) { /* none */ } }
+        if (process.platform === "darwin") {
+            const dir = path.dirname(this.path);
+            try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (err) { if (err.code !== "EEXIST") throw err; }
+            const st = fs.lstatSync(dir);
+            if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== process.getuid() || (st.mode & 0o077)) {
+                throw new Error("The local command socket directory is not private to this user");
+            }
+        }
+        if (process.platform !== "win32") {
+            try {
+                const st = fs.lstatSync(this.path);
+                if (!st.isSocket() || (process.getuid && st.uid !== process.getuid())) throw new Error("Refusing to replace an unexpected local socket file");
+                fs.unlinkSync(this.path);
+            } catch (err) { if (err.code !== "ENOENT") throw err; }
+        }
         this.server = net.createServer((socket) => this._accept(socket));
         this.server.on("error", (err) => console.error("local command socket:", err.message));
         // a Unix socket is made with the process's umask: 077 for its bind, so only this user can connect (H1 S6). The
@@ -113,7 +134,10 @@ class LocalServer extends EventEmitter {
             const t = setTimeout(end, 1000);
             if (t.unref) t.unref();
             if (socket.destroyed || !socket.writable) { end(); return; }
-            socket.end(JSON.stringify({ id: null, ok: false, error: `a request line longer than ${sizeText(this.maxLine)}: the connection is closed` }) + "\n", end);
+            // Let the peer receive the FIN before destroying the socket. Immediate destruction
+            // with unread request bytes can reset a Unix socket and discard the error on macOS.
+            socket.once("close", () => clearTimeout(t));
+            socket.end(JSON.stringify({ id: null, ok: false, error: `a request line longer than ${sizeText(this.maxLine)}: the connection is closed` }) + "\n");
         };
         lines(socket, async (msg) => {
             if (!msg || msg.id == null) return;

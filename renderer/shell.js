@@ -1,3 +1,4 @@
+import { installShortcutTitles } from "./editor/inpaint_platform.js";
 // The shell around the editor: connection bar, recipe picker, progress, tabs (one editor
 // per document), the settings dialog (ComfyUI connection with auth, API provider keys,
 // recipes, local files) and the menu commands.
@@ -1102,7 +1103,15 @@ window.scumble.documents.onOpenRequest(async (paths) => { for (const p of paths 
 shellState.takesPending = false;
 window.scumble.documents.onPending(async () => { if (shellState.takesPending) await openPendingDocuments(); });
 async function openPendingDocuments() {
-    try { for (const p of await window.scumble.documents.takePending()) await openDocumentFromUi(p); } catch (err) { console.warn("documents to open", err); }
+    try {
+        for (const p of await window.scumble.documents.takePending()) {
+            if (/\.scumble$/i.test(p)) await openDocumentFromUi(p);
+            else {
+                const { name, data } = await window.scumble.file.read(p);
+                await openInto(new File([data], name));
+            }
+        }
+    } catch (err) { console.warn("documents to open", err); }
 }
 
 // Ctrl+S saves the document, Ctrl+Shift+S is Save As, Ctrl+Shift+E exports the picture (the user, 2026-09-26, §9).
@@ -1579,3 +1588,5 @@ ui.logClear.addEventListener("click", async () => { await window.scumble.log.cle
 host.openConsole = () => openConsole();
 
 export { newDocument, activate, closeDocument, canvasOnly, isCanvasOnly, openSettings, openConsole, selectRecipe, loadRecipes, importRecipe, testConnection, connect, commands, plugins, watchMemory, cardMemory, cardShortfall, saveBeforeRestart, recoverCloudResults, showKeysNote, keysNote, openGenerateNew, upFactors, openUpscale, memoryReads, renderUpdate, releasePage, updateLinks, updateQuestionDetail, announceUpdate, skipUpdate, $, cloudGraphOf, historyDepth, openRecipeInComfy, refPicturesOn, syncAuthRows, ui, GEN_GENERAL, UPDATE_LABELS, busy };
+
+installShortcutTitles(document.body);

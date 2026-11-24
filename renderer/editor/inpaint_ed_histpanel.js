@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // the history panel and the new canvas dialog: moved out of inpaint_canvas.js (item 56 S3, docs/PLAN_SPLIT.md), text unchanged.
 
 import { host } from "./host.js";
@@ -30,7 +31,7 @@ export class HistoryPanelPart {
             thumb.dataset.hist = i;   // redrawThumbsOf finds it when the layer's mips land (C6 b)
             thumb.title = "Solo: show only this result";
             this.drawHistoryThumb(thumb, h);
-            thumb.addEventListener("click", (e) => { e.stopPropagation(); if (e.ctrlKey || e.shiftKey) { this.setCompare(e.ctrlKey ? "a" : "b", h); return; } this.soloResult(h); });
+            thumb.addEventListener("click", (e) => { e.stopPropagation(); if (primaryModifier(e) || e.shiftKey) { this.setCompare(primaryModifier(e) ? "a" : "b", h); return; } this.soloResult(h); });
             item.appendChild(thumb);
             const text = el("div", "ipc-htext");
             const title = el("b", null, h.name + (layer ? "" : " (discarded)"));
@@ -51,7 +52,7 @@ export class HistoryPanelPart {
                 const p = el("span", "ipc-hprompt", h.prompt);
                 p.title = h.prompt + "\n(click: use this prompt again; Ctrl+click: copy it)";
                 p.style.cursor = "pointer";
-                p.addEventListener("click", (e) => { e.stopPropagation(); this.reusePrompt(h, { copy: e.ctrlKey || e.metaKey }); });
+                p.addEventListener("click", (e) => { e.stopPropagation(); this.reusePrompt(h, { copy: primaryModifier(e) }); });
                 text.appendChild(p);
             }
             item.appendChild(text);

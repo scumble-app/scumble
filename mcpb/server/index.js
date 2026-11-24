@@ -54,6 +54,7 @@ function defaultDeps(env = process.env) {
     return {
         env,
         platform: process.platform,
+        home: os.homedir(),
         localAppData,
         programFiles: env.ProgramFiles || "C:\\Program Files",
         /** lstat, not stat: an app execution alias answers EACCES to stat and exists to nothing else. */
@@ -77,15 +78,15 @@ function defaultDeps(env = process.env) {
 /** The install folder is one with the exe and the packaged app beside it. */
 function installAt(folder, deps) {
     if (!folder) return null;
-    const exe = path.join(folder, EXE);
-    return deps.exists(exe) && deps.exists(path.join(folder, "resources", "app.asar")) ? exe : null;
+    const exe = path.win32.join(folder, EXE);
+    return deps.exists(exe) && deps.exists(path.win32.join(folder, "resources", "app.asar")) ? exe : null;
 }
 
 /** The folder of the first quoted (or bare) path in an uninstall string. */
 function folderOfUninstall(s) {
     if (!s) return null;
     const m = /^\s*"([^"]+)"/.exec(s) || /^\s*(\S+\.exe)/i.exec(s);
-    return m ? path.dirname(m[1]) : null;
+    return m ? path.win32.dirname(m[1]) : null;
 }
 
 /**
@@ -95,8 +96,23 @@ function folderOfUninstall(s) {
 function find(explicit, deps = defaultDeps()) {
     const given = isSet(explicit) ? String(explicit).trim() : (isSet(deps.env.SCUMBLE_EXE) ? String(deps.env.SCUMBLE_EXE).trim() : "");
     if (given) {
+        if (deps.platform === "darwin") {
+            const exe = given.endsWith(".app") ? path.join(given, "Contents", "MacOS", path.basename(given, ".app")) : given;
+            if (!deps.lstat(exe)) return { missing: given };
+            return { exe, store: false, mac: true, how: "explicit" };
+        }
         if (!deps.lstat(given)) return { missing: given };
         return { exe: given, store: isStorePath(given), how: "explicit" };
+    }
+    if (deps.platform === "darwin") {
+        for (const base of ["/Applications", path.join(deps.home || os.homedir(), "Applications")]) {
+            const app = path.join(base, "Scumble.app", "Contents");
+            const exe = path.join(app, "MacOS", "Scumble");
+            if (deps.exists(exe) && deps.exists(path.join(app, "Resources", "app.asar"))) {
+                return { exe, store: false, mac: true, how: "installer" };
+            }
+        }
+        return null;
     }
     if (deps.platform !== "win32") return null;
     const folders = [];
@@ -106,12 +122,12 @@ function find(explicit, deps = defaultDeps()) {
         const u = folderOfUninstall(v.UninstallString);
         if (u) folders.push(u);
     }
-    folders.push(path.join(deps.localAppData, "Programs", "Scumble"), path.join(deps.programFiles, "Scumble"));
+    folders.push(path.win32.join(deps.localAppData, "Programs", "Scumble"), path.win32.join(deps.programFiles, "Scumble"));
     for (const f of folders) {
         const exe = installAt(f, deps);
         if (exe) return { exe, store: false, how: "installer" };
     }
-    const alias = path.join(deps.localAppData, "Microsoft", "WindowsApps", ALIAS);
+    const alias = path.win32.join(deps.localAppData, "Microsoft", "WindowsApps", ALIAS);
     if (deps.lstat(alias)) return { exe: alias, store: true, how: "store" };
     return null;
 }
@@ -120,7 +136,9 @@ function find(explicit, deps = defaultDeps()) {
 function plan(found, extra = [], launcher = "") {
     const env = { ELECTRON_RUN_AS_NODE: "1" };
     if (found.store) return { command: found.exe, args: ["-e", STORE_LAUNCH, "--", ...extra, "--mcp"], env };
-    const l = launcher || path.join(path.dirname(found.exe), ...LAUNCHER);
+    const l = launcher || (found.mac
+        ? path.join(path.dirname(found.exe), "..", "Resources", "app.asar", "electron", "main", "mcp", "launch.js")
+        : path.win32.join(path.win32.dirname(found.exe), ...LAUNCHER));
     return { command: found.exe, args: [l, ...extra, "--mcp"], env };
 }
 
@@ -128,13 +146,13 @@ function plan(found, extra = [], launcher = "") {
 
 function missingText(found) {
     const why = found && found.missing
-        ? `The Scumble.exe set in this extension's settings does not exist: ${found.missing}.`
-        : "No installed Scumble was found on this PC (neither the GitHub installer nor the Microsoft Store copy).";
+        ? `The Scumble path set in this extension's settings does not exist: ${found.missing}.`
+        : "No installed Scumble was found (Scumble.app on macOS, or the GitHub installer or Microsoft Store copy on Windows).";
     return [
         why,
         "Scumble is a free desktop editor for AI inpainting; this extension only starts its MCP server, so Scumble itself has to be installed.",
-        `Install it from ${RELEASES} (the installer or the portable zip) or from the Microsoft Store (${STORE_URL}).`,
-        "A portable copy or an install in another folder is named in this extension's settings as \"Scumble.exe\"; leave the field empty for an installed copy.",
+        `Install it from ${RELEASES} (the macOS app, Windows installer or portable zip) or from the Microsoft Store (${STORE_URL}).`,
+        "A portable copy or an install in another folder is named in this extension's settings as \"Scumble executable\"; leave the field empty for an installed copy.",
         `Then restart the extension (or Claude Desktop). Documentation: ${DOCS}`,
     ].join(" ");
 }

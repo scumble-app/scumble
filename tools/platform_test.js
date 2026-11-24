@@ -87,7 +87,7 @@ check("the_store_launch_code_loads_the_launcher_from_the_resources", () => {
             return JSON.parse(r.stdout);
         };
         const out = run([]);
-        eq(path.relative(dir, out.at), path.join("app.asar", "electron", "main", "mcp", "launch.js"), "launcher");
+    eq(path.relative(fs.realpathSync(dir), out.at), path.join("app.asar", "electron", "main", "mcp", "launch.js"), "launcher");
         eq(out.argv, [], "argv");
         // arguments after a -- reach the launcher where a file start puts them (tools/mcp_test.py --store)
         eq(run(["--", "--user-data-dir=x", "--cmd", "ping"]).argv, ["--user-data-dir=x", "--cmd", "ping"], "forwarded");
@@ -291,6 +291,12 @@ check("one_spelling_of_the_folder_a_subst_drive_or_a_junction", () => {
     eq(portable.dataDir({ ...BASE, execPath: "S:\\Scumble\\Scumble.exe", exists: has("S:\\Scumble\\portable.txt"), realpath: () => { throw new Error("x"); } }), "S:\\Scumble\\data", "fallback spelling");
 });
 
+check("a_development_package_uses_its_own_data_unless_a_profile_was_given", () => {
+    const o = { development: true, appData: "/Users/test/Library/Application Support" };
+    eq(portable.userData(o), { from: "development", dir: path.join(o.appData, "Scumble Dev") });
+    eq(portable.userData({ ...o, userDataSwitch: true }), { from: "switch", dir: null });
+});
+
 check("only_an_nsis_install_installs_updates_itself", () => {
     const m = (o) => portable.updateMode({ packaged: true, store: false, portable: false, platform: "win32", installed: false, ...o });
     eq(m({ installed: true }), "install", "the uninstaller beside the exe");
@@ -299,6 +305,8 @@ check("only_an_nsis_install_installs_updates_itself", () => {
     eq(m({ portable: true, installed: true }), "notify", "a marker put into an install folder");
     eq(m({ store: true, installed: true }), "store", "the Store");
     eq(m({ packaged: false, installed: true }), "dev", "dev");
+    eq(m({ platform: "darwin", development: true }), "dev", "packaged macOS development build");
+    eq(m({ platform: "darwin" }), "install", "release macOS build");
     eq(m({ platform: "linux" }), "install", "linux as before");
     eq(portable.isInstalled("C:\\Users\\u\\AppData\\Local\\Programs\\Scumble\\Scumble.exe", has("C:\\Users\\u\\AppData\\Local\\Programs\\Scumble\\Uninstall Scumble.exe")), true, "installed");
     eq(portable.isInstalled(ZIP, has("D:\\Tools\\Scumble\\portable.txt")), false, "a zip");
@@ -357,7 +365,7 @@ check("main_sets_the_folder_from_the_resolver_before_anything_reads_it", () => {
     const guard = main.slice(call, set);
     if (!/portable\.prepare\(DATA_HOME\.dir, fs\)/.test(guard) || !/dialog\.showErrorBox\(box\.title, box\.text\)/.test(guard) || !/process\.exit\(1\)/.test(guard)) throw new Error("no refusal before setPath");
     // the updater's mode, the jump list and app:info
-    if (!/new Updater\(\{ mode: portable\.updateMode\(\{ packaged: app\.isPackaged, store: msix\.isStore\(\), portable: PORTABLE, platform: process\.platform, installed: portable\.isInstalled\(process\.execPath, fs\.existsSync\) \}\) \}\)/.test(main)) throw new Error("the updater is not given its mode");
+    if (!/new Updater\(\{ mode: portable\.updateMode\(\{ packaged: app\.isPackaged, development: DEVELOPMENT_BUILD, store: msix\.isStore\(\), portable: PORTABLE, platform: process\.platform, installed: portable\.isInstalled\(process\.execPath, fs\.existsSync\) \}\) \}\)/.test(main)) throw new Error("the updater is not given its mode");
     if (!/if \(!PORTABLE\) \{ try \{ app\.addRecentDocument\(file\);/.test(main)) throw new Error("a portable copy adds jump list entries");
     if (!/portable: PORTABLE, dataDir: PORTABLE \? DATA_HOME\.dir : null/.test(main)) throw new Error("app:info does not say portable");
 });

@@ -1,3 +1,4 @@
+import { primaryModifier, shortcutLabel } from "./inpaint_platform.js";
 // the node widget, thumbs, tile / selection / mask draw helpers, the modal chrome (subbar, options bar): moved out of inpaint_canvas.js (item 56 S10b, docs/PLAN_SPLIT.md), text unchanged.
 
 import { TIFF_EXT } from "./inpaint_tiff.js";
@@ -37,7 +38,7 @@ export class ChromePart {
             const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((f) => f.type.startsWith("image/") || TIFF_EXT.test(f.name || ""));
             if (!files.length) return;
             // no base yet or Ctrl held: (re)load the base; otherwise every file becomes a new image layer
-            if (!this.width || e.ctrlKey) this.loadFile(files[0]);
+            if (!this.width || primaryModifier(e)) this.loadFile(files[0]);
             else this.addImageLayers(files, e.shiftKey ? "reference" : "none", e.shiftKey ? {} : { place: "fit" });
         });
         root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
@@ -557,7 +558,7 @@ export class ChromePart {
         };
         if (tool === "canvas") this.syncFrameControls();
         const hints = { canvas: "Edges crop or extend, outside turns, Ctrl+drag straightens; Enter or a double click applies, Esc resets", shape: shapeHints[this.shapeOpts.kind] || "", select: "Paint to select, Alt subtracts", deselect: "Paint to deselect", paint: "Alt+click picks a colour, Shift+click draws a line", erase: "Shift+click draws a line", wand: "Click to select the similar area; Shift adds, Alt subtracts, Shift+Alt intersects", bucket: "Click to fill; Shift+F fills the whole selection", gradient: "Drag from the colour to where it should have faded", eyedropper: "Click to pick a colour", smudge: this.smudgeOpts && this.smudgeOpts.mode === "blur" ? "Paint over what should soften" : this.smudgeOpts && this.smudgeOpts.mode === "sharpen" ? "Paint over what should crisp up; a little goes a long way" : "Drag across an edge to soften it", tone: this.toneHint(), remove: "Brush over what should go: it is filled from its surroundings when you let go", patch: this.patchOpts.mode === "destination" ? "Lasso what to copy, then drag the selection to where the copy should go" : "Lasso the spot, then drag the selection to where the picture is right", contentmove: this.moveOpts.mode === "extend" ? "Lasso what to copy, then drag it: the copy blends in where you let go" : "Lasso the object, then drag it: it blends in where you let go, and its old place is filled", liquify: this.liquifyHint(), clone: this.cloneSource ? "Paint to copy from the source (Alt+click moves it)" : "Alt+click sets the source point", heal: this.cloneSource ? "Paint to repair with the source's texture (Alt+click moves it)" : "Alt+click sets the source point" };
-        this.optsHint.textContent = hints[tool] || "";
+        this.optsHint.textContent = shortcutLabel(hints[tool] || "");
     }
 
     updateSubbar() {

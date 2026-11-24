@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // the view (canvas size, coordinate maps, zoom), layer selection, layer pixels with the stroke, handles and cursors, side panes, rulers, guides and compare: moved out of inpaint_canvas.js (item 56 S10b, docs/PLAN_SPLIT.md), text unchanged.
 
 import { host } from "./host.js";
@@ -301,7 +302,7 @@ export class ViewPart {
     clickLayerRow(layer, e) {
         if (this.pending) this.cancelPending();
         this.activeGroupId = null;
-        const ctrl = e && (e.ctrlKey || e.metaKey);
+        const ctrl = primaryModifier(e);
         if (e && e.shiftKey && this.layerAnchorId && this.layerAnchorId !== layer.id && !this.isReference(layer)) {
             const rows = this.layers.filter((l) => !this.isReference(l));
             const a = rows.findIndex((l) => l.id === this.layerAnchorId), b = rows.indexOf(layer);

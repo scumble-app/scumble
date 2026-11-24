@@ -37,17 +37,18 @@ function server(where) {
 /** The text for the clipboard: "desktop" is Claude Desktop's JSON, anything else a `claude mcp add` line. */
 function registration(kind, where) {
     const s = server(where);
+    const name = where.name || "scumble";
     if (kind === "desktop") {
         const entry = { command: s.command, args: s.args };
         if (Object.keys(s.env).length) entry.env = s.env;
-        return JSON.stringify({ mcpServers: { scumble: entry } }, null, 2);
+        return JSON.stringify({ mcpServers: { [name]: entry } }, null, 2);
     }
     const env = Object.entries(s.env).map(([k, v]) => `-e ${k}=${v} `).join("");
     // every argument quoted but a last one that is a plain switch (--mcp), as the line has always read
     const last = s.args[s.args.length - 1];
     const bare = /^--[a-z-]+$/.test(last);
     const quoted = [s.command, ...(bare ? s.args.slice(0, -1) : s.args)].map((a) => `"${a}"`).join(" ");
-    return `claude mcp add scumble ${env}-- ${quoted}${bare ? " " + last : ""}`;
+    return `claude mcp add ${name} ${env}-- ${quoted}${bare ? " " + last : ""}`;
 }
 
 module.exports = { server, registration, STORE_LAUNCH };

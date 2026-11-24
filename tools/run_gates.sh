@@ -41,7 +41,8 @@
 # dist/gates/portable-backup/<time> before its first start.
 # Logs and summary.txt go to $SCUMBLE_GATES/gates/<label>/. Exit code 0 only when every gate passed.
 # Logs, profiles and the node copy go under $SCUMBLE_GATES (default F:/canvas/dist/gates, ignored by git).
-SP="${SCUMBLE_GATES:-/f/canvas/dist/gates}"
+SCUMBLE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SP="${SCUMBLE_GATES:-$SCUMBLE_ROOT/dist/gates}"
 # SCUMBLE_CDP_PORT picks the DevTools port (default 9555), so two runs with different labels can go side by side;
 # tools/cdp.py and tools/close_app.py read the same variable. tools/run_gates_both.sh runs both backends that way.
 PORT="${SCUMBLE_CDP_PORT:-9555}"
@@ -91,7 +92,7 @@ if [ "$needs_app" = 1 ]; then
     "$EXE" --remote-debugging-port=$PORT --user-data-dir="$PROFILE" $FAKEMEDIA $COPY $TILEARG $OFFLINE ${JSFLAGS:+"--js-flags=$JSFLAGS"} > "$OUT/app.log" 2>&1 &
   else
     if [ "$STRICT" = 1 ]; then export SCUMBLE_STRICT=1; else export SCUMBLE_STRICT=0; fi
-    ./node_modules/electron/dist/electron.exe . --remote-debugging-port=$PORT --user-data-dir="$PROFILE" $FAKEMEDIA $COPY $TILEARG $OFFLINE ${JSFLAGS:+"--js-flags=$JSFLAGS"} > "$OUT/app.log" 2>&1 &
+    "$(node -p 'require("electron")')" . --remote-debugging-port=$PORT --user-data-dir="$PROFILE" $FAKEMEDIA $COPY $TILEARG $OFFLINE ${JSFLAGS:+"--js-flags=$JSFLAGS"} > "$OUT/app.log" 2>&1 &
   fi
   for i in $(seq 1 90); do
     curl -s -m 2 http://127.0.0.1:$PORT/json/version > /dev/null && break

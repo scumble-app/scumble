@@ -20,6 +20,7 @@ which is the documented failure and is not part of the gate.
 
 Needs the `mcp` package (pip install mcp).
 """
+from app_paths import electron_executable, launcher_path
 import asyncio
 import base64
 import json
@@ -58,11 +59,11 @@ if "--user-data-dir" in args:
 OUT = os.path.abspath(args[0] if args else os.path.join(ROOT, "dist", "smoke"))
 os.makedirs(OUT, exist_ok=True)
 
-DEV_EXE = os.path.join(ROOT, "node_modules", "electron", "dist", "electron.exe" if os.name == "nt" else "electron")
+DEV_EXE = electron_executable(ROOT)
 EXE = os.path.abspath(EXE) if EXE else DEV_EXE
 IS_ELECTRON = "electron" in os.path.basename(EXE).lower()
 # The launcher lives beside the sources in a dev checkout and inside the asar in a package.
-LAUNCHER = os.path.join(ROOT, "electron", "main", "mcp", "launch.js") if IS_ELECTRON else     os.path.join(os.path.dirname(EXE), "resources", "app.asar", "electron", "main", "mcp", "launch.js")
+LAUNCHER = launcher_path(ROOT, EXE, IS_ELECTRON)
 if STORE:
     # what the registration names: the alias and the -e code, read from registration.js itself
     _store = json.loads(subprocess.run(["node", "-e", "const r=require('./electron/main/mcp/registration');process.stdout.write(JSON.stringify(r.server({platform:'win32',storeAlias:require('./electron/main/msix').aliasPath(process.env.LOCALAPPDATA)})))"], cwd=ROOT, capture_output=True, text=True, check=True).stdout)

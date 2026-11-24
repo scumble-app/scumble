@@ -24,6 +24,7 @@ Runs tools/cli_run_test.js (plain Node, the fake backend) first, then starts the
 end in --timeout seconds is killed). --lock: a busy-lock file to wait out before every start (default
 $SCUMBLE_BUSY_LOCK). Prints PASS or FAIL last.
 """
+from app_paths import electron_executable, launcher_path
 import argparse
 import json
 import os
@@ -36,7 +37,7 @@ from PIL import Image, ImageChops, ImageOps, ImageStat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-ELECTRON = os.path.join(ROOT, "node_modules", "electron", "dist", "electron.exe" if os.name == "nt" else "electron")
+ELECTRON = electron_executable(ROOT)
 
 results = []
 
@@ -80,8 +81,7 @@ class Runner:
         self.args = args
         self.exe = os.path.abspath(args.exe) if args.exe else ELECTRON
         self.dev = "electron" in os.path.basename(self.exe).lower()
-        self.launcher = os.path.join(ROOT, "electron", "main", "mcp", "launch.js") if self.dev else \
-            os.path.join(os.path.dirname(self.exe), "resources", "app.asar", "electron", "main", "mcp", "launch.js")
+        self.launcher = launcher_path(ROOT, self.exe, self.dev)
         self.out = os.path.abspath(args.out)
         self.profile = os.path.join(self.out, "profile")
 

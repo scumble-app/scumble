@@ -63,10 +63,11 @@ function dataDir({ packaged, platform, execPath, store = false, userDataSwitch =
 /**
  * Where this process keeps its data: `from` names the rule that decided, `dir` the folder main.js sets (null: leave
  * Electron's own, which is the --user-data-dir or the default).
- * @returns {{ from: "switch" | "store" | "portable" | "default", dir: string | null }}
+ * @returns {{ from: "switch" | "development" | "store" | "portable" | "default", dir: string | null }}
  */
 function userData(o = {}) {
     if (o.userDataSwitch) return { from: "switch", dir: null };
+    if (o.development) return { from: "development", dir: path.join(o.appData, "Scumble Dev") };
     if (o.store) return { from: "store", dir: msix.storeUserData(o.appData || "") };
     const dir = dataDir(o);
     return dir ? { from: "portable", dir } : { from: "default", dir: null };
@@ -103,10 +104,10 @@ function refusal(dir, err) {
  * How this copy gets updates: "dev" (not packaged), "store" (the Store updates it), "install" (an NSIS install, its
  * uninstaller beside the exe; Linux and the rest as before), "notify" (every other Windows copy: it says a new version
  * is out and never installs one).
- * @param {{ packaged: boolean, store?: boolean, portable?: boolean, platform: string, installed?: boolean }} o
+ * @param {{ packaged: boolean, development?: boolean, store?: boolean, portable?: boolean, platform: string, installed?: boolean }} o
  */
-function updateMode({ packaged, store = false, portable = false, platform, installed = false } = {}) {
-    if (!packaged) return "dev";
+function updateMode({ packaged, development = false, store = false, portable = false, platform, installed = false } = {}) {
+    if (!packaged || development) return "dev";
     if (store) return "store";
     if (platform !== "win32") return "install";
     return installed && !portable ? "install" : "notify";
