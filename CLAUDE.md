@@ -82,7 +82,7 @@ code.
   chain, the post's shape, and the Vercel trap (commit the website with its own identity, never the `DenRakEiw`
   noreply address of this repo, and no `Co-Authored-By` trailer: a second author blocks a Hobby deploy).
 
-## Where things stand (2026-11-24: 0.1.60 released; the Store update open)
+## Where things stand (2026-12-08: 0.1.62 released; the Store update and the MCP Registry open)
 
 The hand-overs of 2026-10-13 to 2026-11-19 (0.1.47 to 0.1.58) are in `docs/HISTORY.md`, verbatim, under "Where things
 stand, 2026-10-13 to 2026-11-19" (moved on 2026-11-19; the user: "kannst du nochmal die claude.md aufräumen"). Read a
@@ -152,9 +152,22 @@ written down anywhere.
   `DenRakEiw/flux_3_api` 1.1.0 (Flux 3.1 Image) was **flagged** by the Registry's scan as 1.0.0 was: `os.environ.get`
   of the keys and `requests.get` of the result URL (`flux3_client.py`, `llm_client.py`).
 
+- **0.1.62 is out** (2026-12-08, tag v0.1.62 on `6a5951ae`, published 20:27:35Z; the user, going to sleep: "kannst du
+  selbstständig bis zum release weitermachen und den release auf github machen", "treffe alle entscheidungen selbst"):
+  Nano Banana 3 (item 84) on Google's Interactions API with the hard mask, on Comfy Router
+  (`vertexai/gemini-nano-banana-pro-3`) and Comfy Cloud (`GeminiNanoBanana3`) without a mask, Nano Banana 3 Upscale
+  (Google direct only); none of it run live. Exe gates `rel62-exe` side by side: `upscale` failed on the test's own
+  recipe lists (fixed), `log`, `layered`, `videoframe`, `comfyview` green serially (`docs/TESTING.md`). The post
+  `v0-1-62` is live (`Portfolio_vercel` `c3770ad`, Vercel success; the manual sync found nothing changed); no node
+  build (only the app-side `host_provider.js` changed), `INPAINT_CANVAS_REF` stays. `server.json` is set to 0.1.62 and
+  validated, **the publish to the MCP Registry is open** (the stored token expired: `mcp-publisher login github` needs
+  the user's device code, then `mcp-publisher publish` from the repo root; the CLI lay in session `c3b38224`'s
+  scratchpad `mcppub/`). Built: `dist/Scumble-0.1.62.msix`, `dist/store-listing/whats-new-0.1.62.txt`.
+
 **Open: the user's step or word**
-- **The Store update for 0.1.60:** `dist/Scumble-0.1.60.msix` with `dist/store-listing/whats-new-0.1.60.txt` (the
-  user's upload; 0.1.58's and 0.1.59's were never uploaded, this one replaces them).
+- **The Store update for 0.1.62:** `dist/Scumble-0.1.62.msix` with `dist/store-listing/whats-new-0.1.62.txt` (the
+  user's upload; it replaces the never uploaded 0.1.58 to 0.1.61 packages).
+- **The MCP Registry for 0.1.62** (above: the user's device login).
 - **The live node folder** to `6371e0c` (a fast-forward from `f7f278f`; it reloads the node in the running ComfyUI).
 - **Node 0.4.2** (`ming_caption`, item 78): `dist/node_ming` `029744d`, unpushed; its push publishes to the Comfy
   Registry (the `pyproject.toml` bump), so only on the user's word, best with the next app release.
@@ -515,7 +528,7 @@ planning it. A new item gets its number and a few lines here; its research goes 
   (crop `base_image`, mask `reference_type: "mask"`, black and white), 13 pictures beside it, Size auto / 1K-8K (auto by
   the selection's own size via the request's new `cropSize`, at most 4K on an edit), Background, Thinking, Google
   Search; `limits` the mask's 512² to 4 MP; `tools/nanobanana3_test.js` in the `recipes` gate; docs/RECIPES.md "Nano
-  Banana 3". **Comfy Router and Comfy Cloud built the same evening** (the user: "es ist jetzt in comfy cloud und in
+  Banana 3". **Released in 0.1.62 (2026-12-08).** **Comfy Router and Comfy Cloud built the same evening** (the user: "es ist jetzt in comfy cloud und in
   comfyrouter"): `comfyrouter` on `vertexai/gemini-nano-banana-pro-3` (the vertexai dialect, the mask as a picture, a new
   `background` row), `comfycloud` on the partner node `GeminiNanoBanana3` (ComfyUI `401c62fd`; Cloud's live node list did
   not have it yet at 19:48 UTC); no mask on either. fal / OpenRouter / Replicate / WaveSpeed not looked at. **The 8K upscale built the same day**
