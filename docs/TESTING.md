@@ -1078,6 +1078,11 @@ Known flakes; **re-run before believing any of these**:
   the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
   change (its own test and every other gate green; the steps that failed read no undo state).
 
+- 2026-12-08 (0.1.62's exe gates, `rel62-exe`, both backends side by side): `log` (both, `status_kinds`: not steady red
+  after the blink), `layered` (tiles, arena slots 77 > 74 after `an_ora_opens_through_the_parted_reader`), `videoframe`
+  (tiles) and `comfyview` (canvas, the control step) green on the serial reruns (`rel62r-t`, `rel62r-c2`). `upscale` was a
+  real failure of the test, not the app: its two lists of upscale recipes did not know `nano_banana_3_upscale` (fixed,
+  green on both backends, `rel62r-t2`, `rel62r-c2`).
 - 2026-12-04 (0.1.61's exe gates again, `rel61b-exe`, both backends side by side, after FLUX 3.1's provider fixes):
   `log`, `glb` (tiles) and `layered` (canvas) green on the serial rerun (`rel61b-r-on`, `rel61b-r-off`); `comfyview`
   (28 of 29, the control step: Ctrl+Shift+L reached no menu), `layered` (tiles) and `videoframe` (`one_frame_step_crosses_the_cut`,

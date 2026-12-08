@@ -167,7 +167,7 @@ return { layer: out.layer.id, status: ed.status };
     ("the_shipped_recipes_are_listed_with_their_task_and_factors", """
 const list = await run("list_recipes");
 const ups = list.recipes.filter((r) => r.task === "upscale");
-const want = ["clarity_upscaler", "magnific_creative", "magnific_precision", "recraft_creative", "recraft_crisp", "rtx_vsr_cloud", "rtx_vsr_local", "seedvr2", "topaz_creative", "topaz_generative", "topaz_precision", "upscale_model_local"];
+const want = ["clarity_upscaler", "magnific_creative", "magnific_precision", "nano_banana_3_upscale", "recraft_creative", "recraft_crisp", "rtx_vsr_cloud", "rtx_vsr_local", "seedvr2", "topaz_creative", "topaz_generative", "topaz_precision", "upscale_model_local"];
 const ids = ups.map((r) => r.id).sort();
 if (JSON.stringify(ids) !== JSON.stringify(want)) throw new Error("upscale recipes: " + ids.join(", "));
 const mc = ups.find((r) => r.id === "magnific_creative");
@@ -221,9 +221,9 @@ await wait(60);
 const dlg = document.getElementById("up-dialog");
 if (!dlg.open) throw new Error("the dialog did not open");
 const recs = Array.from(document.getElementById("up-recipe").options).map((o) => o.value);
-// the twelve upscale recipes (RTX Video Super Resolution on ComfyUI since U1, on Comfy Cloud since U3) and the Realism
-// Pass (task "pass", R3b)
-if (recs.length !== 13 || !recs.includes("realism_pass") || !recs.includes("rtx_vsr_local") || !recs.includes("rtx_vsr_cloud")) throw new Error("the dialog lists " + recs.length + " recipes: " + recs.join(", "));
+// the thirteen upscale recipes (RTX Video Super Resolution on ComfyUI since U1, on Comfy Cloud since U3, Nano Banana 3
+// Upscale since 0.1.62) and the Realism Pass (task "pass", R3b)
+if (recs.length !== 14 || !recs.includes("nano_banana_3_upscale") || !recs.includes("realism_pass") || !recs.includes("rtx_vsr_local") || !recs.includes("rtx_vsr_cloud")) throw new Error("the dialog lists " + recs.length + " recipes: " + recs.join(", "));
 if (document.getElementById("up-recipe").value !== "topaz_precision") throw new Error("the selected upscale recipe is not preselected");
 if (!document.getElementById("up-scope-sel").checked) throw new Error("with a selection the dialog does not start on it");
 const pick = (id) => { const s = document.getElementById("up-recipe"); s.value = id; s.dispatchEvent(new Event("change")); };
