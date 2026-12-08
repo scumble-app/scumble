@@ -246,6 +246,74 @@ const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "m
         check("2.1's layout still numbers the mask", gemini.layout({ kind: "fill", mask: pic("m"), references: [], options: v.options }).pictures.some((p) => p.role === "mask" && p.n === 2));
     });
 
+    await section("11. Comfy Router and Comfy Cloud", async () => {
+        const PROV = path.join(ROOT, "electron", "main", "providers");
+        const STOP = "captured";
+        const ROUTER_KEY = "test-nb3-0123456789", ROUTER_BASE = "http://127.0.0.1:5599";
+        const router = require(path.join(PROV, "comfyrouter.js"));
+        const routerCalls = [];
+        // the Router goes through Comfy's SDK, which calls the bare global fetch: the fake takes its place for the run
+        async function firstRouterRequest(req) {
+            let got = null;
+            const fetch = async (url, init = {}) => {
+                routerCalls.push(`${String(init.method || "GET").toUpperCase()} ${url}`);
+                if (!got) got = { url: String(url), body: typeof init.body === "string" ? JSON.parse(init.body) : init.body };
+                return new Response(JSON.stringify({ detail: STOP }), { status: 400, headers: { "content-type": "application/json", "x-comfy-error-type": "invalid_input" } });
+            };
+            const saved = globalThis.fetch;
+            globalThis.fetch = fetch;
+            let err;
+            try {
+                err = await thrown(() => router[req.kind === "text" ? "generate" : "edit"](req, { fetch, key: ROUTER_KEY, base: ROUTER_BASE, sleep: async () => {}, routerRetry: { baseDelayMs: 1, maxDelayMs: 5, budgetMs: 200 } }));
+            } finally { globalThis.fetch = saved; }
+            if (!got) throw new Error("no request: " + err);
+            return got;
+        }
+        const hostReq = (pid, over = {}) => {
+            const v = recipe.providers[pid];
+            const base = { provider: pid, kind: v.input === "edit" ? "edit" : "fill", model: v.model, options: v.options || {}, fields: v.fields || {}, fixed: null, prompt: "a red door", negative: "", seed: 7, image: pic("crop"), mask: pic("mask"), references: [], width: 1024, height: 768 };
+            return { ...base, ...over, params: paramsOf(v, over.params || {}) };
+        };
+
+        const rv = recipe.providers.comfyrouter;
+        check("Router variant: vertexai/gemini-nano-banana-pro-3 (the id the Router and Comfy's node call), fill, fourteen pictures, 1K to 8K", rv && rv.model === "vertexai/gemini-nano-banana-pro-3" && rv.input === "fill" && rv.options.max_images === 14 && eq(Object.keys(rv.options.tiers), ["1K", "2K", "4K", "8K"]), short(rv && rv.options));
+        const r = await firstRouterRequest(hostReq("comfyrouter"));
+        const ic = r.body.generationConfig.imageConfig || {};
+        check("Router: the model's URL, Size 2K, Thinking MEDIUM in the schema's upper case, no background on auto", /vertexai\/gemini-nano-banana-pro-3/.test(r.url) && ic.imageSize === "2K" && eq(r.body.generationConfig.thinkingConfig, { thinkingLevel: "MEDIUM" }) && !("background" in ic), short({ url: r.url, gc: r.body.generationConfig }));
+        const inline = r.body.contents[0].parts.filter((x) => x.inlineData).map((x) => Buffer.from(x.inlineData.data, "base64").toString());
+        check("Router: no mask field, so the crop and the mask go as pictures", eq(inline, ["png:crop", "png:mask"]), short(inline));
+        const rt = await firstRouterRequest(hostReq("comfyrouter", { params: { background: "transparent", image_size: "8K" } }));
+        check("Router: Background transparent goes as TRANSPARENT, Size 8K as 8K", rt.body.generationConfig.imageConfig.background === "TRANSPARENT" && rt.body.generationConfig.imageConfig.imageSize === "8K", short(rt.body.generationConfig.imageConfig));
+        const rw = await firstRouterRequest({ ...hostReq("comfyrouter", { params: { image_size: "auto" } }), kind: "text", image: null, mask: null, references: [pic("r0")], width: 4096, height: 520 });
+        check("Router: a new image with a reference, Size auto, 4096 x 520: 8:1 and the 4K class", rw.body.generationConfig.imageConfig.aspectRatio === "8:1" && rw.body.generationConfig.imageConfig.imageSize === "4K", short(rw.body.generationConfig.imageConfig));
+        check("Router: three runs, one submit each, to the loopback mock alone", routerCalls.length === 3 && routerCalls.every((c) => c.startsWith(`POST ${ROUTER_BASE}/v2/models/`)), short(routerCalls));
+
+        const cloud = require(path.join(PROV, "comfycloud.js"));
+        const uploads = [];
+        const cctx = { key: "k-test", fetch: async (url) => {
+            uploads.push(String(url));
+            return { ok: true, status: 200, json: async () => ({ name: `u${uploads.length}.png`, subfolder: "", type: "input" }), text: async () => "{}" };
+        } };
+        const nodeOf = (g) => Object.values(g).find((x) => x.class_type === "GeminiNanoBanana3");
+        const loadOf = (g, link) => link && g[link[0]] && g[link[0]].inputs.image;
+        const cv = recipe.providers.comfycloud;
+        check("Cloud variant: the node GeminiNanoBanana3, an instruction edit (no mask input)", cv && cv.options.node === "GeminiNanoBanana3" && cv.input === "edit", short(cv && cv.options));
+        let g = await cloud._buildGraph(hostReq("comfycloud", { references: [pic("r0")], original: 0 }), cctx, "GeminiNanoBanana3");
+        let n = nodeOf(g);
+        check("Cloud: no model input, Size 2K, aspect auto (the crop's shape from 2K up), Thinking MEDIUM, background auto, IMAGE only", n && !("model" in n.inputs) && n.inputs.resolution === "2K" && n.inputs["resolution.aspect_ratio"] === "auto" && n.inputs.thinking_level === "MEDIUM" && n.inputs.background === "auto" && n.inputs.response_modalities === "IMAGE", short(n && n.inputs));
+        check("Cloud: the crop at images.image_1, the reference at images.image_2, no mask uploaded", loadOf(g, n.inputs["images.image_1"]) === "u1.png" && loadOf(g, n.inputs["images.image_2"]) === "u2.png" && uploads.length === 2 && !Object.values(g).some((x) => x.class_type === "ImageToMask"), short({ inputs: n.inputs, uploads }));
+        g = await cloud._buildGraph(hostReq("comfycloud", { params: { resolution: "1K", background: "transparent", thinking_level: "HIGH" } }), cctx, "GeminiNanoBanana3");
+        n = nodeOf(g);
+        check("Cloud: at 1K the nearest preset goes (1024 x 768: 4:3), the rows over the defaults", n.inputs["resolution.aspect_ratio"] === "4:3" && n.inputs.resolution === "1K" && n.inputs.background === "transparent" && n.inputs.thinking_level === "HIGH", short(n.inputs));
+        g = await cloud._buildGraph(hostReq("comfycloud", { params: { "resolution.aspect_ratio": "21:9" } }), cctx, "GeminiNanoBanana3");
+        check("Cloud: an Aspect row stays as chosen", nodeOf(g).inputs["resolution.aspect_ratio"] === "21:9", short(nodeOf(g).inputs));
+        g = await cloud._buildGraph({ ...hostReq("comfycloud"), kind: "text", image: null, mask: null, references: [pic("r0")], width: 1344, height: 768, aspect: "16:9" }, cctx, "GeminiNanoBanana3");
+        n = nodeOf(g);
+        check("Cloud: Generate new with a reference: the reference at images.image_1, no crop, the asked 16:9", n && n.inputs["resolution.aspect_ratio"] === "16:9" && n.inputs["images.image_1"] && !n.inputs["images.image_2"], short(n && n.inputs));
+        const many = Array.from({ length: 13 }, (_, i) => pic("r" + i));
+        check("Cloud: fourteen pictures fit (the crop and thirteen references), fifteen do not", cloud.layout({ ...hostReq("comfycloud"), references: many }).max === 14 && !(await thrown(() => cloud._buildGraph({ ...hostReq("comfycloud"), references: many }, cctx, "GeminiNanoBanana3"))) && /at most 14/.test(await thrown(() => cloud._buildGraph({ ...hostReq("comfycloud"), references: [...many, pic("r13")] }, cctx, "GeminiNanoBanana3")) || ""));
+    });
+
     const failed = results.filter((x) => !x).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");

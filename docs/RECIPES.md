@@ -1936,9 +1936,30 @@ holds as for an edit (a large picture goes as JPEG). On a selection the answer i
 whole picture the document grows to the answer's size (the Upscale recipes' rules).
 
 Not built: layer decomposition (3 to 6 layers in one call: a route for *Split into layers*), object segmentation,
-the depth and normal maps, layered SVG. Not on other hosts yet: on 2026-12-08 Comfy Cloud's partner nodes (the live catalog) and the Comfy
-Router's model list (docs.comfy.org/llms.txt) had no Nano Banana 3. Tested in plain Node by
-`tools/nanobanana3_test.js` (run by the `recipes` gate; the upscale recipe too); nothing of it ran live.
+the depth and normal maps, layered SVG.
+
+**Comfy Router and Comfy Cloud (2026-12-08 evening, the user: "es ist jetzt in comfy cloud und in comfyrouter").**
+Both serve the model through Google's generateContent, not the Interactions API, so neither has the hard mask:
+- `comfyrouter`: model `vertexai/gemini-nano-banana-pro-3` (the Router's schema
+  `docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json`, listed in `llms.txt` that evening; the id Comfy's
+  own node calls too). The vertexai dialect as for Nano Banana 2.1: input `fill` (the crop and the mask go as pictures,
+  the instruction names the white area, the mask counts against `max_images` 14), `tiers` 1K to 8K, the fourteen ratios.
+  New in the dialect: a *Background* row goes as `imageConfig.background` in upper case (`TRANSPARENT`), auto sends
+  nothing. *Size* auto sends no `imageSize` on an edit (the model's 1K), so the row defaults to 2K. The schema also
+  documents `imageConfig.task` `UPSCALE` and `SVG_LAYERING`; neither is built (the upscale recipe stays Google direct).
+- `comfycloud`: the partner node `GeminiNanoBanana3` (`comfy_api_nodes/nodes_gemini.py`, ComfyUI `401c62fd`,
+  Comfy-Org/ComfyUI#18295, 2026-12-08 17:46 UTC). No model combo; the pictures in the autogrow list
+  `images.image_1` .. `image_14`; `resolution` a dynamic combo 1K / 2K / 4K / 8K (each with `resolution.aspect_ratio`;
+  "custom", exact pixels up to 4 MP, is not used); `background`, `thinking_level` MINIMAL / MEDIUM / HIGH, `seed` (the
+  node says the model ignores it), `response_modalities` IMAGE. Input `edit` (no mask: the stitch keeps the selection).
+  Aspect auto lets the node keep the first picture's shape from 2K up; `AFTER_PARAMS.GeminiNanoBanana3` sends the nearest
+  preset instead where nothing leads the shape (an edit at 1K, a new image). Generate new runs on the node itself
+  (`TEXT_NODES`), its references from `images.image_1`. The node's price badge: 1K $0.048, 2K $0.072, 4K $0.162, 8K
+  $0.486, Thinking medium +$0.0107, high +$0.0177 per picture. Comfy Cloud's live node list did not have the node yet
+  at 19:48 UTC that day (the MCP catalog, refreshed); a run before Cloud deploys it fails with Cloud's own error.
+
+Tested in plain Node by `tools/nanobanana3_test.js` (82 checks, run by the `recipes` gate; the upscale recipe, the Router
+and Cloud too); nothing of it ran live.
 
 ### Krea 3 Edit
 

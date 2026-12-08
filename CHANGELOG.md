@@ -10,8 +10,12 @@ the section for its version; `docs/` and the commit history hold the technical d
   own size (up to 4K), so a large selection keeps its detail; 8K when you pick it, and 4K and 8K can take several
   minutes. *Background* transparent gives a picture with real transparency. *Thinking* is minimal, medium or high,
   *Google Search* lets the model look things up first, and Generate new takes up to fourteen reference images. Google
-  keeps no copy of the request. Written from Google's docs on the day of the release; not run from Scumble yet. Other
-  hosts follow once they offer the model.
+  keeps no copy of the request. Written from Google's docs on the day of the release; not run from Scumble yet.
+- **Nano Banana 3 on Comfy Cloud and Comfy Router**, on your Comfy key. Both edit the whole crop from your instruction
+  (they have no mask field; Scumble keeps your selection), with the same *Size* 1K to 8K, *Thinking* and *Background*.
+  On Comfy Router the mask goes along as a picture and the prompt names the area; on Comfy Cloud *Generate new* takes up
+  to fourteen reference images. Written from Comfy's node and the Router's schema of the same day; not run from Scumble
+  yet.
 - **Nano Banana 3 Upscale** in the *Upscale* dialog, on the same key: the selection or the whole picture up to 2K, 4K
   or 8K (about 67 MP), keeping its composition and shape. 8K needs a picture of about 2 MP or more: a smaller one goes
   to 2K first and then to 8K, two calls, and the run says so. A request may carry 20 MB; a large picture goes as JPEG.

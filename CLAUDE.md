@@ -515,8 +515,10 @@ planning it. A new item gets its number and a few lines here; its research goes 
   (crop `base_image`, mask `reference_type: "mask"`, black and white), 13 pictures beside it, Size auto / 1K-8K (auto by
   the selection's own size via the request's new `cropSize`, at most 4K on an edit), Background, Thinking, Google
   Search; `limits` the mask's 512² to 4 MP; `tools/nanobanana3_test.js` in the `recipes` gate; docs/RECIPES.md "Nano
-  Banana 3". Checked the same day: **not on Comfy Cloud** (no partner node in the live catalog) **nor the Comfy Router**
-  (no schema) yet; fal / OpenRouter / Replicate / WaveSpeed not looked at. **The 8K upscale built the same day**
+  Banana 3". **Comfy Router and Comfy Cloud built the same evening** (the user: "es ist jetzt in comfy cloud und in
+  comfyrouter"): `comfyrouter` on `vertexai/gemini-nano-banana-pro-3` (the vertexai dialect, the mask as a picture, a new
+  `background` row), `comfycloud` on the partner node `GeminiNanoBanana3` (ComfyUI `401c62fd`; Cloud's live node list did
+  not have it yet at 19:48 UTC); no mask on either. fal / OpenRouter / Replicate / WaveSpeed not looked at. **The 8K upscale built the same day**
   (the user: "bau auch das 8K Upscale Rezept"): `recipes/nano_banana_3_upscale.json` (factor fixed, Size 2K / 4K / 8K,
   default 8K), `gemini.js` `upscaleRun` (the picture alone, `image_config.task: "upscale"`; 8K from under the 2K class
   goes through 2K first, two calls). Both paths keep Google's 20 MB inline cap (`fitInline`: opaque pictures as JPEG,

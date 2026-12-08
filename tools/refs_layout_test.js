@@ -1506,7 +1506,7 @@ async function main() {
             (function shapeOf(v) {
                 if (v == null || typeof v !== "object" || Buffer.isBuffer(v) || v instanceof Uint8Array) return;
                 if (!Array.isArray(v) && typeof v.width === "number" && typeof v.height === "number") shape.push(["width x height", `${v.width}x${v.height}`]);
-                for (const [k, x] of Object.entries(v)) { if (/^(size|aspect_ratio|aspectRatio|image_size|model\.aspect_ratio)$/.test(k)) shape.push([k, x]); else shapeOf(x); }
+                for (const [k, x] of Object.entries(v)) { if (/^(size|aspect_ratio|aspectRatio|image_size|model\.aspect_ratio|resolution\.aspect_ratio)$/.test(k)) shape.push([k, x]); else shapeOf(x); }
             })(shot.request);
             // the asked pixels (1344 x 768), a size of the asked aspect picked from it (ModelArk), or the aspect by name
             // a route with an area range (`text.refs.options.pixels`, fal Seedream 5) gets the asked shape inside it
