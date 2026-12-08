@@ -508,6 +508,17 @@ planning it. A new item gets its number and a few lines here; its research goes 
   **Step 1 planned 2026-12-08** (the user: "ja" to one table, no new UI, no behaviour change): `docs/PLAN_SHORTCUTS.md`,
   sessions S0 (the friend's Mac changes on main, as his own PR) to S3; decided in its §5 (`,` / `.` as a second
   brush-size key). S1 can go before S0. The Settings page is step 2, later.
+- 84: Nano Banana 3 (the user, 2026-12-08, Google's release day: "kannst du alles für das api rezept vorbereiten, es
+  kann ja auflösungen bis 8k, masked inpaint usw"). **Built 2026-12-08, unreleased, not run**: `recipes/nano_banana_3.json`
+  (Google direct only, `gemini-nano-banana-3`, `options.api: "interactions"`), `gemini.js` `interactionsRun` on Google's
+  Interactions API (`POST /v1beta/interactions`, `Api-Revision`, `store: false`, 630 s stall limit): the hard mask
+  (crop `base_image`, mask `reference_type: "mask"`, black and white), 13 pictures beside it, Size auto / 1K-8K (auto by
+  the selection's own size via the request's new `cropSize`, at most 4K on an edit), Background, Thinking, Google
+  Search; `limits` the mask's 512² to 4 MP; `tools/nanobanana3_test.js` in the `recipes` gate; docs/RECIPES.md "Nano
+  Banana 3". Checked the same day: **not on Comfy Cloud** (no partner node in the live catalog) **nor the Comfy Router**
+  (no schema) yet; fal / OpenRouter / Replicate / WaveSpeed not looked at. Not built: layer decomposition (a *Split
+  into layers* route), direct upsampling to 8K (an upscale recipe), segmentation, depth / normal maps, layered SVG. A
+  live run needs the user's paid AI Studio key.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

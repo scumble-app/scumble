@@ -1,0 +1,90 @@
+{
+  "id": "nano_banana_3",
+  "kind": "provider",
+  "name": "Nano Banana 3",
+  "family": "Google",
+  "refs": { "name": "image {n}" },
+  "description": "Google's image model of December 2026: edits with a real mask (only the selection is repainted), 1K to 8K, transparent backgrounds, a Thinking setting. Key: Google AI Studio (paid tier). Other hosts follow once they list it. Adapter written from Google's docs (2026-12-08), not run against the live API yet.",
+  "default": "gemini",
+  "providers": {
+    "gemini": {
+      "model": "gemini-nano-banana-3",
+      "input": "fill",
+      "options": {
+        "api": "interactions",
+        "max_images": 14,
+        "ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
+      },
+      "limits": { "max": 5760, "step": 32, "min": 512, "pixels": 4194304, "minPixels": 262144, "ratio": 8 },
+      "settings": [
+        {
+          "index": 1,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": ["BOOLEAN", { "default": true }]
+        },
+        {
+          "index": 2,
+          "key": "image_size",
+          "label": "Size",
+          "spec": [["auto", "1K", "2K", "4K", "8K"], { "default": "auto" }]
+        },
+        {
+          "index": 3,
+          "key": "thinking_level",
+          "label": "Thinking",
+          "spec": [["minimal", "medium", "high"], { "default": "medium" }]
+        },
+        {
+          "index": 4,
+          "key": "background",
+          "label": "Background",
+          "spec": [["auto", "opaque", "transparent"], { "default": "auto" }]
+        },
+        {
+          "index": 5,
+          "key": "aspect_ratio",
+          "label": "Aspect",
+          "spec": [["auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9", "4:1", "1:4", "8:1", "1:8"], { "default": "auto" }]
+        },
+        {
+          "index": 6,
+          "key": "search",
+          "label": "Google Search (grounding)",
+          "spec": ["BOOLEAN", { "default": false }]
+        }
+      ],
+      "text": {
+        "sizes": [1024, 2048, 4096, 8192],
+        "refs": {},
+        "settings": [
+          {
+            "index": 1,
+            "key": "image_size",
+            "label": "Size",
+            "spec": [["auto", "1K", "2K", "4K", "8K"], { "default": "auto" }]
+          },
+          {
+            "index": 2,
+            "key": "thinking_level",
+            "label": "Thinking",
+            "spec": [["minimal", "medium", "high"], { "default": "medium" }]
+          },
+          {
+            "index": 3,
+            "key": "background",
+            "label": "Background",
+            "spec": [["auto", "opaque", "transparent"], { "default": "auto" }]
+          },
+          {
+            "index": 4,
+            "key": "search",
+            "label": "Google Search (grounding)",
+            "spec": ["BOOLEAN", { "default": false }]
+          }
+        ]
+      },
+      "note": "Edit of the crop with Google's hard mask: the crop goes as the base image and the selection as a black and white mask, so the model repaints only the white area and keeps the rest. Then the Original and the reference layers (image 2 ..), thirteen pictures beside the mask, fourteen without it. The crop goes out between 512 x 512 and about 4 MP (the mask's own limits). Size auto picks the class that holds the selection at its own size (1K about 1 MP, 2K about 4 MP, 4K about 16 MP); 8K (about 67 MP) only when you pick it, and 4K and 8K can take several minutes. Background transparent gives a PNG with real transparency. Thinking cannot be turned off and is billed at every level; medium is Google's default. Google Search lets the model look things up before it draws. There is no seed. Runs through Google's Interactions API with store off, so Google keeps no copy of the request. Written from Google's docs (2026-12-08), not run against the live API yet."
+    }
+  }
+}

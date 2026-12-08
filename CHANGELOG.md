@@ -2,6 +2,17 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## 0.1.62 - 2026-12-08
+
+- **Nano Banana 3** on your Google AI Studio key (the paid tier). It takes your selection as a real mask and repaints
+  only that part of the crop (*Send the mask*, on by default), with up to thirteen more pictures beside it (fourteen
+  without the mask). *Size* goes from 1K to 8K: on auto an edit gets the size class that holds your selection at its
+  own size (up to 4K), so a large selection keeps its detail; 8K when you pick it, and 4K and 8K can take several
+  minutes. *Background* transparent gives a picture with real transparency. *Thinking* is minimal, medium or high,
+  *Google Search* lets the model look things up first, and Generate new takes up to fourteen reference images. Google
+  keeps no copy of the request. Written from Google's docs on the day of the release; not run from Scumble yet. Other
+  hosts follow once they offer the model.
+
 ## 0.1.61 - 2026-12-04
 
 - **FLUX 3.1 Image** on your Black Forest Labs key. It takes your selection as a mask and repaints only that part of

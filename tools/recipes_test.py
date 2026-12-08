@@ -86,6 +86,12 @@ def node_step():
     ftail = f.stdout.strip()
     if f.returncode != 0 or not ftail.endswith("PASS"):
         raise Exception("tools/flux31_test.js: " + (ftail + f.stderr)[-1500:])
+    # tools/nanobanana3_test.js: Nano Banana 3's requests on Google's Interactions API (the hard mask, 1K to 8K, background)
+    n3 = subprocess.run(["node", os.path.join(ROOT, "tools", "nanobanana3_test.js")], cwd=ROOT,
+                        capture_output=True, text=True, encoding="utf-8", timeout=120)
+    n3tail = n3.stdout.strip()
+    if n3.returncode != 0 or not n3tail.endswith("PASS"):
+        raise Exception("tools/nanobanana3_test.js: " + (n3tail + n3.stderr)[-1500:])
     # tools/seedream55_test.js: Seedream 5.5's requests on WaveSpeedAI and Comfy Cloud, its split on WaveSpeed and Oxen.ai, the split's host choice
     s = subprocess.run(["node", os.path.join(ROOT, "tools", "seedream55_test.js")], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", timeout=120)

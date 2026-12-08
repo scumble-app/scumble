@@ -1877,6 +1877,53 @@ for the body). What differs from FLUX 3 Image:
 Tested in plain Node by `tools/flux31_test.js` (run by the `recipes` gate). Not run live: Generate new, Send the mask
 off, references beside the mask, the boxes.
 
+### Nano Banana 3
+
+`recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant
+`gemini`, model `gemini-nano-banana-3`. **Written from Google's image generation page of 2026-12-08
+(https://ai.google.dev/gemini-api/docs/image-generation, its REST examples read from the page's Markdown), never run
+against the live API.** Google's page shows every Nano Banana 3 feature through the **Interactions API**, so the
+variant's `options.api: "interactions"` sends it there instead of generateContent (`gemini.js` `interactionsRun`; the
+other Gemini variants stay on generateContent):
+
+- **The call.** `POST https://generativelanguage.googleapis.com/v1beta/interactions`, headers `x-goog-api-key` and
+  `Api-Revision: 2026-05-20` (Google's examples), one synchronous answer; the POST's stall limit is 630 s
+  (`longPostInit`, as `minimax.js`), since Google says 4K and 8K at high thinking can take several minutes. `store:
+  false`, so Google keeps no copy of the interaction (none is reused: no `previous_interaction_id`).
+- **The body.** `{ model, input, response_format, generation_config, tools?, store }`. `input` is a list of items:
+  the instruction text (`refs.instruction`), then each numbered picture as `{ type: "image", mime_type: "image/png",
+  data }` with a label item ("Image 2:") before each when more than one goes, as the generateContent path. An edit's
+  mask goes last, as Google's **hard mask**: the crop carries `annotations: [{ type: "image_metadata",
+  reference_type: "base_image" }]`, the mask (the stitch's mask in black and white, white from 13 / 255 up, flux3.js
+  `hardenMask`) `reference_type: "mask"`. Google: white (> 127) is repainted, black kept, the mask a lossless PNG of the
+  base image's exact size with at least one white pixel (both checked before the fetch), the base image between 512 x 512
+  and the 2K patch budget, at most 8:1. The mask is in a layout field of its own (not numbered, not named in the
+  instruction); Google does not say whether it counts toward the 14 pictures, so 13 go beside it, 14 without it.
+  *Send the mask* (`use_mask`, on by default) turns it off: the crop is then edited whole and the stitch keeps the
+  selection.
+- **`limits`** `{ min: 512, max: 5760, step: 32, pixels: 4194304, minPixels: 262144, ratio: 8 }`: the hard mask's base
+  image range (4,194,304 px is 4,096 patches of 32 x 32, the 2K class; `minPixels` is 512 x 512, so a long thin crop
+  may still have a side under 512: whether Google means both sides or the area is not said).
+- **`response_format`** `{ type: "image", mime_type: "image/png", image_size, aspect_ratio?, background? }`. PNG always
+  (lossless for the stitch; a transparent answer must be PNG). *Size* (`image_size`): 1K, 2K, 4K, 8K (upper case,
+  Google rejects `8k`) or auto: a new image takes the smallest class whose area holds the asked size (up to 8K), an
+  edit the class that holds the selection at its own size in the document (`req.cropSize`, sent by
+  `host_provider.js`; at most 4K, 8K only when picked, as it costs three times 4K's output tokens). The classes are
+  areas (16:9 at 8K is 10880 x 6120). *Aspect* goes only when set; a new image sends the asked aspect or the closest
+  of the 14 ratios (`options.ratios`). *Background* auto (not sent), opaque or transparent (a real alpha channel).
+- **`generation_config.thinking_level`** minimal, medium (the default) or high, lower case; temperature and top_p are
+  not sent (deprecated for this model), nor `max_output_tokens` (Google: it breaks image requests).
+- **`tools: [{ type: "google_search" }]`** while *Google Search* (`search`, off) is on.
+- **The answer** is the first `image` item of the `model_output` steps (Google's REST example); `thought` steps carry
+  interim pictures and are passed over. No picture: the error gives the model's text, else `error.message`, else the
+  status.
+
+Not built: layer decomposition (3 to 6 layers in one call: a route for *Split into layers*), object segmentation,
+the depth and normal maps, direct upsampling (`image_config.task: "upscale"`, 2K / 4K / 8K: an upscale recipe),
+layered SVG. Not on other hosts yet: on 2026-12-08 Comfy Cloud's partner nodes (the live catalog) and the Comfy
+Router's model list (docs.comfy.org/llms.txt) had no Nano Banana 3. Tested in plain Node by
+`tools/nanobanana3_test.js` (run by the `recipes` gate); nothing of it ran live.
+
 ### Krea 3 Edit
 
 `recipes/krea_3.json` (2026-11-09), id `krea_3`, family Krea, home `fal`. **Every variant is written from the host's docs
