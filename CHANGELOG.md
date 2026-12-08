@@ -12,6 +12,10 @@ the section for its version; `docs/` and the commit history hold the technical d
   *Google Search* lets the model look things up first, and Generate new takes up to fourteen reference images. Google
   keeps no copy of the request. Written from Google's docs on the day of the release; not run from Scumble yet. Other
   hosts follow once they offer the model.
+- **Nano Banana 3 Upscale** in the *Upscale* dialog, on the same key: the selection or the whole picture up to 2K, 4K
+  or 8K (about 67 MP), keeping its composition and shape. 8K needs a picture of about 2 MP or more: a smaller one goes
+  to 2K first and then to 8K, two calls, and the run says so. A request may carry 20 MB; a large picture goes as JPEG.
+  Not run from Scumble yet.
 
 ## 0.1.61 - 2026-12-04
 

@@ -516,9 +516,12 @@ planning it. A new item gets its number and a few lines here; its research goes 
   the selection's own size via the request's new `cropSize`, at most 4K on an edit), Background, Thinking, Google
   Search; `limits` the mask's 512² to 4 MP; `tools/nanobanana3_test.js` in the `recipes` gate; docs/RECIPES.md "Nano
   Banana 3". Checked the same day: **not on Comfy Cloud** (no partner node in the live catalog) **nor the Comfy Router**
-  (no schema) yet; fal / OpenRouter / Replicate / WaveSpeed not looked at. Not built: layer decomposition (a *Split
-  into layers* route), direct upsampling to 8K (an upscale recipe), segmentation, depth / normal maps, layered SVG. A
-  live run needs the user's paid AI Studio key.
+  (no schema) yet; fal / OpenRouter / Replicate / WaveSpeed not looked at. **The 8K upscale built the same day**
+  (the user: "bau auch das 8K Upscale Rezept"): `recipes/nano_banana_3_upscale.json` (factor fixed, Size 2K / 4K / 8K,
+  default 8K), `gemini.js` `upscaleRun` (the picture alone, `image_config.task: "upscale"`; 8K from under the 2K class
+  goes through 2K first, two calls). Both paths keep Google's 20 MB inline cap (`fitInline`: opaque pictures as JPEG,
+  else refused). Not built: layer decomposition (a *Split into layers* route), segmentation, depth / normal maps,
+  layered SVG. A live run needs the user's paid AI Studio key.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

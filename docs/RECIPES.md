@@ -1918,11 +1918,27 @@ other Gemini variants stay on generateContent):
   interim pictures and are passed over. No picture: the error gives the model's text, else `error.message`, else the
   status.
 
+- **20 MB per request** (Google's cap on inline pictures, text and base64 together; its image understanding page):
+  `fitInline` re-encodes the largest opaque pictures as JPEG (quality 92, never the mask) until the body fits, the
+  answer's notes say so; a body that still does not fit, or whose pictures have transparency, is refused before the
+  fetch. The File API is not used.
+
+**The upscale recipe** `recipes/nano_banana_3_upscale.json` (`task: "upscale"`, family Upscale, `factor: { fixed:
+true }`, `limits` 16 / 16384 / step 1, the same variant shape with `options.api: "interactions"`): `gemini.js`
+`upscale` -> `upscaleRun`, Google's direct upsampling. The body is the picture alone (`input` one image item; any text
+is a 400, so the prompt never goes), `generation_config.image_config.task: "upscale"`, `response_format { type:
+"image", mime_type: "image/png", image_size }` with the *Size* row's 2K, 4K or 8K (default 8K), no aspect (a 400), no
+thinking or tools (ignored or refused), `store: false`. The model keeps the shape and picks the factor (4K: 4x up to
+2,048 patches of 32 x 32, 2x above). Refused before the fetch: a side outside 16 to 16,384, more than 8192 x 8192 in
+all, steeper than 8:1. **8K takes only a 2K-class input** (more than 2,048 patches or a long side of 4096, `takes8K`):
+a smaller picture goes to 2K first and that answer to 8K, two calls, both billed, said in the notes. The 20 MB rule
+holds as for an edit (a large picture goes as JPEG). On a selection the answer is fitted back into the box, on the
+whole picture the document grows to the answer's size (the Upscale recipes' rules).
+
 Not built: layer decomposition (3 to 6 layers in one call: a route for *Split into layers*), object segmentation,
-the depth and normal maps, direct upsampling (`image_config.task: "upscale"`, 2K / 4K / 8K: an upscale recipe),
-layered SVG. Not on other hosts yet: on 2026-12-08 Comfy Cloud's partner nodes (the live catalog) and the Comfy
+the depth and normal maps, layered SVG. Not on other hosts yet: on 2026-12-08 Comfy Cloud's partner nodes (the live catalog) and the Comfy
 Router's model list (docs.comfy.org/llms.txt) had no Nano Banana 3. Tested in plain Node by
-`tools/nanobanana3_test.js` (run by the `recipes` gate); nothing of it ran live.
+`tools/nanobanana3_test.js` (run by the `recipes` gate; the upscale recipe too); nothing of it ran live.
 
 ### Krea 3 Edit
 

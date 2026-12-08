@@ -73,6 +73,7 @@ const textReq = (over = {}) => ({
     params: paramsOf(variant, {}, variant.text.settings), options: variant.options, model: variant.model, ...over,
 });
 const images = (body) => body.input.filter((x) => x.type === "image");
+const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "mask");
 
 (async () => {
     await section("1. the recipe", async () => {
@@ -193,7 +194,50 @@ const images = (body) => body.input.filter((x) => x.type === "image");
         check("an HTTP error names the model and no key", !!err && /gemini-nano-banana-3/.test(err) && !err.includes(KEY), err);
     });
 
-    await section("8. Nano Banana 2.1 as before", async () => {
+    await section("8. 20 MB per request", async () => {
+        const MAX = gemini.INLINE_MAX;
+        const bigRef = Buffer.alloc(Math.ceil(MAX * 0.6), 7);   // 60 % of the cap as raw bytes, 80 % as base64
+        const toJpeg = async (png) => Buffer.alloc(Math.floor(png.length / 10), 1);
+        const small = await run(fillReq({ references: [bigRef] }), undefined, { opaque: () => true, toJpeg });
+        check("under the cap: nothing re-encoded", images(small.call.body).every((x) => x.mime_type === "image/png") && !small.out.notes);
+        const two = await run(fillReq({ references: [bigRef, Buffer.from(bigRef)] }), undefined, { opaque: () => true, toJpeg });
+        const jp = images(two.call.body).filter((x) => x.mime_type === "image/jpeg");
+        check("over the cap: the largest opaque picture goes as JPEG until it fits, the mask stays PNG", jp.length === 1 && images(two.call.body).find(isMask).mime_type === "image/png" && JSON.stringify(two.call.body).length <= MAX && two.out.notes && /went as JPEG/.test(two.out.notes[0]), short(images(two.call.body).map((x) => x.mime_type)));
+        const f = fakeFetch();
+        const err = await thrown(() => gemini.edit(fillReq({ references: [bigRef, Buffer.from(bigRef)] }), { fetch: f.fetch, key: KEY, opaque: () => false, toJpeg }));
+        check("pictures with transparency stay PNG; past the cap the run is refused before any fetch", !!err && /more than the 20 MB Google takes \(a picture with transparency stays PNG\)/.test(err) && f.calls.length === 0, err);
+    });
+
+    await section("9. the upscale recipe", async () => {
+        const up = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "nano_banana_3_upscale.json"), "utf8"));
+        const uv = up.providers.gemini;
+        check("task upscale, family Upscale, the factor fixed, the interactions path", up.task === "upscale" && up.family === "Upscale" && up.factor.fixed === true && uv.options.api === "interactions" && uv.model === "gemini-nano-banana-3");
+        check("Size: 2K, 4K, 8K, default 8K", eq(uv.settings[0].spec, [["2K", "4K", "8K"], { default: "8K" }]));
+        const upReq = (image, over = {}) => ({ kind: "upscale", image, prompt: "ignored", params: { model: uv.model, image_size: "8K", ...over }, options: uv.options, model: uv.model, factor: null });
+        const upRun = (req, steps) => { const f = fakeFetch(steps); return gemini.upscale(req, { fetch: f.fetch, key: KEY }).then((out) => ({ out, calls: f.calls })); };
+
+        const big = await upRun(upReq(headPng(4096, 2304, "pic")));
+        const b = big.calls[0].body;
+        check("a 4096 x 2304 picture at 8K: one call", big.calls.length === 1 && big.out.info.passes === 1);
+        check("the body: the picture alone (no text), task upscale, 8K, png, store false, no aspect", b.input.length === 1 && b.input[0].type === "image" && eq(b.generation_config, { image_config: { task: "upscale" } }) && eq(b.response_format, { type: "image", mime_type: "image/png", image_size: "8K" }) && b.store === false && big.calls[0].url === URL, short(b));
+        check("the prompt does not go (Google answers 400 to text)", !JSON.stringify(b).includes("ignored"));
+
+        const small = await upRun(upReq(headPng(1024, 1024, "pic")), [{ type: "model_output", content: [{ type: "image", mime_type: "image/png", data: png64("step") }] }]);
+        check("a 1024 x 1024 picture at 8K: 2K first, then that answer to 8K", small.calls.length === 2 && small.calls[0].body.response_format.image_size === "2K" && small.calls[1].body.response_format.image_size === "8K" && small.calls[1].body.input[0].data === png64("step") && small.out.info.passes === 2, short(small.calls.map((c) => c.body.response_format.image_size)));
+        check("the two calls are said in the notes", small.out.notes && /two calls, both billed/.test(small.out.notes[0]), short(small.out.notes));
+        check("2048 x 1024 (exactly 2,048 patches) is under 8K's class, 2048 x 1056 is not, a long side of 4096 is", !gemini._takes8K(2048, 1024) && gemini._takes8K(2048, 1056) && gemini._takes8K(4096, 100));
+        const four = await upRun(upReq(headPng(512, 512, "pic"), { image_size: "4K" }));
+        check("4K: one call whatever the size", four.calls.length === 1 && four.calls[0].body.response_format.image_size === "4K");
+
+        const refuse = async (req, re, what) => { const f = fakeFetch(); const e = await thrown(() => gemini.upscale(req, { fetch: f.fetch, key: KEY })); check(what, !!e && re.test(e) && f.calls.length === 0, e); };
+        await refuse(upReq(headPng(9000, 9000, "p")), /at most 8192 × 8192/, "81 MP is refused before any fetch");
+        await refuse(upReq(headPng(9000, 1000, "p")), /no steeper than 8:1/, "9:1 is refused");
+        await refuse(upReq(headPng(20000, 4000, "p")), /16 to 16,384 px a side/, "a side over 16,384 is refused");
+        await refuse(upReq(headPng(1024, 1024, "p"), { image_size: "16K" }), /Size is 2K, 4K or 8K/, "an unknown Size is refused");
+        await refuse({ ...upReq(headPng(1024, 1024, "p")), options: {} }, /has no upscaler/, "another Gemini model has no upscaler");
+    });
+
+    await section("10. Nano Banana 2.1 as before", async () => {
         const v = nb21.providers.gemini;
         const f = fakeFetch();
         // generateContent answers in candidates; this fake answers in steps, so the run fails after the request is recorded

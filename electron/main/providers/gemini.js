@@ -255,28 +255,134 @@ function interactionsBody(req, ctx) {
     return body;
 }
 
-/** A Nano Banana 3 run: one POST, the answer inline (store false: Google keeps no copy of the interaction). */
-async function interactionsRun(req, ctx) {
-    const body = interactionsBody(req, ctx);
-    const model = body.model;
+/** Google's cap on a request with inline pictures (text and base64 bytes together): 20 MB (its image understanding page). */
+const INLINE_MAX = 20 * 1000 * 1000;
+/** The JPEG quality a picture is re-encoded at when the request would pass INLINE_MAX. */
+const JPEG_QUALITY = 92;
+
+/** Whether an input item is the hard mask (it stays PNG: Google refuses a JPEG mask). */
+const isMaskItem = (x) => !!(x && Array.isArray(x.annotations) && x.annotations.some((a) => a && a.reference_type === "mask"));
+
+/**
+ * Holds a body under INLINE_MAX, in place: the largest opaque pictures (never the mask) go as JPEG until it fits.
+ * Throws when it cannot (a picture with transparency stays PNG). Returns the notes of what was re-encoded.
+ */
+async function fitInline(body, ctx, model) {
+    const size = () => Buffer.byteLength(JSON.stringify(body));
+    if (size() <= INLINE_MAX) return [];
+    const notes = [], kept = [];
+    const pics = body.input.filter((x) => x && x.type === "image" && !isMaskItem(x) && x.mime_type === "image/png");
+    for (const item of pics.sort((a, b) => b.data.length - a.data.length)) {
+        if (size() <= INLINE_MAX) break;
+        const png = Buffer.from(item.data, "base64");
+        const opaque = typeof ctx.opaque === "function" && (await ctx.opaque(png));
+        if (!opaque) { kept.push(item); continue; }
+        const jpeg = typeof ctx.toJpeg === "function" ? await ctx.toJpeg(png, JPEG_QUALITY) : null;
+        if (jpeg && jpeg.length && jpeg.length < png.length) {
+            item.data = Buffer.from(jpeg).toString("base64");
+            item.mime_type = "image/jpeg";
+            notes.push(`a picture of ${(png.length / 1e6).toFixed(1)} MB went as JPEG (${(jpeg.length / 1e6).toFixed(1)} MB)`);
+        }
+    }
+    const total = size();
+    if (total > INLINE_MAX) {
+        throw new Error(`Gemini ${model}: this request comes to ${(total / 1e6).toFixed(1)} MB with its pictures, more than the 20 MB Google takes${kept.length ? " (a picture with transparency stays PNG)" : " even as JPEG"}. Use a smaller selection or picture, set Highres fix lower or hide reference layers. Nothing was sent.`);
+    }
+    return notes;
+}
+
+/** One POST of a body to the Interactions API; the parsed answer. */
+async function postInteraction(body, ctx) {
     const r = await ctx.fetch(INTERACTIONS_URL, {
         method: "POST",
         headers: { "x-goog-api-key": ctx.key, "Content-Type": "application/json", "Api-Revision": API_REVISION },
         body: JSON.stringify(body),
         ...longPostInit(),
     });
-    if (!r.ok) throw new Error(`Gemini ${model}: ${await readError(r, ctx.key)}`);
-    const out = await r.json();
+    if (!r.ok) throw new Error(`Gemini ${body.model}: ${await readError(r, ctx.key)}`);
+    return r.json();
+}
+
+/** The first picture of an answer's model_output steps (Google's REST example) as { bytes, mime }; throws without one. */
+function pictureOf(out, model) {
     const steps = Array.isArray(out && out.steps) ? out.steps : [];
-    const outputs = steps.filter((s) => s && s.type === "model_output");
-    // the answer is the first image of the model's output (Google's REST example); thought steps hold interim pictures
-    const img = outputs.flatMap((s) => (Array.isArray(s.content) ? s.content : [])).find((c) => c && c.type === "image" && c.data);
+    const content = steps.filter((s) => s && s.type === "model_output").flatMap((s) => (Array.isArray(s.content) ? s.content : []));
+    // thought steps hold interim pictures; they are not model_output
+    const img = content.find((c) => c && c.type === "image" && c.data);
     if (!img) {
-        const said = outputs.flatMap((s) => (Array.isArray(s.content) ? s.content : [])).filter((c) => c && c.type === "text" && c.text).map((c) => c.text).join(" ").slice(0, 200);
+        const said = content.filter((c) => c && c.type === "text" && c.text).map((c) => c.text).join(" ").slice(0, 200);
         const why = (out && out.error && (out.error.message || out.error.status)) || said || (out && out.status && out.status !== "completed" ? `status ${out.status}` : "") || "no image in the answer";
         throw new Error(`Gemini ${model}: ${why}`);
     }
-    return { bytes: Buffer.from(img.data, "base64"), mime: img.mime_type || "image/png", seed: undefined, info: { model, size: body.response_format.image_size } };
+    return { bytes: Buffer.from(img.data, "base64"), mime: img.mime_type || "image/png" };
 }
 
-Object.assign(module.exports, { _interactionsBody: interactionsBody, _tierOf: tierOf, _sizeOf: sizeOf, isInteractions });
+/** A Nano Banana 3 run: one POST, the answer inline (store false: Google keeps no copy of the interaction). */
+async function interactionsRun(req, ctx) {
+    const body = interactionsBody(req, ctx);
+    const notes = await fitInline(body, ctx, body.model);
+    const pic = pictureOf(await postInteraction(body, ctx), body.model);
+    return { ...pic, seed: undefined, info: { model: body.model, size: body.response_format.image_size }, ...(notes.length ? { notes } : {}) };
+}
+
+// ---- Nano Banana 3's direct upsampling (recipes/nano_banana_3_upscale.json) --------------------------------------
+
+/** The upsampler's size classes (Google: 2K, 4K or 8K; 2K when left out). */
+const UPSCALE_SIZES = ["2K", "4K", "8K"];
+/** The upsampler's input rules (Google): 16 to 16,384 px a side, at most 8192 x 8192 px in all, no steeper than 8:1. */
+const UPSCALE_MIN_SIDE = 16, UPSCALE_MAX_SIDE = 16384, UPSCALE_MAX_PIXELS = 8192 * 8192, UPSCALE_MAX_RATIO = 8;
+
+/** Whether 8K takes a picture of w x h directly: a 2K-class input, more than 2,048 patches of 32 x 32 or a long side of 4096. */
+function takes8K(w, h) {
+    return Math.ceil(w / 32) * Math.ceil(h / 32) > 2048 || Math.max(w, h) >= 4096;
+}
+
+/** The body of one upsampling call: the picture alone (any text is a 400), task upscale, the size class, PNG back. */
+function upscaleBody(model, picture, size) {
+    return {
+        model,
+        input: [{ type: "image", mime_type: picture.mime || "image/png", data: b64(picture.bytes) }],
+        generation_config: { image_config: { task: "upscale" } },
+        response_format: { type: "image", mime_type: "image/png", image_size: size },
+        store: false,
+    };
+}
+
+/**
+ * Nano Banana 3's upsampler on the crop or the whole picture: the Size row's class (2K, 4K or 8K), the model keeps the
+ * shape and picks the factor. 8K takes only a 2K-class input: a smaller picture goes to 2K first and that answer to 8K
+ * (two calls, as Google's page says to). No prompt, no thinking, no tools (Google refuses or ignores them here).
+ */
+async function upscaleRun(req, ctx) {
+    const p = req.params || {};
+    const model = String(p.model || req.model || "gemini-nano-banana-3");
+    if (!req.image || !req.image.length) throw new Error(`Gemini ${model}: no picture to upscale.`);
+    const size = String(p.image_size || "8K").trim();
+    if (!UPSCALE_SIZES.includes(size)) throw new Error(`Nano Banana 3 upscale: Size is 2K, 4K or 8K, not "${size.slice(0, 40)}". Nothing was sent.`);
+    const dims = pngSize(Buffer.from(req.image));
+    if (dims) {
+        const [w, h] = dims;
+        if (Math.min(w, h) < UPSCALE_MIN_SIDE || Math.max(w, h) > UPSCALE_MAX_SIDE) throw new Error(`Gemini ${model}: the picture is ${w} × ${h}; the upscaler takes 16 to 16,384 px a side. Nothing was sent.`);
+        if (w * h > UPSCALE_MAX_PIXELS) throw new Error(`Gemini ${model}: the picture is ${w} × ${h} (${(w * h / 1e6).toFixed(1)} MP); the upscaler takes at most 8192 × 8192 (67.1 MP). Nothing was sent.`);
+        if (Math.max(w, h) > UPSCALE_MAX_RATIO * Math.min(w, h)) throw new Error(`Gemini ${model}: the picture is ${w} × ${h}; the upscaler takes pictures no steeper than 8:1. Nothing was sent.`);
+    }
+    // 8K from a smaller picture: through 2K first (no 1K-to-8K upsampler)
+    const twoPass = size === "8K" && dims && !takes8K(dims[0], dims[1]);
+    const notes = [];
+    let picture = { bytes: Buffer.from(req.image), mime: "image/png" };
+    for (const pass of twoPass ? ["2K", "8K"] : [size]) {
+        const body = upscaleBody(model, picture, pass);
+        notes.push(...(await fitInline(body, ctx, model)));
+        picture = pictureOf(await postInteraction(body, ctx), model);
+    }
+    if (twoPass) notes.unshift(`The picture is ${dims[0]} × ${dims[1]}, under the 2K class 8K needs: it went to 2K first and that answer to 8K (two calls, both billed).`);
+    return { ...picture, seed: undefined, info: { model, size, passes: twoPass ? 2 : 1 }, ...(notes.length ? { notes } : {}) };
+}
+
+/** The upscale entry: Nano Banana 3's variant only (the other Gemini models have no upsampler). */
+function upscale(req, ctx) {
+    if (!isInteractions(req)) throw new Error(`Google Gemini${req.model ? " " + req.model : ""}: this model has no upscaler; pick Nano Banana 3 Upscale.`);
+    return upscaleRun(req, ctx);
+}
+
+Object.assign(module.exports, { upscale, _interactionsBody: interactionsBody, _upscaleBody: upscaleBody, _takes8K: takes8K, _tierOf: tierOf, _sizeOf: sizeOf, isInteractions, INLINE_MAX });
