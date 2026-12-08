@@ -78,10 +78,11 @@ export function accelerator(id)   // -> Electron's "CmdOrCtrl+Shift+Z" for the m
 Tier: **normal** (tools and UI, no pixels or data): one gate step per change on the tiles backend, no mutation round.
 The node build follows with the next node version, not before.
 
-## 5. Questions for the user
+## 5. Decided (the user, 2026-12-08)
 
-1. **The friend's changes:** a pull request from him against `main` (cleanest: his name on his commits), or Claude
-   applies the patch here with him as the commits' author, after asking him?
-2. **A second key for the brush size** that a German keyboard reaches without AltGr (`[` / `]` are AltGr+8 / 9 there):
-   in S2, or not now? Which keys (for example `,` and `.`)?
-3. **Plugin keys** stay outside the table in step 1 (plugins declare their own); fine?
+1. **The friend's changes come as his own pull request** against `main` (0.1.61), his name on his commits. S0 waits
+   for it; S1 (the table and its test) does not touch his files and may be built before.
+2. **A second key for the brush size:** `,` smaller and `.` larger, beside `[` / `]` (a German keyboard types the
+   brackets with AltGr). Both are free in the editor today (`Mod+,` is Settings). Built in S2, in the table, the
+   manual's chapter and the tool hints.
+3. **Plugin keys stay outside the table** in step 1 (the user's "ok" to the question).
