@@ -498,6 +498,13 @@ planning it. A new item gets its number and a few lines here; its research goes 
   `/images/generations` for Generate new; `b64_json` or `url` back. No mask of its own: the whole crop is edited and the
   stitch keeps the selection. Tested against a loopback mock; morpheus9393 offered to test against real endpoints. The
   comment by Webb656 on #16 reads as an ad for one host (not acted on).
+- 83: shortcuts the user can change (the user, 2026-12-08: "nächstes feature evtl möglichkeit manuell die short cuts zu
+  ändern"). Not planned. Where the keys live today: 19 menu accelerators in `electron/main/main.js` `buildMenu`, the
+  editor's tool and action keys hard-coded in `inpaint_ed_pointer.js` `onKey` (with the AltGr rule), more in panels and
+  dialogs; the manual's shortcuts chapter is held to the accelerators by `tools/manual_test.js`. A plan needs: one
+  table of actions with default keys that both sides read, a Settings page (record a key, conflicts, reset one or all),
+  the tooltips and the manual's chapter showing the user's keys, and the Mac build's Cmd mapping (the friend's
+  `inpaint_platform.js` of 2026-12, `dist/mac/mac-0.1.60-vs-v0.1.60.patch`, not merged yet).
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
