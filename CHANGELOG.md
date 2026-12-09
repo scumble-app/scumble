@@ -2,6 +2,14 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## Unreleased
+
+- **Scumble is MIT licensed from this version on.** You may use, change and pass it on, also in closed or commercial
+  work, as long as the copyright notice and the licence text go with it. Versions up to 0.1.62 were released under
+  the GPL-3.0 and stay under it; the ComfyUI node Inpaint Canvas stays GPL-3.0, like ComfyUI.
+- The reader for Photoshop brush files (.abr) is written anew, from Adobe's published file format and a
+  MIT-licensed reader as references; it reads the same tips with the same names, sizes and spacing as before.
+
 ## 0.1.62 - 2026-12-08
 
 - **Nano Banana 3** on your Google AI Studio key (the paid tier). It takes your selection as a real mask and repaints

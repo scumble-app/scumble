@@ -67,9 +67,10 @@ code.
 - Plugins: **JavaScript plugins on the command core** (plugin folders with
   `plugin.json`, filter / panel / action / tool extension points), the film pack is the
   first built-in plugin; Python plugins later, not now. Plan in `docs/BRIEF.md` §5.
-- Licence: **GPL-3.0** (decided 2026-09-09; `LICENSE`, `package.json`, About, README).
-  The same licence as the node, no CLA, no dual licensing (that is also what the free
-  SignPath Foundation signing requires). Only MIT/Apache/BSD/OFL dependencies in the app.
+- Licence: **MIT** (the user, 2026-12-09: "ja, stell auf MIT um"; GPL-3.0 from 2026-09-09 to 0.1.62, those releases
+  stay GPL). `LICENSE`, `package.json`, the About dialog and menu, README, `mcpb/`, `crates/px/Cargo.toml`;
+  `docs/BRIEF.md` has the why. The node Inpaint Canvas stays GPL-3.0. No CLA. Only MIT/Apache/BSD/OFL dependencies,
+  and no code written after GPL sources (the .abr reader was rewritten clean for this).
 - Release channel: **GitHub Releases** of `scumble-app/scumble` (public); `electron-updater` reads `latest.yml`; a
   `v<version>` tag (matching `package.json`) builds a **draft** release in CI, and publishing it makes it visible.
   **Every release needs its CHANGELOG section first** (the tag build fails without it; the app shows the same text).
@@ -165,6 +166,10 @@ written down anywhere.
   scratchpad `mcppub/`). Built: `dist/Scumble-0.1.62.msix`, `dist/store-listing/whats-new-0.1.62.txt`.
 
 **Open: the user's step or word**
+- **The MIT licence (2026-12-09, committed, unreleased) at the next release:** the website's `lib/scumble-seo.ts` (the FAQ
+  answer, the Price row, `license` to the MIT text; the old post of the first release stays as written), `gh-pages`
+  `index.html` ("GPL-3.0" in the GitHub card), and in Partner Center the Copyright field, the description and the
+  runFullTrust text (`docs/STORE_LISTING.md` has the new texts). The node Inpaint Canvas stays GPL-3.0.
 - **The Store update for 0.1.62:** `dist/Scumble-0.1.62.msix` with `dist/store-listing/whats-new-0.1.62.txt` (the
   user's upload; it replaces the never uploaded 0.1.58 to 0.1.61 packages).
 - **The MCP Registry for 0.1.62** (above: the user's device login).

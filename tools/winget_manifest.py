@@ -144,7 +144,7 @@ PublisherUrl: https://github.com/{PUBLISHER}
 PublisherSupportUrl: https://github.com/{REPO}/issues
 PackageName: {PACKAGE_NAME}
 PackageUrl: https://www.denrakeiw.com/scumble
-License: GPL-3.0
+License: MIT
 LicenseUrl: https://github.com/{REPO}/blob/main/LICENSE
 Copyright: Copyright (c) 2026 {PUBLISHER}
 ShortDescription: "Standalone desktop editor for AI inpainting: layers, selection by text, retouch, and filters."

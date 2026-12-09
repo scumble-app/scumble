@@ -98,8 +98,8 @@ to about three working days; the Store then updates its users by itself.
   the user's ComfyUI), must not self-update (the Store updates its copy), and must register MCP by the
   execution alias rather than the versioned `WindowsApps` path, as the AppImage does. To be tested,
   not assumed: the single-instance pipe, the plugin folder and every `%APPDATA%` path (keys, autosave,
-  file mirror) under a packaged app's redirection. GPL-3.0 is no obstacle (VLC and Krita are in the
-  Store). `docs/CODE_SIGNING_POLICY.md` holds the whole decision.
+  file mirror) under a packaged app's redirection. The licence (MIT, GPL-3.0 up to 0.1.62) is no
+  obstacle. `docs/CODE_SIGNING_POLICY.md` holds the whole decision.
 
 ## The dev blog post
 

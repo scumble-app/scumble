@@ -10,4 +10,4 @@ Install Scumble first: https://github.com/scumble-app/scumble (installer or port
 
 `node server/index.js --where` prints what it found and the command it would run.
 
-Documentation: https://github.com/scumble-app/scumble/blob/main/docs/MCP.md. GPL-3.0, like Scumble.
+Documentation: https://github.com/scumble-app/scumble/blob/main/docs/MCP.md. MIT, like Scumble.

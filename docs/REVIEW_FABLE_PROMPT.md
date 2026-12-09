@@ -6,7 +6,7 @@ Written 2026-11-16 for the review of the finished 0.1.57 state, before its relea
 
 ---
 
-You review Scumble, an Electron desktop editor for AI inpainting (GPL-3.0), at commit `<SHA>` of `F:\canvas`
+You review Scumble, an Electron desktop editor for AI inpainting (MIT), at commit `<SHA>` of `F:\canvas`
 (branch `quick-wins`). Work in a detached worktree of that commit (`git worktree add --detach
 .claude/worktrees/review-fable <SHA>`, a junction to `F:\canvas\node_modules` made with `cmd //c mklink /J`, removed only
 with `cmd //c rmdir`). **Read-only:** change, build, commit or push nothing; no app starts on ports 9555 or 9576; never
