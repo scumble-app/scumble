@@ -572,6 +572,32 @@ cannot pass a list; the filter
   march alone is timed as a kernel on the 4096 x 2731 map a 15k picture gets (`docs/PERFORMANCE.md` §15.2: 1.3-2.9 s
   per light).
 
+**Built 2026-11-26 (the rest of phase 2, unreleased; commits `1687326e`, `655a1902`, `5e4b6a1a`):**
+- **Occlusion** (`ao`, 0..100, a new layer 50, a saved one 0 through the persisted default): horizon AO as the Rust
+  kernel `horizon_ao` (ABI 47, crates/px relight.rs) with its exact f64 twin (kernels_js.js `horizonAo`, byte for byte
+  in px_test), 8 directions of 12 steps at `max(1, R t^2)`, the falloff `1 - t^4`, the squared sine in the loop and an
+  early out once the best reaches a step's weight; the map at most 1024 px on its long side (`RELIGHT_AO_LONG`, the depth
+  map nearest-sampled to it), radius 4 % of it, cached on `_relight.ao` per depth map and relief, made on the pool
+  (`relight_ao`, about 190 ms for 1024 x 683 warm in Node). It multiplies the added light and the Ambient fill, never the
+  picture's own light, and is read through the shadows' edge snap. Relight suite 27, gate case `ao`.
+- **A gobo from a layer** (`gobo: "layer"`, `gobo_layer`): the layer's picture with its mask, fitted into a 512 px cell of a
+  2 x 2 atlas (one cell a light, `relightGoboAtlas`), luminance times alpha, projected across the cone on the picture's
+  axes (`goboLayerAxes`); `filterKey` takes the sources' versions, so a change of the layer is made again. The AO map and
+  the atlas share one texture (`relightAux`): the filter's ten sampler units (5 .. 14) were full. Suite 28, gate case `gl`.
+- **Perspective** (`perspective`, a new layer on when MoGe-2's point map is there): Z from the depth map by
+  `1 / Z = alpha + beta far`, fitted to the point map over a 64 x 64 grid (`relightCamera`, cached per depth map), the
+  point map's focal length and centre; a light on its handle's ray, Close/Far along it (`1 + dist / 100` of the
+  surface's Z), its Range in the scene's size (the picture's width at the median Z); gloss towards the camera. Not done:
+  the shadow march and the AO stay on the height field (a march in perspective would be a kernel of its own); MoGe-2's
+  normals already came in with SP6. Suite 29, gate case `pp`.
+- **N3 with lights** (2026-11-26, `docs/measurements/n3_2026-11-26/`, tiles, offline, a Relight layer with the
+  *Cyberpunk neon* preset's three lights and Occlusion 50 on a 4096 x 2731 map; `tools/export_test.py` now puts the same
+  preset on its relight layer as `perf_test.py` did since W0): `exportperf:15000x10000,--filter=relight` composite_bands
+  990 ms [blocked 147 ms], layer_from_tiles 196 ms, composite_canvas 3084 ms [blocked 1832 ms], psd 1431 ms;
+  `perf:15000x10000,--filter=relight` filter tick 6.2 ms, pan 2.6 ms, full composite 119.8 ms [1196], one light moved
+  landed 37 ms [499], three lights 46 ms [941], the first march after start [1685], every march in Rust. The canvas
+  route's 1.8 s block on the main thread is the one row to look at, if any.
+
 ## 6. Open questions for the user (ask before the session that needs them)
 
 - **R-D1 (L3-L5) Which generative routes?** Suggested: Magnific (the light map fits best) first; the Qwen LoRA local

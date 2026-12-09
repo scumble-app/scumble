@@ -9,7 +9,7 @@
 //   text: the same flux-2 endpoints without an image { prompt, width, height, seed }; with reference layers (Generate
 //         new, 26f) they go as input_image, input_image_2 .. in order, the crop's slot being a reference's (klein 4,
 //         pro / flex / max 8); the fill endpoint makes a new image from the prompt alone
-//   FLUX 3: an endpoint the recipe marks `options.schema: "flux3"` (or one named flux-3..) takes its own body, built by
+//   FLUX 3 and 3.1: an endpoint the recipe marks `options.schema: "flux3"` / "flux31" (or one named flux-3..) takes its own body, built by
 //         flux3.js: { prompt, images: [..], aspect_ratio, resolution, safety_tolerance, grounding }, the same submit
 //         and poll; the endpoint path is the recipe's model (recipes/flux3.json), the host flux3.js's FLUX3_BASE
 // layout(req) and textLayout(req) declare where each picture goes (docs/PLAN_REFS.md C3).
@@ -185,7 +185,7 @@ module.exports = {
                 const seed = isF3 ? given(s.result.seed) : num(s.result.seed, req.seed);
                 return { bytes: file.bytes, mime: file.mime, seed, info };
             }
-            if (/Moderated|Error|not found/i.test(status)) {
+            if (/Moderated|Error|not found|No Card/i.test(status)) {
                 const why = /Request Moderated/i.test(status) ? " (the prompt or an input picture was blocked; the same request fails again)"
                     : /Content Moderated/i.test(status) ? " (the result was blocked)" : "";
                 throw new Error("BFL: " + status + why + (s.details ? " " + JSON.stringify(s.details).slice(0, 200) : ""));

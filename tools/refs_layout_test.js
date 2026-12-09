@@ -616,6 +616,12 @@ function sentenceNumbers(text, pat) {
 }
 
 /** A Gemini-style parts list as ids: a label part as its text, a picture as its fixture id, the instruction as "text". */
+/** The text and picture parts of a Gemini request: generateContent's parts, or the Interactions API's input (Nano Banana 3) without the mask item of its own. */
+function geminiParts(request) {
+    if (request && Array.isArray(request.contents)) return request.contents[0].parts;
+    return ((request && request.input) || []).filter((x) => !(x && Array.isArray(x.annotations) && x.annotations.some((a) => a && a.reference_type === "mask")));
+}
+
 function partsAsIds(parts, fx, shot) {
     return (parts || []).map((x, i) => {
         if (i === 0 && x && typeof x.text === "string") return "text";
@@ -1315,10 +1321,10 @@ async function main() {
                 const got = counted.map((x) => (isMaskId(x.id) ? "mask" : x.id)).filter((id) => numberedIds.has(id));
                 if (!eq(got, want)) bad.push(`${tag}: the numbered pictures go as [${got.join(", ")}], the layout by n says [${want.join(", ")}]`);
                 // Gemini and Comfy Router vertexai: a label part before each picture when more than one goes
-                const partsField = numberedOf(r.lay).length && /^contents\[0\]\.parts\[\d+\]$/.test(numberedOf(r.lay)[0].field);
+                const partsField = numberedOf(r.lay).length && /^(contents\[0\]\.parts|input)\[\d+\]$/.test(numberedOf(r.lay)[0].field);
                 if (partsField) {
                     labelled = true;
-                    const parts = r.shot.request.contents[0].parts;
+                    const parts = geminiParts(r.shot.request);
                     const pat = patternOfReq(r.req);
                     const pics = numberedOf(r.lay);
                     const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -1462,7 +1468,7 @@ async function main() {
             const ENDPOINT = {
                 toapis: `${LOOP}/v1/images/generations`, bfl: `https://api.bfl.ai/v1/${req.model}`, fal: `https://queue.fal.run/${req.model}`,
                 replicate: `https://api.replicate.com/v1/models/${req.model}/predictions`, wavespeed: `https://api.wavespeed.ai/api/v3/${req.model}`,
-                openai: "https://api.openai.com/v1/images/edits", gemini: `https://generativelanguage.googleapis.com/v1beta/models/${req.model}:generateContent`,
+                openai: "https://api.openai.com/v1/images/edits", gemini: req.options && req.options.api === "interactions" ? "https://generativelanguage.googleapis.com/v1beta/interactions" : `https://generativelanguage.googleapis.com/v1beta/models/${req.model}:generateContent`,
                 openrouter: `${LOOP}/api/v1/images`, ark: `${LOOP}/api/v3/images/generations`, oxen: `${LOOP}/api/ai/images/edit`,
                 magnific: `${LOOP}/v1/ai/${req.model}`, comfyrouter: `${LOOP}/v2/models/${req.model}/requests`, comfypartner: `${LOOP}/proxy/tencent/v1/wand/hunyuan-image/v35-generation`,
                 comfycloud: "https://cloud.comfy.org/api/prompt",   // a partner node that makes a new image (Krea 3), on the legacy API
@@ -1500,7 +1506,7 @@ async function main() {
             (function shapeOf(v) {
                 if (v == null || typeof v !== "object" || Buffer.isBuffer(v) || v instanceof Uint8Array) return;
                 if (!Array.isArray(v) && typeof v.width === "number" && typeof v.height === "number") shape.push(["width x height", `${v.width}x${v.height}`]);
-                for (const [k, x] of Object.entries(v)) { if (/^(size|aspect_ratio|aspectRatio|image_size|model\.aspect_ratio)$/.test(k)) shape.push([k, x]); else shapeOf(x); }
+                for (const [k, x] of Object.entries(v)) { if (/^(size|aspect_ratio|aspectRatio|image_size|model\.aspect_ratio|resolution\.aspect_ratio)$/.test(k)) shape.push([k, x]); else shapeOf(x); }
             })(shot.request);
             // the asked pixels (1344 x 768), a size of the asked aspect picked from it (ModelArk), or the aspect by name
             // a route with an area range (`text.refs.options.pixels`, fal Seedream 5) gets the asked shape inside it
@@ -1531,7 +1537,7 @@ async function main() {
                 const pat = patternOfReq(req);
                 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
                 const want = ["text", ...(n > 1 ? refIds.flatMap((id, k) => [`${cap(refs.nameOf(pat, k + 1))}:`, id]) : refIds)];
-                const got = partsAsIds(shot.request.contents[0].parts, fx, shot);
+                const got = partsAsIds(geminiParts(shot.request), fx, shot);
                 if (!eq(got, want)) bad.push(`parts [${got.join(", ")}], not [${want.join(", ")}]`);
             }
             // the cap: the text route's is the edit route's (the crop's slot becomes a reference slot), text.refs.max
@@ -1540,7 +1546,10 @@ async function main() {
                 const es = { recipe: s.recipe, provider: s.provider, variant: s.variant, channel: s.channel };
                 const e0 = requestFor(es, fixturesFor(s.provider, s.variant.model, 0, 0));
                 let editMax;
-                try { editMax = p.layout({ ...e0 }).max; } catch (err) { editMax = `threw: ${err.message}`; }
+                // FLUX 3.1 (flux3.js maskGoes) and Nano Banana 3 (gemini.js interactionsLayout): an edit's mask costs a
+                // picture (FLUX 9 with it, 10 without; Nano Banana 3 13 and 14); a text run sends none
+                const maskless = name === "flux3_1/bfl" || name === "nano_banana_3/gemini";
+                try { editMax = p.layout(maskless ? { ...e0, mask: null } : { ...e0 }).max; } catch (err) { editMax = `threw: ${err.message}`; }
                 if (editMax !== own) bad.push(`the text route's max is ${own}, the edit layout's ${editMax}`);
             }
             const shapeReq = { provider: s.provider, model: req.model, kind: "text", fields: req.fields, options: req.options, params: req.params, count: 1, refName: req.refName, refsMax: req.refsMax };
@@ -1650,7 +1659,8 @@ async function main() {
         // Gemini direct with the Aspect row at its default "auto": the asked aspect goes, an Aspect row set wins over it
         for (const s of TEXT.filter((x) => x.provider === "gemini")) {
             const p = adapter("gemini");
-            const ask = async (params) => { const { req } = textRequestFor(s, 0); const r = await capture(p, { ...req, params: { ...req.params, ...params } }, "generate"); return r.request && r.request.generationConfig.imageConfig || {}; };
+            // Nano Banana 3 (the Interactions API) names it response_format.aspect_ratio
+            const ask = async (params) => { const { req } = textRequestFor(s, 0); const r = await capture(p, { ...req, params: { ...req.params, ...params } }, "generate"); const b = r.request || {}; return b.generationConfig ? b.generationConfig.imageConfig || {} : { aspectRatio: b.response_format && b.response_format.aspect_ratio }; };
             const auto = await ask({ aspect_ratio: "auto" }), set = await ask({ aspect_ratio: "3:2" });
             check(`${labelOf(s)}, 0 references, Aspect "auto": the asked 16:9 is sent; Aspect 3:2 is sent as 3:2`, auto.aspectRatio === "16:9" && set.aspectRatio === "3:2", short([auto, set]));
         }

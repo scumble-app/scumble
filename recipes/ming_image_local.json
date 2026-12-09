@@ -1,0 +1,52 @@
+{
+  "id": "ming_image_local",
+  "name": "Ming Image Design (ComfyUI)",
+  "description": "Ming Image Design on your own ComfyUI (0.38 or newer, which runs it on its own nodes; Comfy's template image_ming_image_01_design_t2i): inclusionAI's 6B text-to-image model for designed pictures with a lot of text in them (posters, interface screens, infographics, packaging, slides), so it makes new pictures with Generate new and takes no picture to edit (Generate on a selection is refused). The picture is about 1 MP by default (the Megapixels row, sides in steps of 16); the model was trained at 1024 and 2048 a side, so 1 or 4 MP suit it best. Write the words to render in quotes and say where they go; the model's own prompt format is a JSON description with canvas_settings and one entry per layer (description, coordinates as cx, cy, w, h of the picture, colours), which Comfy's template has a Qwen3.8 27B upsampler write from a plain request (not part of this recipe: ask the assistant, or write it yourself). With the Boxes switch on, the boxes drawn on the canvas (New and Text boxes) go as that format through the Inpaint Canvas node's ming_caption output (node 0.4.2 or newer): your prompt describes the whole picture, each box becomes a layer at its place. Comfy's template settings: 12 steps, euler with the simple scheduler, CFG 1 (no negative prompt), the flow shift at 1.15 / 0.5. The Attention row picks the attention: comfy kitchen attention (the template's, quantized INT8, Nvidia and AMD only) or pytorch attention for any other card. Which model file (0.1 or 0.2 Design, int8 or bf16), Ling-mini-2.0 text encoder (take the one of the same version: 0.1 with 0.1, 0.2 with 0.2) and VAE it loads is picked under Settings; Comfy's template loads 0.1 in int8. The model can make pictures with a transparent background, but ComfyUI's VAE decodes RGB only, so a run here gives an opaque picture. Built from Comfy's template; not run from Scumble yet. Weights and code are MIT.",
+  "mode": "local",
+  "canvas": "canvas",
+  "result": "decode:0",
+  "edit": false,
+  "boxes": { "schema": "ming", "input": "pos|text" },
+  "needs": ["InpaintCanvas", "ImageFromBatch", "ImageScaleToTotalPixels", "GetImageSize", "EmptyLatentImage", "UNETLoader", "ModelAttentionBackend", "ModelSamplingFlux", "CLIPLoader", "VAELoader", "CLIPTextEncode", "BasicScheduler", "KSamplerSelect", "RandomNoise", "BasicGuider", "SamplerCustomAdvanced", "VAEDecode"],
+  "settings": [
+    { "index": 1, "node": "unet", "input": "unet_name", "label": "Model" },
+    { "index": 2, "node": "clip", "input": "clip_name", "label": "Text encoder" },
+    { "index": 3, "node": "vae", "input": "vae_name", "label": "VAE" },
+    { "index": 4, "node": "sigmas", "input": "steps", "label": "Steps" },
+    { "index": 5, "node": "scale0", "input": "megapixels", "label": "Megapixels" },
+    { "index": 6, "node": "attn", "input": "attention", "label": "Attention" }
+  ],
+  "models": {
+    "diffusion_models": [
+      "ming_image_0.1_design_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.1_design_int8_convrot.safetensors)",
+      "ming_image_0.1_design_bf16.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.1_design_bf16.safetensors)",
+      "ming_image_0.2_design_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.2_design_int8_convrot.safetensors)"
+    ],
+    "text_encoders": [
+      "ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors)",
+      "ming_image_0.1_ling_mini_2.0_w4a8.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.1_ling_mini_2.0_w4a8.safetensors)",
+      "ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors)",
+      "ming_image_0.2_ling_mini_2.0_w4a8.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors)"
+    ],
+    "vae": ["ming_image_vae_bf16.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors)"]
+  },
+  "prompt": {
+    "canvas": { "class_type": "InpaintCanvas", "inputs": { "padding": 64, "target_size": 1024, "feather": 16, "multiple_of": 64 } },
+    "img0": { "class_type": "ImageFromBatch", "inputs": { "image": ["canvas", 0], "batch_index": 0, "length": 1 } },
+    "scale0": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["img0", 0], "upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16 } },
+    "size": { "class_type": "GetImageSize", "inputs": { "image": ["scale0", 0] } },
+    "latent": { "class_type": "EmptyLatentImage", "inputs": { "width": ["size", 0], "height": ["size", 1], "batch_size": 1 } },
+    "unet": { "class_type": "UNETLoader", "inputs": { "unet_name": "ming_image_0.1_design_int8_convrot.safetensors", "weight_dtype": "default" } },
+    "attn": { "class_type": "ModelAttentionBackend", "inputs": { "model": ["unet", 0], "attention": "comfy kitchen attention" } },
+    "shift": { "class_type": "ModelSamplingFlux", "inputs": { "model": ["attn", 0], "max_shift": 1.15, "base_shift": 0.5, "width": ["size", 0], "height": ["size", 1] } },
+    "clip": { "class_type": "CLIPLoader", "inputs": { "clip_name": "ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors", "type": "qwen_image", "device": "default" } },
+    "vae": { "class_type": "VAELoader", "inputs": { "vae_name": "ming_image_vae_bf16.safetensors" } },
+    "pos": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["clip", 0], "text": ["canvas", 7] } },
+    "sigmas": { "class_type": "BasicScheduler", "inputs": { "model": ["shift", 0], "scheduler": "simple", "steps": 12, "denoise": 1 } },
+    "sampler": { "class_type": "KSamplerSelect", "inputs": { "sampler_name": "euler" } },
+    "noise": { "class_type": "RandomNoise", "inputs": { "noise_seed": ["canvas", 10] } },
+    "guider": { "class_type": "BasicGuider", "inputs": { "model": ["shift", 0], "conditioning": ["pos", 0] } },
+    "run": { "class_type": "SamplerCustomAdvanced", "inputs": { "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0], "latent_image": ["latent", 0] } },
+    "decode": { "class_type": "VAEDecode", "inputs": { "samples": ["run", 0], "vae": ["vae", 0] } }
+  }
+}

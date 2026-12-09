@@ -1,0 +1,58 @@
+{
+  "id": "ming_image_edit_local",
+  "name": "Ming Image Design Edit (ComfyUI)",
+  "description": "Ming Image Design on your own ComfyUI (0.38 or newer, whose Text Encode Ming Image Edit node runs it; Comfy's template image_ming_image_01_design_image_edit): inclusionAI's 6B design model renders the crop again from the prompt, with the crop as image 1 and up to three more pictures of the crop batch (the Original copy with a fill mode, then the reference layers) as image 2, image 3 and image 4; an @img token is written as the image N its picture has, and inputs the batch does not fill are left out. The node shows the pictures to the text encoder and adds them to the sampled sequence as clean frames; the later ones are resized to the first. The model was trained for text to image, not on edit instructions: describe the picture you want as a whole (what stays, what changes, the words to render in quotes) rather than \"change X to Y\". Comfy's template writes that description as the model's JSON format (canvas_settings and one entry per layer with its coordinates) from boxes drawn on the picture; so does this recipe with the Boxes switch on (New, Text and Keep boxes with a description, through the Inpaint Canvas node's ming_caption output, node 0.4.2 or newer; Move, Remove and From reference have no counterpart and are left out), and without boxes it sends your prompt as it is. The model has no mask input: it renders the whole crop again and the stitch keeps your selection. The crop (Settings › ComfyUI's crop size, 1024 by default) is scaled to the Megapixels row's area, 1 MP by default, sides in steps of 16, and the result comes back at that size; the other pictures go at 1 MP. Comfy's template settings: 12 steps with the simple scheduler, the LCM sampler with its noise at 1.02 falling to 1, CFG 1 (no negative prompt), the flow shift at 1.15 / 0.5. The Attention row picks the attention: comfy kitchen attention (the template's, quantized INT8, Nvidia and AMD only) or pytorch attention for any other card. Which model file (0.1 or 0.2 Design, int8 or bf16), Ling-mini-2.0 text encoder (take the one of the same version: 0.1 with 0.1, 0.2 with 0.2) and VAE it loads is picked under Settings; Comfy's template loads 0.1 in int8. Generate new edits the blank canvas; for a new picture from the prompt alone take Ming Image Design (ComfyUI). Built from Comfy's template; not run from Scumble yet. Weights and code are MIT.",
+  "mode": "local",
+  "canvas": "canvas",
+  "result": "decode:0",
+  "refs": { "name": "image {n}", "slots": 4 },
+  "boxes": { "schema": "ming", "input": "pos|prompt" },
+  "needs": ["InpaintCanvas", "ImageFromBatch", "ImageScaleToTotalPixels", "GetImageSize", "EmptyLatentImage", "UNETLoader", "ModelAttentionBackend", "ModelSamplingFlux", "CLIPLoader", "VAELoader", "TextEncodeMingImageEdit", "BasicScheduler", "SamplerLCM", "RandomNoise", "BasicGuider", "SamplerCustomAdvanced", "VAEDecode"],
+  "settings": [
+    { "index": 1, "node": "unet", "input": "unet_name", "label": "Model" },
+    { "index": 2, "node": "clip", "input": "clip_name", "label": "Text encoder" },
+    { "index": 3, "node": "vae", "input": "vae_name", "label": "VAE" },
+    { "index": 4, "node": "sigmas", "input": "steps", "label": "Steps" },
+    { "index": 5, "node": "scale0", "input": "megapixels", "label": "Megapixels" },
+    { "index": 6, "node": "attn", "input": "attention", "label": "Attention" }
+  ],
+  "models": {
+    "diffusion_models": [
+      "ming_image_0.1_design_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.1_design_int8_convrot.safetensors)",
+      "ming_image_0.1_design_bf16.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.1_design_bf16.safetensors)",
+      "ming_image_0.2_design_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/diffusion_models/ming_image_0.2_design_int8_convrot.safetensors)"
+    ],
+    "text_encoders": [
+      "ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors)",
+      "ming_image_0.1_ling_mini_2.0_w4a8.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.1_ling_mini_2.0_w4a8.safetensors)",
+      "ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors)",
+      "ming_image_0.2_ling_mini_2.0_w4a8.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/text_encoders/ming_image_0.2_ling_mini_2.0_w4a8.safetensors)"
+    ],
+    "vae": ["ming_image_vae_bf16.safetensors (https://huggingface.co/Comfy-Org/Ming-Image/resolve/main/vae/ming_image_vae_bf16.safetensors)"]
+  },
+  "prompt": {
+    "canvas": { "class_type": "InpaintCanvas", "inputs": { "padding": 64, "target_size": 1024, "feather": 16, "multiple_of": 64 } },
+    "img0": { "class_type": "ImageFromBatch", "inputs": { "image": ["canvas", 0], "batch_index": 0, "length": 1 } },
+    "img1": { "class_type": "ImageFromBatch", "inputs": { "image": ["canvas", 0], "batch_index": 1, "length": 1 } },
+    "img2": { "class_type": "ImageFromBatch", "inputs": { "image": ["canvas", 0], "batch_index": 2, "length": 1 } },
+    "img3": { "class_type": "ImageFromBatch", "inputs": { "image": ["canvas", 0], "batch_index": 3, "length": 1 } },
+    "scale0": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["img0", 0], "upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16 } },
+    "scale1": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["img1", 0], "upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16 } },
+    "scale2": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["img2", 0], "upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16 } },
+    "scale3": { "class_type": "ImageScaleToTotalPixels", "inputs": { "image": ["img3", 0], "upscale_method": "lanczos", "megapixels": 1, "resolution_steps": 16 } },
+    "size": { "class_type": "GetImageSize", "inputs": { "image": ["scale0", 0] } },
+    "latent": { "class_type": "EmptyLatentImage", "inputs": { "width": ["size", 0], "height": ["size", 1], "batch_size": 1 } },
+    "unet": { "class_type": "UNETLoader", "inputs": { "unet_name": "ming_image_0.1_design_int8_convrot.safetensors", "weight_dtype": "default" } },
+    "attn": { "class_type": "ModelAttentionBackend", "inputs": { "model": ["unet", 0], "attention": "comfy kitchen attention" } },
+    "shift": { "class_type": "ModelSamplingFlux", "inputs": { "model": ["attn", 0], "max_shift": 1.15, "base_shift": 0.5, "width": ["size", 0], "height": ["size", 1] } },
+    "clip": { "class_type": "CLIPLoader", "inputs": { "clip_name": "ming_image_0.1_ling_mini_2.0_int8_convrot.safetensors", "type": "qwen_image", "device": "default" } },
+    "vae": { "class_type": "VAELoader", "inputs": { "vae_name": "ming_image_vae_bf16.safetensors" } },
+    "pos": { "class_type": "TextEncodeMingImageEdit", "inputs": { "clip": ["clip", 0], "prompt": ["canvas", 7], "vae": ["vae", 0], "images.image_1": ["scale0", 0], "images.image_2": ["scale1", 0], "images.image_3": ["scale2", 0], "images.image_4": ["scale3", 0] } },
+    "sigmas": { "class_type": "BasicScheduler", "inputs": { "model": ["shift", 0], "scheduler": "simple", "steps": 12, "denoise": 1 } },
+    "sampler": { "class_type": "SamplerLCM", "inputs": { "s_noise": 1.02, "s_noise_end": 1, "noise_clip_std": 0 } },
+    "noise": { "class_type": "RandomNoise", "inputs": { "noise_seed": ["canvas", 10] } },
+    "guider": { "class_type": "BasicGuider", "inputs": { "model": ["shift", 0], "conditioning": ["pos", 0] } },
+    "run": { "class_type": "SamplerCustomAdvanced", "inputs": { "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0], "latent_image": ["latent", 0] } },
+    "decode": { "class_type": "VAEDecode", "inputs": { "samples": ["run", 0], "vae": ["vae", 0] } }
+  }
+}

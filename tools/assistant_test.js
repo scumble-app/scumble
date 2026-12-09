@@ -1985,6 +1985,28 @@ async function main() {
                 bCheck.action === "auto" && policy.READS.has("boxes_check") && policy.undoStep({ name: "boxes_check", args: {} }) === null
                 && reopen.action === "auto" && !policy.READS.has("reopen_closed_tab") && policy.undoStep({ name: "reopen_closed_tab", args: {} }) === null,
                 JSON.stringify({ bCheck, reopen }));
+            // item 38's read commands run unasked and take no undo step; list_fonts asks only when it imports a file
+            const fr38 = () => { const x = facts(); for (const n of ["crop_info", "list_providers", "probe_comfy", "read_manual", "read_pixels", "get_recipe", "list_fonts"]) x.tools.add(n); return x; };
+            const reads38 = ["crop_info", "list_providers", "probe_comfy", "read_manual", "read_pixels", "get_recipe"].map((n) => [n, policy.decide({ name: n, args: {} }, fr38()).action, policy.READS.has(n)]);
+            const fontList0 = policy.decide({ name: "list_fonts", args: {} }, fr38());
+            const fontImport = policy.decide({ name: "list_fonts", args: { path: "C:/fonts/a.ttf" } }, fr38());
+            check("item38_reads_run_unasked_and_a_font_import_asks",
+                reads38.every(([, act, r]) => act === "auto" && r) && fontList0.action === "auto" && policy.isRead("list_fonts", {})
+                && fontImport.action === "ask" && !policy.isRead("list_fonts", { path: "C:/fonts/a.ttf" }) && fontImport.card && fontImport.card.path === "C:/fonts/a.ttf",
+                JSON.stringify({ reads38, fontList0, fontImport }));
+            // item 38 package 2: a LUT or plate from a path asks, the plain filter calls do not; import_recipe always asks
+            const f2 = () => { const x = facts(); for (const n of ["add_filter", "set_filter", "import_recipe", "set_node_params"]) x.tools.add(n); return x; };
+            const lutAsk = policy.decide({ name: "add_filter", args: { type: "lut", lut_path: "C:/l/a.cube" } }, f2());
+            const plateAsk = policy.decide({ name: "set_filter", args: { layer: "L1", plate_path: "C:/p/a.png" } }, f2());
+            const plain = [policy.decide({ name: "add_filter", args: { type: "grain" } }, f2()).action, policy.decide({ name: "set_filter", args: { layer: "L1", remove_plate: true } }, f2()).action];
+            const imp = policy.decide({ name: "import_recipe", args: { path: "C:/r/a.json" } }, f2());
+            const impSel = policy.decide({ name: "import_recipe", args: { path: "C:/r/a.json", select: true } }, f2());
+            const apiSize = policy.decide({ name: "set_node_params", args: { api_size: "x4" } }, f2());
+            check("item38_files_ask_and_plain_filters_do_not",
+                lutAsk.action === "ask" && lutAsk.card && lutAsk.card.path === "C:/l/a.cube" && plateAsk.action === "ask" && plateAsk.card.path === "C:/p/a.png"
+                && plain.every((x) => x === "auto") && imp.action === "ask" && imp.card.path === "C:/r/a.json" && !/selects/.test(imp.reason) && /selects it for every tab/.test(impSel.reason)
+                && apiSize.action === "ask",
+                JSON.stringify({ lutAsk, plateAsk, plain, imp, impSel, apiSize }));
             // item 50 (docs/PLAN_LORAS.md LR4): list_loras only reads; set_generation's loras (the selected recipe's rows,
             // app-wide) runs unasked as every set_generation does, with no undo step of the shell's
             const fl = () => { const x = facts(); x.tools.add("list_loras"); x.tools.add("set_generation"); return x; };

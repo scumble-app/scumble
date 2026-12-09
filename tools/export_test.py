@@ -1514,6 +1514,14 @@ if (mapW > 0 && mapH > 0) {
         fx.params = { ...fx.params, limit: __LIMIT__ };
         ed.markFilterChanged(fx);
     }
+    // relight without lights is skipped as an identity (N3's first 15k export row was taken so): perf_test's lights, the
+    // "Cyberpunk neon" preset on this picture, unless --filter-params gave lights; a new layer's Occlusion (50) with them
+    if (__FILTER__ === "relight" && !(customParams && customParams.lights)) {
+        const { applyLightPreset } = await import("./editor/inpaint_relight.js");
+        fx.params = { ...fx.params, lights: applyLightPreset("cyberpunk_neon", { width: W, height: H }) };
+        ed.markFilterChanged(fx);
+        await ed.relightSettled(fx);
+    }
 }
 ed.renderLayers(); ed.fitView(); ed.draw();
 await ed.mipsSettled();

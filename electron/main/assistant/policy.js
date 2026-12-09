@@ -17,6 +17,8 @@ const READS = new Set([
     "screenshot", "compare", "list_history", "boxes_list", "boxes_check", "list_settings", "sample_depth",
     // item 50: the server's LoRA files (set_generation loras writes the selected recipe's rows, app-wide, as AUTO)
     "list_loras",
+    // item 38: what the next Generate sends, the providers, the configured ComfyUI (GET only), the manual, the pixels, a recipe
+    "crop_info", "list_providers", "probe_comfy", "read_manual", "read_pixels", "get_recipe",
 ]);
 
 /**
@@ -28,6 +30,8 @@ function isRead(name, args) {
     name = String(name);
     if (READS.has(name)) return true;
     if (name === "describe") { const v = args && args.to_prompt; return !(v === true || v === "true"); }
+    // list_fonts reads, unless it imports a font file first
+    if (name === "list_fonts") return !(args && args.path);
     return false;
 }
 
@@ -55,6 +59,13 @@ const SET_LAYER_SOFT = ["name", "visible", "opacity", "blend", "role", "match", 
 const SET_LAYER_GEOMETRY = ["x", "y", "w", "h", "width", "height"];
 
 const AUTO = (reason) => ({ action: "auto", reason: reason || "" });
+
+/** add_filter / set_filter: a LUT or grain plate file from a path asks, as every read of your disk does (item 38). */
+function filterFileRow(call) {
+    const a = (call && call.args) || {};
+    const path = [a.lut_path, a.plate_path].find((v) => v != null && String(v).trim());
+    return path ? ASK("reads a file from your disk", { path: String(path) }) : AUTO();
+}
 const ASK = (reason, card) => ({ action: "ask", reason, card: card || null });
 const REFUSE = (reason) => ({ action: "refuse", reason });
 
@@ -66,6 +77,11 @@ const POLICY = {
     // ---- read the app -------------------------------------------------------------------
     ping: AUTO, list_documents: AUTO, list_recipes: AUTO, list_loras: AUTO, list_plugins: AUTO, list_layers: AUTO,
     list_brush_tips: AUTO, filter_types: AUTO, status: AUTO, get_state: AUTO, read_log: AUTO,
+    // item 38 (docs/PLAN_MCP_COMMANDS.md): reads; list_fonts with a path writes a font file into the local store
+    crop_info: AUTO, list_providers: AUTO, probe_comfy: AUTO, read_manual: AUTO, read_pixels: AUTO, get_recipe: AUTO,
+    list_fonts: (call) => (call.args && call.args.path
+        ? ASK("imports a font file from your disk into Scumble's local store", { path: String(call.args.path) })
+        : AUTO()),
     film_looks: AUTO, glb_info: AUTO, sample_mean_color: AUTO, sample_depth: AUTO, depth_map: AUTO, surface_maps: AUTO, describe: AUTO, depth_edit: AUTO, depth_from_layer: AUTO, screenshot: AUTO, compare: AUTO,
 
     // ---- selection ----------------------------------------------------------------------
@@ -81,7 +97,10 @@ const POLICY = {
     list_settings: AUTO, apply_preset: AUTO,
 
     // ---- layers -------------------------------------------------------------------------
-    add_paint_layer: AUTO, add_filter: AUTO, add_surface_layer: AUTO, wrap_layer: AUTO, add_text: AUTO, set_active_layer: AUTO,
+    // add_filter / set_filter with lut_path or plate_path read a file from your disk (item 38)
+    // item 38 package 3: a shape, a stroke, a patch or a content-aware move (LaMa in Scumble, no run), each one undo step
+    draw_shape: AUTO, paint_stroke: AUTO, patch_selection: AUTO,
+    add_paint_layer: AUTO, add_filter: (call) => filterFileRow(call), add_surface_layer: AUTO, wrap_layer: AUTO, add_text: AUTO, set_active_layer: AUTO,
     move_layer: AUTO, duplicate_layer: AUTO, frequency_separation: AUTO, dodge_burn_layer: AUTO, flip_layer: AUTO, center_layer: AUTO, match_edges: AUTO, contact_shadow: AUTO, align_layers: AUTO,
     group_layers: AUTO, ungroup_layers: AUTO,
     set_group: (call) => (call.args && call.args.locked === false ? ASK("unlocks a group you locked") : AUTO()),
@@ -99,7 +118,7 @@ const POLICY = {
         : AUTO()),
 
     // one undo step of its own since F2b (the type's, or the parameters' as the layer row pushes it)
-    set_filter: AUTO,
+    set_filter: (call) => filterFileRow(call),
 
     set_text: (call, facts) => (owns(call, facts)
         ? AUTO()
@@ -222,6 +241,10 @@ const POLICY = {
     restore_snapshot: (call) => ASK("puts the whole document back as it was in the snapshot; Ctrl+Z takes it back", { snapshot: String((call.args && call.args.name) || "") }),
     delete_snapshot: () => ASK("deletes a snapshot; it cannot be brought back"),
     select_recipe: (call, facts) => ASK("the recipe is global and is saved to your settings", card(call, facts, [])),
+    // item 38: a recipe file from your disk kept as a user recipe (and, with select, the recipe of every tab)
+    import_recipe: (call) => ASK(call.args && (call.args.select === true || call.args.select === "true")
+        ? "keeps a recipe file from your disk as a user recipe and selects it for every tab (saved to your settings)"
+        : "keeps a recipe file from your disk as a user recipe", { path: String((call.args && call.args.path) || "") }),
     set_node_params: (call, facts) => ASK("these values are global and are saved to your settings", card(call, facts, [])),
     set_brush: (call) => (call.args && call.args.spacing !== undefined
         ? ASK("changes an imported brush tip for every tab, and saves it to your brush library")

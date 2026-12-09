@@ -82,7 +82,7 @@ code.
   chain, the post's shape, and the Vercel trap (commit the website with its own identity, never the `DenRakEiw`
   noreply address of this repo, and no `Co-Authored-By` trailer: a second author blocks a Hobby deploy).
 
-## Where things stand (2026-11-24: 0.1.60 released; the Store update open)
+## Where things stand (2026-12-08: 0.1.62 released; the Store update and the MCP Registry open)
 
 The hand-overs of 2026-10-13 to 2026-11-19 (0.1.47 to 0.1.58) are in `docs/HISTORY.md`, verbatim, under "Where things
 stand, 2026-10-13 to 2026-11-19" (moved on 2026-11-19; the user: "kannst du nochmal die claude.md aufräumen"). Read a
@@ -138,13 +138,39 @@ written down anywhere.
   --enable-manager`; three packs fail at import as before: `dlss`, `inpaint`, `comfyui-tosvg`); the live node folder
   is at `f7f278f` (the 0.1.57 editor); the node on the Comfy Registry is 0.4.1, Active; the Store's live version is
   0.1.57.
-- **Counts:** 124 MCP tools. `mcp-publisher` 1.8.1 lay in session `2d41a0a1`'s scratchpad `mcppub/` (a scratchpad can
+- **Counts:** 135 MCP tools on `main` (124 in 0.1.60). `mcp-publisher` 1.8.1 lay in session `2d41a0a1`'s scratchpad `mcppub/` (a scratchpad can
   be gone: download it again then).
 
+- **0.1.61 is out** (2026-12-04, tag v0.1.61 on `36502baa`, published 07:03:54Z; the user: "ok, mach den release"):
+  FLUX 3.1 Image checked against BFL's published docs the same morning (its own `bounding_boxes` field, Grounding off
+  by default, the mask sent black and white on the user's "ja, mach es so", No Card Generated a failure), Ming Image
+  Design, Relight phase 2, item 38's last 13 commands. Exe gates `rel61b-exe` side by side; `log`, `glb` and `layered`
+  (canvas) green serially, `comfyview` (the control step), `layered` (tiles) and `videoframe` stayed red against the exe
+  while the user worked at the machine (`docs/TESTING.md`, 2026-12-04). The post `v0-1-61` is live (`Portfolio_vercel`
+  `ba2f417`, Vercel success, manual synced), node 0.4.2 pushed (`ComfyUI-InpaintCanvas` `05fdf93`, Registry Pending),
+  `INPAINT_CANVAS_REF` moved, the MCP Registry has 0.1.61 (a new device login). Built: `dist/Scumble-0.1.61.msix`, `dist/store-listing/whats-new-0.1.61.txt` (the user's upload).
+  `DenRakEiw/flux_3_api` 1.1.0 (Flux 3.1 Image) was **flagged** by the Registry's scan as 1.0.0 was: `os.environ.get`
+  of the keys and `requests.get` of the result URL (`flux3_client.py`, `llm_client.py`).
+
+- **0.1.62 is out** (2026-12-08, tag v0.1.62 on `6a5951ae`, published 20:27:35Z; the user, going to sleep: "kannst du
+  selbstständig bis zum release weitermachen und den release auf github machen", "treffe alle entscheidungen selbst"):
+  Nano Banana 3 (item 84) on Google's Interactions API with the hard mask, on Comfy Router
+  (`vertexai/gemini-nano-banana-pro-3`) and Comfy Cloud (`GeminiNanoBanana3`) without a mask, Nano Banana 3 Upscale
+  (Google direct only); none of it run live. Exe gates `rel62-exe` side by side: `upscale` failed on the test's own
+  recipe lists (fixed), `log`, `layered`, `videoframe`, `comfyview` green serially (`docs/TESTING.md`). The post
+  `v0-1-62` is live (`Portfolio_vercel` `c3770ad`, Vercel success; the manual sync found nothing changed); no node
+  build (only the app-side `host_provider.js` changed), `INPAINT_CANVAS_REF` stays. `server.json` is set to 0.1.62 and
+  validated, **the publish to the MCP Registry is open** (the stored token expired: `mcp-publisher login github` needs
+  the user's device code, then `mcp-publisher publish` from the repo root; the CLI lay in session `c3b38224`'s
+  scratchpad `mcppub/`). Built: `dist/Scumble-0.1.62.msix`, `dist/store-listing/whats-new-0.1.62.txt`.
+
 **Open: the user's step or word**
-- **The Store update for 0.1.60:** `dist/Scumble-0.1.60.msix` with `dist/store-listing/whats-new-0.1.60.txt` (the
-  user's upload; 0.1.58's and 0.1.59's were never uploaded, this one replaces them).
+- **The Store update for 0.1.62:** `dist/Scumble-0.1.62.msix` with `dist/store-listing/whats-new-0.1.62.txt` (the
+  user's upload; it replaces the never uploaded 0.1.58 to 0.1.61 packages).
+- **The MCP Registry for 0.1.62** (above: the user's device login).
 - **The live node folder** to `6371e0c` (a fast-forward from `f7f278f`; it reloads the node in the running ComfyUI).
+- **Node 0.4.2** (`ming_caption`, item 78): `dist/node_ming` `029744d`, unpushed; its push publishes to the Comfy
+  Registry (the `pyproject.toml` bump), so only on the user's word, best with the next app release.
 - **The six merged agent worktrees** and their `worktree-agent-*` branches: remove them (asked, no answer; a
   `node_modules` junction goes first with `cmd //c rmdir`).
 - **The reply on issue #14** (item 74).
@@ -308,9 +334,20 @@ planning it. A new item gets its number and a few lines here; its research goes 
 - 36: the portable zip ships since 0.1.42; **P3, the `portable` gate on the exe, is open** (on the user's word).
 - 37: the Realism Pass shipped in 0.1.42. The open reimplementations of the network are **parked until there is a
   cleaner way** (`docs/PLAN_RTX_VSR.md` last sections, read again 2026-11-19).
-- 38: new MCP commands: 12 of the 28 candidates shipped in 0.1.42; the other 16 wait (`docs/PLAN_MCP_COMMANDS.md`).
-- 43: relight shipped in 0.1.47, on the surface maps since 0.1.56. Open (phase 2): a perspective camera, horizon AO,
-  gobos from a layer's mask, N3's 15k numbers with lights on; the five generative routes never ran live.
+- 38: new MCP commands: 12 of the 28 candidates shipped in 0.1.42, three more by 0.1.50; **the last 13 built 2026-11-25,
+  unreleased** (the user: "All 13 remaining"; `docs/PLAN_MCP_COMMANDS.md` status line): `renderer/commands_info.js` (the
+  reads, `import_recipe`), `lut_path` / `plate_path` / `remove_plate` on add_filter / set_filter, `api_size` on
+  set_node_params, `renderer/commands_paint.js` (`draw_shape`, `paint_stroke`, `patch_selection`; `patchPlan` in
+  `inpaint_ed_heal.js`, `infoRows` in `inpaint_ed_export.js`: shipped editor files, so the node's next build takes them);
+  gate steps `item38_reads`, `item38_files`, `item38_paint` (commands), policy checks in `tools/assistant_test.js`.
+  Not built: add_text refusing a family not in `list_fonts` (it falls back to a system font, which works).
+- 43: relight shipped in 0.1.47, on the surface maps since 0.1.56. **Phase 2 built 2026-11-26, unreleased** (the
+  user: "mach weiter" after the recommended picks; commits `1687326e`, `655a1902`, `5e4b6a1a` and the docs after them):
+  *Occlusion* (horizon AO, Rust `horizon_ao`, ABI 47; new layers 50, saved ones 0), a gobo *From a layer* (one atlas, the
+  AO map and the atlas in one texture `relightAux`: the filter's ten sampler units were full), *Perspective* from MoGe-2's
+  point map (new layers on when it is there, saved ones off; the shadows and AO stay on the relief), N3 measured with
+  three lights (`docs/measurements/n3_2026-11-26/`); `docs/PLAN_RELIGHT_BUILD.md` §5.12 "Built 2026-11-26". Never judged
+  by eye by the user; the five generative routes never ran live. Open: a shadow march in perspective.
 - 44: grow the Rust kernels, no rewrite: the kernel update shipped in 0.1.54 (`docs/PLAN_WASM_BUILD.md`). New kernels
   by the same rules: measure first, the JS kernel stays the reference and fallback, one kernel per session.
 - 48: Canva Craft as an image model: text to image only, behind OAuth and a preview endpoint that public integrations
@@ -363,17 +400,22 @@ planning it. A new item gets its number and a few lines here; its research goes 
   the answer lands at its own size over the picture; relight gate case u counts the canvases made) and
   `own-pixels-mips-block-main-thread` (`ownPixelsFor` passes the view pass's `screen` / `display`, `filterKey` keys on the
   paint's `chainEpoch` for those, `passStores` primes the paint; the deeppaint gate with the scheduler's budget at 0).
-  **Left, 3 shoulds:** `untick-row-falls-to-comfy-default` and `fanout-setting-slot-clobbers-targets` (a fanned-out
-  setting slot: one shared row or one per target is the user's call), `flat-psd-extra-channel-as-transparency` (needs a
-  fixture from Photoshop and one from another writer first). **The 58 nice (2026-11-24, unreleased, five commits from
+  **The last 3 shoulds (2026-11-25, unreleased):** `untick-row-falls-to-comfy-default` was fixed already in `a64e41f9`
+  (0.1.57's CHANGELOG); `fanout-setting-slot-clobbers-targets` as one shared row (the user, 2026-11-25: "One shared
+  row"; `host_presets.js` `sharedRows`, the row's `also` keys in `rowValues`, `comfyprompt.rowKey` for the whole picture
+  and the ComfyUI upscale; `tools/comfyprompt_test.js`); `flat-psd-extra-channel-as-transparency` built from the spec
+  (the user: "Build from the spec", no Photoshop fixture): a negative layer count marks merged transparency, a flat file
+  without layer info reads an extra channel as a saved selection when the image resources (1006 / 1045 / 1053) name it
+  (`inpaint_layered.js` `namedExtraChannels`, `mergedHasAlpha`; `tools/layered_test.js`). **The 58 nice (2026-11-24, unreleased, five commits from
   `c3cdd607`):** 57 fixed, CHANGELOG "Fixed, from the code review" of 0.1.60; most with a gate check that fails without
   the fix (new: gate `mainunit`, five plain-Node tests of `electron/main`; `tools/surface_test.js` in the `depth` gate);
   light ones without a test: the LaMa kill before spawn, the 256 grants, the MCP launcher's stdout, the film look's
   name, the mask upload, the inline boxes editor, the compositor's evict, the null sampler, the video picker, the open
   into a closed tab, the scope, Florence-2's cancel, the clone source, the plugin chain, the landing counter, the held
   Deep paint pixels, `mean_color`'s strips, the turned tip's reach. The assistant asks more since (a user's 3D object,
-  a layer locked by its group). **Left:** `p1-outpaint-shadow/shadow-thin-object-coarsened-away` (thin legs lost when
-  the shadow grid is coarsened: a max-pooled coverage darkens the shadow, the user's eye first).
+  a layer locked by its group). The 58th, `shadow-thin-object-coarsened-away` (2026-11-25, unreleased): the box, the
+  foot and the standing columns from each coarse block's most opaque pixel (`coarserCoverage`'s `solid`), the strength
+  still the mean, so no darker shadow (gate `shadow`, `tools/shadow_test.js`). **Item 73 is done.**
 - 74: an automated tile upscaler / refiner (the user, 2026-11-18, as the answer to issue #14): the picture split into
   overlapping tiles small enough for the model to render at full detail, each refined on its own and put back
   together, one general prompt or one a vision model writes per tile. Pieces that exist: *Each area* (item 54),
@@ -415,6 +457,86 @@ planning it. A new item gets its number and a few lines here; its research goes 
   `--check` runs in the `types` gate, `npm run types` and CI; the typedef was silently cut at `refTokens` since 0.1.34
   (an at sign in its text read as a JSDoc tag), now 68 members, no `any` (`Editor`, `EditorLayer`, `unknown`). Item 77
   is done; the accessors of the old names and precise types for the `unknown`s are optional, later.
+- 78: Ming Image (the user, 2026-11-26: "schau mal ob wir https://huggingface.co/Comfy-Org/Ming-Image local und comfy
+  cloud unterstützen können", then "ok, setze es um"). **Built 2026-11-26, unreleased, not run**: `ming_image_local`
+  (Generate new only) and `ming_image_edit_local` (the crop and up to three pictures through `TextEncodeMingImageEdit`)
+  on ComfyUI 0.38+ core nodes, `cloud_ming_image` from Comfy's two templates (`tools/cloud_recipes.js` `marks`: the
+  edit template's box and Ideogram-JSON prompt builder cut away, no UI graph). Found on the way: `fromWorkflow` lost a
+  link through a bypassed node whose input is typed `IMAGE,MASK` (fixed, `recipes_workflow.js`); `comfyrefs.js`
+  `ENCODERS` and `loras.js` family `ming_image` (its CLIP type is `qwen_image`). MIT. **Boxes on Comfy Cloud built 2026-11-28,
+  unreleased, not run** (`options.boxes: "ming"`, main's `boxes.js` `captionMing`: the caption the templates write,
+  `canvas_settings` + `layers` with `cx, cy, w, h`, the prompt as the base layer; New, Text, Keep on an edit; Generate
+  new switches the upsampler off while boxes go, the text route's `boxParams` `80:76|switch`; `tools/boxes_test.js`
+  6c). **Boxes on the user's ComfyUI built 2026-11-28, unreleased, not run** (app `6b31f74f`): both local recipes
+  declare `boxes: { schema: "ming" }` (`pos|text`, `pos|prompt`), a run takes that input from the node's new tail output
+  `ming_caption` (`comfyprompt.boxOutputName`, `boxPromptSlot(info, name)`, the refusal names 0.4.2). **The node 0.4.2
+  is committed in the clone `dist/node_ming` (`029744d`, on `6371e0c`), not pushed, no release** (on the user's word;
+  a push of `pyproject.toml` publishes to the Registry): `boxes_rows.py` `caption_ming` / `ming_output` (`_measure`
+  shared with `node_outputs`), held to `tools/boxes_vectors.json`'s `ming` vectors (copied to its `tests/`; `js_fixed3`
+  rounds ties up as `toFixed`), `nodes.py` shows Ming's notes when only `ming_caption` is wired (`_linked_outputs`); 77
+  Python tests, `node_test` PASS; the clone needs `core.autocrlf true` (F:\canvas's working copies of some font files
+  are CRLF). Not built: the local
+  prompt upsampler (Qwen3.8 27B), the Design-Layer decomposition (no ComfyUI template), RGBA (ComfyUI decodes RGB).
+  `docs/RECIPES.md` has the entries.
+- 79: FLUX 3.1 Image (the user, 2026-12-02: "es wird morgen flux image 3.1 released, kannst du es vorbereiten. reines
+  api modell.", with BFL's field list). **Built 2026-12-02, unreleased, not run**: `recipes/flux3_1.json` (bfl only,
+  `flux-3.1-image`, `options.schema: "flux31"`), the 3.1 branch of `flux3.js` (`isFlux31`, `maskGoes`: the mask beside
+  `images` while *Send the mask* is on, 9 pictures with it and 10 without; `match_first_image` on an edit; Mode,
+  Grounding auto / force / off; `output_format` png), `tools/flux31_test.js` in the `recipes` gate, docs/RECIPES.md
+  "FLUX 3.1 Image". **Checked against BFL's published docs 2026-12-04** (`028c78c7`): 9 counts the crop (the mask is image 10),
+  white may change and black is kept, the boxes go in `bounding_boxes` (`boxes.js` `rowsFlux31`), Grounding off by
+  default, "No Card Generated" a failure; safety held to 0-4 (schema 0-7, overview 0-4). Open: the docs say a wide grey
+  mask band ghosts, Scumble sends the stitch's feathered denoise mask (a harder mask is the user's call). The node
+  `DenRakEiw/flux_3_api` 1.1.0 (Flux 3.1 Image, mask, bounding_boxes) pushed 2026-12-04 (`b9e3de8`), Registry Pending. Seen live 2026-12-02 (the
+  Renault deck run): a prompt naming the Renault diamond logo came back 422 "Request Moderated", reason "Protected
+  Content"; the same zone described as a "diamond-shaped badge" ran.
+- 80: Gemini 4 Neon for the assistant (the user, 2026-12-02: "am besten mit gemini neon... haben wir das modell schon ?
+  ansonsten für nächstes update hinzufügen",
+  https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon). **Not in the model list.**
+  It ran on 2026-12-02 as a custom row of `settings.llm.models` (`{provider: "gemini", model: "gemini-4-neon",
+  assistant: true, vision: true}`) on the user's Google key, in the test profile `dist/live-keys`, driving the Renault
+  retouch with Approve everything; the usage note says "no published price for gemini-4-neon". To build: a shipped row
+  for Google and OpenRouter (`google/gemini-4-neon`), its price, a check of its tool-call limits against the Gemini
+  adapter (`gemini.js`, the smaller cap of `isGemini`). The test profile still had `assistant.maxSteps` 25 from before
+  0.1.59 (raised to 100 by hand); a stored value below the new default is kept, so older profiles stop at 25.
+- 81: FLUX 3.1 Image on the other hosts (the user, 2026-12-04: "ist flux 3.1 nur über bfl oder auch open router usw
+  drin ? wenn nicht dann für nächstes update vormerken"). 0.1.61 ships `recipes/flux3_1.json` with the `bfl` variant
+  only. For the next update: read which hosts serve it (as FLUX 3 Image in item 29: Comfy Router, OpenRouter, fal,
+  Oxen, WaveSpeed, Comfy Cloud's partner node) and whether each takes the mask and `bounding_boxes`; a host without
+  the mask edits the whole crop and the stitch keeps the selection, as FLUX 3 Image does there.
+- 82: a generic OpenAI-compatible image provider (issue #16, morpheus9393, 2026-12-02; the user, 2026-12-04: "ja,
+  vormerken und ihm antworten"). Today `compat.js` refuses images (language models only) and `openai.js` is fixed to
+  api.openai.com with multipart. Wanted: a recipe with Base URL, key and model id in Settings; `/images/edits` as JSON
+  with the picture as a data URI (multipart as a switch), no `n`, an optional second picture (`image2`);
+  `/images/generations` for Generate new; `b64_json` or `url` back. No mask of its own: the whole crop is edited and the
+  stitch keeps the selection. Tested against a loopback mock; morpheus9393 offered to test against real endpoints. The
+  comment by Webb656 on #16 reads as an ad for one host (not acted on).
+- 83: shortcuts the user can change (the user, 2026-12-08: "nächstes feature evtl möglichkeit manuell die short cuts zu
+  ändern"). Not planned. Where the keys live today: 19 menu accelerators in `electron/main/main.js` `buildMenu`, the
+  editor's tool and action keys hard-coded in `inpaint_ed_pointer.js` `onKey` (with the AltGr rule), more in panels and
+  dialogs; the manual's shortcuts chapter is held to the accelerators by `tools/manual_test.js`. A plan needs: one
+  table of actions with default keys that both sides read, a Settings page (record a key, conflicts, reset one or all),
+  the tooltips and the manual's chapter showing the user's keys, and the Mac build's Cmd mapping (the friend's
+  `inpaint_platform.js` of 2026-12, `dist/mac/mac-0.1.60-vs-v0.1.60.patch`, not merged yet).
+  **Step 1 planned 2026-12-08** (the user: "ja" to one table, no new UI, no behaviour change): `docs/PLAN_SHORTCUTS.md`,
+  sessions S0 (the friend's Mac changes on main, as his own PR) to S3; decided in its §5 (`,` / `.` as a second
+  brush-size key). S1 can go before S0. The Settings page is step 2, later.
+- 84: Nano Banana 3 (the user, 2026-12-08, Google's release day: "kannst du alles für das api rezept vorbereiten, es
+  kann ja auflösungen bis 8k, masked inpaint usw"). **Built 2026-12-08, unreleased, not run**: `recipes/nano_banana_3.json`
+  (Google direct only, `gemini-nano-banana-3`, `options.api: "interactions"`), `gemini.js` `interactionsRun` on Google's
+  Interactions API (`POST /v1beta/interactions`, `Api-Revision`, `store: false`, 630 s stall limit): the hard mask
+  (crop `base_image`, mask `reference_type: "mask"`, black and white), 13 pictures beside it, Size auto / 1K-8K (auto by
+  the selection's own size via the request's new `cropSize`, at most 4K on an edit), Background, Thinking, Google
+  Search; `limits` the mask's 512² to 4 MP; `tools/nanobanana3_test.js` in the `recipes` gate; docs/RECIPES.md "Nano
+  Banana 3". **Released in 0.1.62 (2026-12-08).** **Comfy Router and Comfy Cloud built the same evening** (the user: "es ist jetzt in comfy cloud und in
+  comfyrouter"): `comfyrouter` on `vertexai/gemini-nano-banana-pro-3` (the vertexai dialect, the mask as a picture, a new
+  `background` row), `comfycloud` on the partner node `GeminiNanoBanana3` (ComfyUI `401c62fd`; Cloud's live node list did
+  not have it yet at 19:48 UTC); no mask on either. fal / OpenRouter / Replicate / WaveSpeed not looked at. **The 8K upscale built the same day**
+  (the user: "bau auch das 8K Upscale Rezept"): `recipes/nano_banana_3_upscale.json` (factor fixed, Size 2K / 4K / 8K,
+  default 8K), `gemini.js` `upscaleRun` (the picture alone, `image_config.task: "upscale"`; 8K from under the 2K class
+  goes through 2K first, two calls). Both paths keep Google's 20 MB inline cap (`fitInline`: opaque pictures as JPEG,
+  else refused). Not built: layer decomposition (a *Split into layers* route), segmentation, depth / normal maps,
+  layered SVG. A live run needs the user's paid AI Studio key.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
@@ -449,7 +571,7 @@ rounds: `PX_ONLY` for `tools/px_test.js`, `tools/mutation_round.py` (`docs/TESTI
 coverage"). `tools/close_app.py` closes an instance by its DevTools port
 (`SCUMBLE_CDP_PORT`). Gates: `pixels editor composite commands shape brush film glb ailabel size transparent generate log
 mcp nodecopy toapis openrouter ark recipes assistant llm export pxjobs upscale layered platform lint types help skins
-magnific oxen quit document docux metadata tiff canvasonly clip groups comfyview portable selection limit maps depth maskview edges depthfx grading masks effects mcpb blendmodes relight cloudjobs loras key areas cli helpers deeppaint wrap meshwarp mainunit`, plus `docperf:<W>x<H>` (a .scumble save and open at size), `smoke` (a real Flux run; check `/queue` first, and not while the user needs
+magnific oxen quit document docux metadata tiff canvasonly clip groups comfyview portable selection limit maps depth maskview edges depthfx grading masks effects mcpb blendmodes relight cloudjobs loras key areas cli helpers deeppaint wrap meshwarp mainunit shadow`, plus `docperf:<W>x<H>` (a .scumble save and open at size), `smoke` (a real Flux run; check `/queue` first, and not while the user needs
 ComfyUI), `perf:<W>x<H>`, `exportperf:<W>x<H>[,--filter=film.look]`, `tiffperf:<W>x<H>` (a TIFF export and open at size) and `huge:<W>x<H>` (the 30k gate; it refuses to run
 against a connected instance). `quit` and `quit:<W>x<H>` start and close their own instances (port +17): a test that
 closes the app must send WM_CLOSE, since a page's `window.close()` skips the window's close event. **`--offline` starts the instance with `--no-comfy`**: it does not connect, so no upload is

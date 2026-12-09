@@ -117,12 +117,13 @@ export const HostSetupPart = {
     },
 
     /**
-     * The slot of the connected server's Inpaint Canvas box_prompt output (comfyprompt.boxPromptSlot), or -1. A node list
+     * The slot of the connected server's Inpaint Canvas output `name` (box_prompt by default; a recipe's is
+     * comfyprompt.boxOutputName) (comfyprompt.boxPromptSlot), or -1. A node list
      * without it is read again for that node alone first: the node may have been updated since the connect (the
      * sentence a run refuses with asks for that).
      */
-    async boxPromptSlot() {
-        let slot = comfyprompt.boxPromptSlot(this.objectInfo);
+    async boxPromptSlot(name = comfyprompt.BOX_PROMPT) {
+        let slot = comfyprompt.boxPromptSlot(this.objectInfo, name);
         if (slot >= 0) return slot;
         try {
             const res = await api.fetchApi("/object_info/InpaintCanvas");
@@ -133,7 +134,7 @@ export const HostSetupPart = {
                     this.objectInfo = { ...this.objectInfo, InpaintCanvas: one.InpaintCanvas };
                     if (this._types) this._types.InpaintCanvas = { nodeData: one.InpaintCanvas };
                 }
-                slot = comfyprompt.boxPromptSlot(one);
+                slot = comfyprompt.boxPromptSlot(one, name);
             }
         } catch (_) { /* the node list as it was */ }
         return slot;
@@ -181,7 +182,7 @@ export const HostSetupPart = {
     async newBoxPlan(editor, r, refIds) {
         if (!comfyprompt.localBoxSchema(r) || !(editor.genSettings && editor.genSettings.boxes)) return null;
         const plan = this.localBoxPlan(editor, refIds, { fresh: true });
-        if (plan.goes && (await this.boxPromptSlot()) < 0) throw refusal(comfyprompt.oldNodeBoxes(r), "warn");
+        if (plan.goes && (await this.boxPromptSlot(comfyprompt.boxOutputName(r))) < 0) throw refusal(comfyprompt.oldNodeBoxes(r), "warn");
         return plan;
     },
 

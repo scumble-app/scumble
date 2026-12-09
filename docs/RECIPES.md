@@ -305,6 +305,31 @@ the Cloud copy writes it into the copy's variant (`detach`), and `tools/cloud_re
   Moss-Image-Edit, rehosted by Comfy-Org, whose repository card says Apache-2.0; chinoll's own repository names no
   licence for the weights (its code is GPL-3.0). MOSS-Image's weights are Apache-2.0. The same template on Comfy Cloud
   is `cloud_moss_image_edit` (one picture; "Comfy Cloud recipes" below).
+- `ming_image_local` and `ming_image_edit_local`, **Ming Image Design** (item 78; **not run**: built from Comfy's
+  templates `image_ming_image_01_design_t2i` and `image_ming_image_01_design_image_edit` and checked against the node
+  specs by `tools/recipes_test.js` §19). inclusionAI's 6B design model, in ComfyUI's core since 0.38
+  (`comfy_extras/nodes_ming.py`, Comfy-Org/ComfyUI#16482). Both: `UNETLoader` (`ming_image_0.1_design_int8_convrot`)
+  -> `ModelAttentionBackend` (`comfy kitchen attention`, the template's; the *Attention* row has `pytorch attention` for
+  cards that are not Nvidia or AMD) -> `ModelSamplingFlux` (1.15 / 0.5 at the scaled crop's size), `CLIPLoader`
+  (`ming_image_0.1_ling_mini_2.0_int8_convrot`, type `qwen_image` as the template has it: ComfyUI detects the Ling
+  encoder by its weights and does not read the type), `VAELoader` (`ming_image_vae_bf16`), the crop through
+  `ImageScaleToTotalPixels` (1 MP, steps of 16; the *Megapixels* row) and `GetImageSize` into `EmptyLatentImage`,
+  `BasicScheduler` (simple, 12 steps), `BasicGuider` (CFG 1, no negative), `RandomNoise`, `SamplerCustomAdvanced`. The
+  text-to-image one is `edit: false` (Generate new only), `CLIPTextEncode` and `euler`; the template's prompt upsampler
+  (TextGenerateV2 on Qwen3.8 27B w4a8, behind a switch that is off in its UI file) is not in the recipe. The edit one
+  feeds `TextEncodeMingImageEdit` the scaled crop and up to three more pictures (`images.image_1..4`, 1-based, sorted
+  by number, named `image {n}`: the node puts a picture block ahead of the text with no name; `comfyrefs.js` `byRank`),
+  with the VAE (the pictures go into the sequence as clean frames), and the LCM sampler (`SamplerLCM` 1.02 to 1).
+  The template's edit builds the prompt as Ming's JSON caption (`canvas_settings` and `layers` with `cx, cy, w, h`)
+  from boxes drawn in the graph and an Ideogram JSON; both recipes declare `boxes: { schema: "ming", input: "pos|text" }`
+  (`pos|prompt` on the edit one), so a run that sends boxes takes that input from the Inpaint Canvas node's
+  `ming_caption` output (node 0.4.2, `boxes_rows.py` `caption_ming`, held to `captionMing` by
+  `tools/boxes_vectors.json`'s `ming` vectors; `comfyprompt.boxOutputName`), and without boxes the prompt goes as written. Ming's own repository
+  has no edit task (text to image and layer decomposition), so an edit prompt describes the result. LoRA family
+  `ming_image` (`loras.js` `recipeFamily` by the edit encoder or a `ming_image` model file, since the CLIP type says
+  Qwen). Files from `Comfy-Org/Ming-Image` (0.1 and 0.2 Design, int8 and bf16; the 0.2 bf16 file is named
+  `.safetensor` in that repository; the 0.1 Design-Layer files decompose a picture into layers, which no ComfyUI
+  template runs yet). ComfyUI's VAE decodes RGB, so the model's RGBA output does not come through. MIT.
 - `fibo2_edit_turbo_local`, **Fibo 2.0 Edit Turbo** (edit only; **not run**: built from Comfy's template
   `image_fibo2_edit_turbo_pe` and ComfyUI 0.44.0's `/object_info`, checked against the node specs by
   `tools/recipes_test.js` §18). Core nodes: `UNETLoader` (`fibo2_edit_turbo_int8_convrot`), `CLIPLoader`
@@ -735,8 +760,24 @@ model can carry one as its text route, `text: { model, options, sizes }` (`optio
 `generate()` runs only such a graph (a partner-node recipe makes no new image on Comfy Cloud): nothing is uploaded, the
 size goes in steps of 16. Generate new has a *Comfy Cloud* choice beside local and API.
 
-**Shipped:** fifteen of Comfy's templates as Comfy Cloud exports them, picked by the user (MIT,
-`tools/refs/comfy_cloud/edit/` and `t2i/`). Edits: `cloud_moss_image_edit` (MOSS-Image Edit, 0.1.52, item 50,
+**Shipped:** sixteen of Comfy's templates as Comfy Cloud exports them, picked by the user (MIT,
+`tools/refs/comfy_cloud/edit/` and `t2i/`). Edits: `cloud_ming_image` (Ming Image 0.1 Design, item 78, not run: `image_ming_image_01_design_image_edit` with
+`image_ming_image_01_design_t2i` as its text route. The edit template builds its prompt from boxes and an Ideogram JSON
+(`CreateBoundingBoxes`, `BuildJsonPromptIdeogram`, a subgraph of loops and regexes into Ming's caption), so the
+manifest row's `marks` title the template's own nodes (`49` Scumble crop, `80:57` Scumble prompt with its `prompt` cut
+from the builder, `80:26` Scumble seed, `344` Scumble result) and the reading drops what fed only the cut input; the
+recipe has no UI graph (`options.workflow`), so the ComfyUI window lays out the graph that runs. The crop at its own
+size (the template's *Resize Image/Mask* is bypassed: `GetImageSize` reads the crop through it), steps of 16, the
+LCM sampler; Generate new on the text-to-image template with its prompt upsampler switched on (TextGenerateV2 on
+Qwen3.8 27B w4a8 writes the request as Ming's JSON caption), `euler`, long sides 1024 to 2048; Comfy Cloud has the
+0.1 Design int8 files only. Boxes, `options.boxes: "ming"` on both routes (2026-11-28, not run): main's `boxes.js`
+`captionMing` writes the caption the edit template's subgraph and the upsampler's system prompt describe, `{ canvas_settings:
+{ aspect_ratio: "7:9, 896 × 1152 px", ambient_lighting: "", image_style: "" }, layers: [...] }`, the prompt as the
+whole-canvas base layer, then one layer per New, Text (`Text layer reading "...". ` first) and Keep box (an edit only;
+one without a description stays out), each `{ description, coordinates: "cx: .., cy: .., w: .., h: ..",
+hierarchy_and_relation, color_specs: [] }`; Move, Remove and From stay out with a note. On Generate new the text
+route's `boxParams` `{ "80:76|switch": false }` turn the upsampler's ComfySwitchNode off while the caption goes, so
+it reaches CLIP Text Encode as written), `cloud_moss_image_edit` (MOSS-Image Edit, 0.1.52, item 50,
 `docs/PLAN_LORAS.md` LR7: `image_moss_image_edit`, read from Comfy-Org/workflow_templates (frontend 1.57.1, every widget
 value named, so the two MOSS classes keep theirs), with `image_moss_image_t2i` as its text route: the crop into its one
 `LoadImage`, `ImageScaleToTotalPixels` to 1 MP in steps of 16, `GetImageSize` into the latent, so the answer comes at
@@ -1133,6 +1174,7 @@ of the request, and each family has its own word for it (the vendors' prompting 
   | `nano_banana_2`, `_pro` · WaveSpeed | 14 | https://wavespeed.ai/docs/docs-api/google/google-nano-banana-2-edit, `…-pro-edit` ("0 ~ 14 items") |
   | `grok_imagine` · fal | 5 | https://fal.ai/models/xai/grok-imagine-image/v2.0/edit/api ("A maximum of 5 images are supported.") |
   | `flux3` · bfl | 10 | https://docs.bfl.ai/flux_3/flux3_image_overview (`images`: 1 to 10, the crop included; read on 2026-10-01) |
+  | `flux3_1` · bfl | 10, 9 with the mask | the field list the user had from BFL before the release ("images (up to 10; 9 with mask)", 2026-12-02; no public page yet) |
   | `p_h3_image` · WaveSpeed | 9 | https://wavespeed.ai/models/wavespeed-ai/p-h3-image/edit (`images` 1 to 9, the first edited; read 2026-11-06) |
 
   The Replicate pages that say "reference images" are read as the length of the `image_input` list, which carries
@@ -1791,6 +1833,133 @@ variants of the 2.5 pair, the 2.6 shapes without the Complexity row; WaveSpeed's
 variant became a fill with the mask beside the image list, and it carries an `accepts` list (WaveSpeed's schemas are
 strict and name no seed). `tools/refs_layout_test.js` compares these WaveSpeed text runs with the requests before 26f
 except for the seed.
+
+### FLUX 3.1 Image
+
+`recipes/flux3_1.json` (2026-12-02), id `flux3_1`, family Black Forest Labs, one variant `bfl`, model `flux-3.1-image`
+(POST `https://api.bfl.ai/v1/flux-3.1-image`, `x-key`, the submit and poll of FLUX 3). **Written the day before the
+release from the field list the user had from BFL, checked on 2026-12-04 against the published docs
+(https://docs.bfl.ml/flux_3_1/flux31_image_overview, the endpoint's OpenAPI page, the edit and bounding-box guides).**
+One edit ran live on 2026-12-02
+(the user's third key; the first answered "Your organization does not have access to this endpoint", the second "Not
+authenticated"): the crop 512 x 450 with its mask, Mode quality, Grounding auto, safety 2, in 17 s; BFL took the body
+as sent (no 422), answered `output_mp` 4.19 at `resolution` 2k and named a seed, and the masked area was repainted, so
+white is the part to repaint (an inverted reading would have kept the cat). Not run: Generate new, Send the mask off,
+references beside the mask.
+`options.schema: "flux31"` routes it through `flux3.js` (`isFlux3` true for the host, the poll and the info; `isFlux31`
+for the body). What differs from FLUX 3 Image:
+
+- **The mask.** An edit sends `mask` (`b64(req.mask)`, the PNG of the stitch, the crop's size) beside `images` while
+  the variant accepts `mask` and the *Send the mask* row (`use_mask`, on by default) is on. The docs: image 1 is the
+  target, white may change, black is kept verbatim from it, grey blends (a wide grey band "ghosts" changes that reach
+  into it), at image 1's aspect ratio; base64 or a URL. With the mask the cap is 9 pictures, the crop included (the
+  mask counts as image 10), without it 10 (`maxOf`, `maskGoes`); the layout puts the mask in its own field, so the
+  preview's cap follows the switch. A text run sends no mask. Since 2026-12-04 (the user: "ja, mach es so") the
+  stitch's denoise mask goes in black and white (`hardMaskPng` / `hardenMask`: white from 13 of 255 up, decoded and
+  encoded by the context's `bitmap` / `fromBitmap`), so the feathered band is repainted in full and no grey band ghosts
+  on BFL's side; the soft edge is the stitch's composite mask, which lies inside that white area.
+- **The shape.** An edit sends `aspect_ratio: "match_first_image"` (the crop is image 1, so no preset widening and
+  `limits` stay the generic ones) and the tier by area (1k / 2k / 4k, as FLUX 3); `info.fit` "stretch". A text run
+  sends the nearest of the 15 presets and the tier, as FLUX 3. The other values of the list (1MP .. 16MP, hd / fhd /
+  qhd / uhd, `auto`, width / height) are not sent.
+- **The rows.** Mode `quality` / `fast` (quality, as the API's default), Grounding `off` / `auto` / `force` (off,
+  as the API's default since the docs of 2026-12-04; auto before; a boolean from an agent reads as auto / off),
+  Safety tolerance 0 to 4 (2; the schema says 0 to 7, the overview 0 to 4, so the narrower range), *Send the mask* on
+  the edit shape only.
+- **The boxes.** `boxes: "flux3"` builds the FLUX 3 rows; for `schema: "flux31"` `boxes.applyBoxes` returns them as
+  `field` (`rowsFlux31`: the 0 to 1000 grid as 0..1, a New box `from: "target"` without `src_bbox`, which the API
+  answers 422 to, a Remove box `tgt_bbox: null`, a new image's `{ id, bbox, desc }`, at most 32) and the prompt keeps
+  only the caption's sentences, each box named `<id>`; `index.js` puts the field on `req.boundingBoxes` and
+  `flux3.body` sends it as `bounding_boxes`. FLUX 3 Image keeps the rows in its prompt.
+- `output_format: "png"` always (the API's default is JPEG). Not sent: `width` / `height`, `version`, `webhook_url`,
+  `webhook_secret`, `user`. The poll's "No Card Generated" ends a run as a failure (`bfl.js`).
+
+Tested in plain Node by `tools/flux31_test.js` (run by the `recipes` gate). Not run live: Generate new, Send the mask
+off, references beside the mask, the boxes.
+
+### Nano Banana 3
+
+`recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant
+`gemini`, model `gemini-nano-banana-3`. **Written from Google's image generation page of 2026-12-08
+(https://ai.google.dev/gemini-api/docs/image-generation, its REST examples read from the page's Markdown), never run
+against the live API.** Google's page shows every Nano Banana 3 feature through the **Interactions API**, so the
+variant's `options.api: "interactions"` sends it there instead of generateContent (`gemini.js` `interactionsRun`; the
+other Gemini variants stay on generateContent):
+
+- **The call.** `POST https://generativelanguage.googleapis.com/v1beta/interactions`, headers `x-goog-api-key` and
+  `Api-Revision: 2026-05-20` (Google's examples), one synchronous answer; the POST's stall limit is 630 s
+  (`longPostInit`, as `minimax.js`), since Google says 4K and 8K at high thinking can take several minutes. `store:
+  false`, so Google keeps no copy of the interaction (none is reused: no `previous_interaction_id`).
+- **The body.** `{ model, input, response_format, generation_config, tools?, store }`. `input` is a list of items:
+  the instruction text (`refs.instruction`), then each numbered picture as `{ type: "image", mime_type: "image/png",
+  data }` with a label item ("Image 2:") before each when more than one goes, as the generateContent path. An edit's
+  mask goes last, as Google's **hard mask**: the crop carries `annotations: [{ type: "image_metadata",
+  reference_type: "base_image" }]`, the mask (the stitch's mask in black and white, white from 13 / 255 up, flux3.js
+  `hardenMask`) `reference_type: "mask"`. Google: white (> 127) is repainted, black kept, the mask a lossless PNG of the
+  base image's exact size with at least one white pixel (both checked before the fetch), the base image between 512 x 512
+  and the 2K patch budget, at most 8:1. The mask is in a layout field of its own (not numbered, not named in the
+  instruction); Google does not say whether it counts toward the 14 pictures, so 13 go beside it, 14 without it.
+  *Send the mask* (`use_mask`, on by default) turns it off: the crop is then edited whole and the stitch keeps the
+  selection.
+- **`limits`** `{ min: 512, max: 5760, step: 32, pixels: 4194304, minPixels: 262144, ratio: 8 }`: the hard mask's base
+  image range (4,194,304 px is 4,096 patches of 32 x 32, the 2K class; `minPixels` is 512 x 512, so a long thin crop
+  may still have a side under 512: whether Google means both sides or the area is not said).
+- **`response_format`** `{ type: "image", mime_type: "image/png", image_size, aspect_ratio?, background? }`. PNG always
+  (lossless for the stitch; a transparent answer must be PNG). *Size* (`image_size`): 1K, 2K, 4K, 8K (upper case,
+  Google rejects `8k`) or auto: a new image takes the smallest class whose area holds the asked size (up to 8K), an
+  edit the class that holds the selection at its own size in the document (`req.cropSize`, sent by
+  `host_provider.js`; at most 4K, 8K only when picked, as it costs three times 4K's output tokens). The classes are
+  areas (16:9 at 8K is 10880 x 6120). *Aspect* goes only when set; a new image sends the asked aspect or the closest
+  of the 14 ratios (`options.ratios`). *Background* auto (not sent), opaque or transparent (a real alpha channel).
+- **`generation_config.thinking_level`** minimal, medium (the default) or high, lower case; temperature and top_p are
+  not sent (deprecated for this model), nor `max_output_tokens` (Google: it breaks image requests).
+- **`tools: [{ type: "google_search" }]`** while *Google Search* (`search`, off) is on.
+- **The answer** is the first `image` item of the `model_output` steps (Google's REST example); `thought` steps carry
+  interim pictures and are passed over. No picture: the error gives the model's text, else `error.message`, else the
+  status.
+
+- **20 MB per request** (Google's cap on inline pictures, text and base64 together; its image understanding page):
+  `fitInline` re-encodes the largest opaque pictures as JPEG (quality 92, never the mask) until the body fits, the
+  answer's notes say so; a body that still does not fit, or whose pictures have transparency, is refused before the
+  fetch. The File API is not used.
+
+**The upscale recipe** `recipes/nano_banana_3_upscale.json` (`task: "upscale"`, family Upscale, `factor: { fixed:
+true }`, `limits` 16 / 16384 / step 1, the same variant shape with `options.api: "interactions"`): `gemini.js`
+`upscale` -> `upscaleRun`, Google's direct upsampling. The body is the picture alone (`input` one image item; any text
+is a 400, so the prompt never goes), `generation_config.image_config.task: "upscale"`, `response_format { type:
+"image", mime_type: "image/png", image_size }` with the *Size* row's 2K, 4K or 8K (default 8K), no aspect (a 400), no
+thinking or tools (ignored or refused), `store: false`. The model keeps the shape and picks the factor (4K: 4x up to
+2,048 patches of 32 x 32, 2x above). Refused before the fetch: a side outside 16 to 16,384, more than 8192 x 8192 in
+all, steeper than 8:1. **8K takes only a 2K-class input** (more than 2,048 patches or a long side of 4096, `takes8K`):
+a smaller picture goes to 2K first and that answer to 8K, two calls, both billed, said in the notes. The 20 MB rule
+holds as for an edit (a large picture goes as JPEG). On a selection the answer is fitted back into the box, on the
+whole picture the document grows to the answer's size (the Upscale recipes' rules).
+
+Not built: layer decomposition (3 to 6 layers in one call: a route for *Split into layers*), object segmentation,
+the depth and normal maps, layered SVG.
+
+**Comfy Router and Comfy Cloud (2026-12-08 evening, the user: "es ist jetzt in comfy cloud und in comfyrouter").**
+Both serve the model through Google's generateContent, not the Interactions API, so neither has the hard mask:
+- `comfyrouter`: model `vertexai/gemini-nano-banana-pro-3` (the Router's schema
+  `docs.comfy.org/router-schemas/vertexai/gemini-nano-banana-pro-3.json`, listed in `llms.txt` that evening; the id Comfy's
+  own node calls too). The vertexai dialect as for Nano Banana 2.1: input `fill` (the crop and the mask go as pictures,
+  the instruction names the white area, the mask counts against `max_images` 14), `tiers` 1K to 8K, the fourteen ratios.
+  New in the dialect: a *Background* row goes as `imageConfig.background` in upper case (`TRANSPARENT`), auto sends
+  nothing. *Size* auto sends no `imageSize` on an edit (the model's 1K), so the row defaults to 2K. The schema also
+  documents `imageConfig.task` `UPSCALE` and `SVG_LAYERING`; neither is built (the upscale recipe stays Google direct).
+- `comfycloud`: the partner node `GeminiNanoBanana3` (`comfy_api_nodes/nodes_gemini.py`, ComfyUI `401c62fd`,
+  Comfy-Org/ComfyUI#18295, 2026-12-08 17:46 UTC). No model combo; the pictures in the autogrow list
+  `images.image_1` .. `image_14`; `resolution` a dynamic combo 1K / 2K / 4K / 8K (each with `resolution.aspect_ratio`;
+  "custom", exact pixels up to 4 MP, is not used); `background`, `thinking_level` MINIMAL / MEDIUM / HIGH, `seed` (the
+  node says the model ignores it), `response_modalities` IMAGE. Input `edit` (no mask: the stitch keeps the selection).
+  Aspect auto lets the node keep the first picture's shape from 2K up; `AFTER_PARAMS.GeminiNanoBanana3` sends the nearest
+  preset instead where nothing leads the shape (an edit at 1K, a new image). Generate new runs on the node itself
+  (`TEXT_NODES`), its references from `images.image_1`. The node's price badge: 1K $0.048, 2K $0.072, 4K $0.162, 8K
+  $0.486, Thinking medium +$0.0107, high +$0.0177 per picture. Comfy Cloud's live node list did not have the node yet
+  at 19:48 UTC that day (the MCP catalog, refreshed); a run before Cloud deploys it fails with Cloud's own error.
+
+Tested in plain Node by `tools/nanobanana3_test.js` (82 checks, run by the `recipes` gate; the upscale recipe, the Router
+and Cloud too); nothing of it ran live.
 
 ### Krea 3 Edit
 

@@ -312,6 +312,7 @@ async function edit(request, hooks = {}) {
                 if (!stripped && given !== req.references.length && boxes.namesReferences(req.boxes)) throw new Error("A reference picture of the request was empty, so the boxes' references would point at the wrong pictures: nothing was sent.");
                 const a = boxes.applyBoxes(req, lay);
                 req.prompt = a.prompt;
+                if (a.field) req.boundingBoxes = a.field;   // FLUX 3.1: the rows in their own field (flux3.body)
                 if (a.params) req.params = { ...req.params, ...a.params };   // Ideogram 4: no prompt expansion over its caption
                 sentBoxes = a.rows.length;
                 for (const n of a.notes) notes.push(n);

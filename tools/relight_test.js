@@ -1237,7 +1237,176 @@ async function main() {
     console.log("  PASS 26: the highlight shoulder rolls the lights off towards white and leaves the rest alone");
 }
 
-    console.log("\nALL 26 RELIGHT TESTS PASSED CLEANLY!");
+// ------------------------------------------------------------------------------------------------
+// 27. Horizon AO (phase 2): the Occlusion darkens the added light and the Ambient fill by the AO map's value, never the
+//     picture's own light; a layer without `ao` reads 0 (saved before phase 2), the defaults too, a new layer 50
+//     (addFilterLayer); the map is made at most RELIGHT_AO_LONG on its long side, open on a flat map and closed in on a
+//     pit's floor; pickAo hands a map made for another relief to the view and nothing to a run.
+// ------------------------------------------------------------------------------------------------
+{
+    const { relightAoStrength, relightAoArgs, computeRelightAo, pickAo, relightAoKey, RELIGHT_AO_LONG } = relight;
+    const { filterDefaults } = await import(editorUrl("inpaint_filters.js"));
+    const fails = [];
+    const want = (ok, msg) => { if (!ok) fails.push(msg); };
+    const show = (v) => JSON.stringify(v);
+
+    want(relightAoStrength({}) === 0 && relightAoStrength({ ao: 50 }) === 0.5 && relightAoStrength({ ao: 250 }) === 1 && relightAoStrength({ ao: "x" }) === 0, "relightAoStrength: unset 0, 50 -> 0.5, clamped, junk 0");
+    want(filterDefaults("relight").ao === 0, `the persisted default of ao is 0 (old layers keep their look), got ${filterDefaults("relight").ao}`);
+
+    const light = { id: "light_1", type: "point", mx: 50, my: 50, lz: 60, color: 5500, intensity: 80, diffusion: 0, range: 500, on: true };
+    const grey = [120, 120, 120, 255];
+    const base = { original: 100, ambient: 15, shadows: 0 };
+    const lit = shadePixel(grey, [0, 0, 1], [50, 50, 0], [light], base);
+    const litAo0 = shadePixel(grey, [0, 0, 1], [50, 50, 0], [light], { ...base, ao: 0 }, null, null, null, 0);
+    const closed = shadePixel(grey, [0, 0, 1], [50, 50, 0], [light], { ...base, ao: 100 }, null, null, null, 0);
+    const half = shadePixel(grey, [0, 0, 1], [50, 50, 0], [light], { ...base, ao: 100 }, null, null, null, 0.5);
+    const open = shadePixel(grey, [0, 0, 1], [50, 50, 0], [light], { ...base, ao: 100 }, null, null, null, 1);
+    want(show(litAo0) === show(lit), `Occlusion 0 changes nothing whatever the map says: ${show(litAo0)} vs ${show(lit)}`);
+    want(show(open) === show(lit), `an open pixel (AO 1) is as without: ${show(open)} vs ${show(lit)}`);
+    want(closed[0] === 120, `a closed-in pixel at Occlusion 100 keeps only the picture's own light: ${show(closed)}`);
+    want(half[0] > 120 && half[0] < lit[0], `half closed in lies between: ${half[0]} in (120, ${lit[0]})`);
+    // the Ambient fill (Original light under 100) is darkened too, the picture's own share is not
+    const fill = (ao) => shadePixel(grey, [0, 0, 1], [50, 50, 0], [], { original: 50, ambient: 60, shadows: 0, ao: 100 }, null, null, null, ao)[0];
+    want(fill(0) < fill(1), `the Ambient fill goes darker in a crease: ${fill(0)} < ${fill(1)}`);
+    const own = shadePixel(grey, [0, 0, 1], [50, 50, 0], [], { original: 50, ambient: 0, shadows: 0, ao: 100 }, null, null, null, 0)[0];
+    const ownOpen = shadePixel(grey, [0, 0, 1], [50, 50, 0], [], { original: 50, ambient: 0, shadows: 0, ao: 100 }, null, null, null, 1)[0];
+    want(own === ownOpen, `the picture's own light is not darkened: ${own} vs ${ownOpen}`);
+
+    // the map: capped size, open flat, closed pit
+    const big = { w: 4096, h: 2048, data: new Uint16Array(4096 * 2048).fill(30000), dataVersion: 3 };
+    const args = relightAoArgs(big, 50);
+    want(args.w === RELIGHT_AO_LONG && args.h === RELIGHT_AO_LONG / 2, `a 4096 x 2048 map gets a ${RELIGHT_AO_LONG} x ${RELIGHT_AO_LONG / 2} AO map, got ${args.w} x ${args.h}`);
+    const flatAo = computeRelightAo(big, 50);
+    want(flatAo.data.every((v) => v === 255), "a flat map is open everywhere");
+    const W = 64, H = 64, pit = new Uint16Array(W * H).fill(8000);
+    for (let y = 31; y < 34; y++) for (let x = 31; x < 34; x++) pit[y * W + x] = 62000;   // 3 px: inside the radius (4 % of the long side)
+    const pitMap = { w: W, h: H, data: pit, dataVersion: 1 };
+    const pa = computeRelightAo(pitMap, 50);
+    const at = (x, y) => pa.data[(y * pa.w + x) * 4];
+    want(at(32, 32) < 128 && at(4, 4) === 255, `the pit's floor is closed in (${at(32, 32)}), the plain outside open (${at(4, 4)})`);
+    want(pa.key === relightAoKey(pitMap, 50), "the map carries its key");
+    // pickAo
+    const cache = { ao: pa };
+    want(pickAo(cache, {}, { ao: 50, depth_scale: 50 }, pitMap) === pa, "pickAo: the current map");
+    want(pickAo(cache, {}, { ao: 0, depth_scale: 50 }, pitMap) === null, "pickAo: none at Occlusion 0");
+    want(pickAo(cache, {}, { ao: 50, depth_scale: 80 }, pitMap) === pa, "pickAo: the view keeps a map made for another relief until the new one lands");
+    want(pickAo(cache, { forRun: true }, { ao: 50, depth_scale: 80 }, pitMap) === null, "pickAo: a run never reads a map made for another relief");
+
+    assert.deepEqual(fails, [], "suite 27:" + String.fromCharCode(10) + "    " + fails.join(String.fromCharCode(10) + "    "));
+    console.log("  PASS 27: the Occlusion darkens the added light and the fill in creases, never the picture's own light; old layers read 0");
+}
+
+// ------------------------------------------------------------------------------------------------
+// 28. A gobo from a layer (phase 2): normalizeLights keeps the layer's id only on a layer gobo and makes one without an
+//     id no gobo; the axes of a spot aimed straight at the picture are the picture's; the shader's one texture for the
+//     AO map and the atlas (relightAux) holds each at its place and is kept under their keys; a white cell lets the
+//     spot through and an empty one stops it to 5 %.
+// ------------------------------------------------------------------------------------------------
+{
+    const { goboLayerAxes, goboLayerValue, goboFromRgba, relightAux, RELIGHT_GOBO_CELL } = relight;
+    const fails = [];
+    const want = (ok, msg) => { if (!ok) fails.push(msg); };
+    const show = (v) => JSON.stringify(v);
+
+    const spot = { id: "light_1", type: "spot", x: 150, y: 200, dist: -60, intensity: 150, color: 5500, diffusion: 0, cone: 30, edge: 10, range: 200, aim: [150, 200], on: true };
+    const kept = normalizeLights([{ ...spot, gobo: "layer", gobo_layer: " layer_7 " }])[0];
+    want(kept.gobo === "layer" && kept.gobo_layer === "layer_7", `a layer gobo keeps its layer: ${show(kept)}`);
+    want(normalizeLights([{ ...spot, gobo: "layer" }])[0].gobo === "none", "a layer gobo without a layer is none");
+    want(!("gobo_layer" in normalizeLights([{ ...spot, gobo: "blinds", gobo_layer: "x" }])[0]), "a pattern gobo drops gobo_layer");
+
+    const ax = goboLayerAxes(0, 0, -1);
+    want(show(ax.map((v) => Math.round(v * 1000) / 1000 + 0)) === show([1, 0, 0, 0, 1, 0]), `frontal spot: the picture's axes, got ${show(ax)}`);
+    const side = goboLayerAxes(1, 0, 0);
+    want(Math.abs(side[1]) > 0.99, `a spot along x falls back to the picture's y: ${show(side)}`);
+
+    want(show(Array.from(goboFromRgba(new Uint8Array([255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 255])))) === show([255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]), "goboFromRgba: luminance times alpha");
+
+    const C = RELIGHT_GOBO_CELL, atlas = { data: new Uint8Array(4 * C * C * 4), w: 2 * C, h: 2 * C, key: "g", cells: [true, false, false, false] };
+    for (let y = 0; y < C; y++) atlas.data.fill(255, (y * 2 * C) * 4, (y * 2 * C + C) * 4);   // cell 0 white
+    want(goboLayerValue(atlas, 0, 0, 0) === 1 && goboLayerValue(atlas, 1, 0, 0) === 0 && goboLayerValue(atlas, 0, 1.2, 0) === 0, "goboLayerValue: cell 0 white, cell 1 empty, 0 outside the square");
+    const ao = { data: new Uint8Array(3 * 2 * 4).fill(77), w: 3, h: 2, key: "a" };
+    const cache = {};
+    const aux = relightAux(cache, ao, atlas);
+    want(aux.w === 2 * C && aux.h === 2 + 2 * C && aux.goboY === 2, `aux layout: ${aux.w} x ${aux.h}, gobo at ${aux.goboY}`);
+    want(aux.data[0] === 77 && aux.data[(1 * aux.w + 2) * 4] === 77 && aux.data[3 * 4] === 0, "aux: the AO map at the top left, nothing beside it");
+    want(aux.data[(2 * aux.w) * 4] === 255 && aux.data[(2 * aux.w + C) * 4] === 0, "aux: the atlas from row goboY");
+    want(relightAux(cache, ao, atlas) === aux && relightAux(cache, null, null) === null, "aux: kept under the keys; none without either");
+
+    const lm = { ...spot, ...lightToMap({ ...kept, gobo_layer: "L" }, { w: 150, h: 100, data: new Uint16Array(15000).fill(10000), xf: [600, 0, 0, 400, 0, 0] }, { depth_scale: 50 }), gobo: "layer", rgbLin: kelvinToRgb(5500) };
+    const mz = (1 - 10000 / 65535) * 75;
+    const lit = shadePixel([128, 128, 128, 255], [0, 0, 1], [37.5, 50, mz], [{ ...lm, goboAtlas: atlas, goboCell: 0 }], { original: 100, ambient: 10, shadows: 0 });
+    const stopped = shadePixel([128, 128, 128, 255], [0, 0, 1], [37.5, 50, mz], [{ ...lm, goboAtlas: atlas, goboCell: 1 }], { original: 100, ambient: 10, shadows: 0 });
+    const plain = shadePixel([128, 128, 128, 255], [0, 0, 1], [37.5, 50, mz], [{ ...lm, gobo: "none" }], { original: 100, ambient: 10, shadows: 0 });
+    want(show(lit) === show(plain) && stopped[0] < lit[0] - 30 && stopped[0] > 128, `white cell = no gobo (${show(lit)} vs ${show(plain)}), an empty one stops it to 5 % (${show(stopped)})`);
+
+    assert.deepEqual(fails, [], "suite 28:" + String.fromCharCode(10) + "    " + fails.join(String.fromCharCode(10) + "    "));
+    console.log("  PASS 28: a layer gobo keeps its layer, lies on the picture's axes, shares one texture with the AO map, and stops the light where the layer is empty");
+}
+
+// ------------------------------------------------------------------------------------------------
+// 29. Perspective (phase 2): a scene with a known camera (focal 120 map px, near left at 2 m, far right at 6 m, the
+//     depth map's far value linear in 1 / Z) gives the camera back from MoGe-2's packed point map: the line, the focal
+//     length, each pixel's place in metres; a light lies on its handle's ray, Close/Far moving it along it; a light near
+//     the camera lights the near side more than the far one, where the relief seen from above lights both alike; a
+//     layer without the switch, or without the points, stays from above.
+// ------------------------------------------------------------------------------------------------
+{
+    const { relightCamera, cameraPoint, cameraZ, lightToCamera, relightPerspOf } = relight;
+    const { packPoints } = await import(editorUrl("inpaint_surface.js"));
+    const { makeMap } = await import(editorUrl("inpaint_maps.js"));
+    const fails = [];
+    const want = (ok, msg) => { if (!ok) fails.push(msg); };
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+    const w = 150, h = 100, f = 120, Wd = 600, Hd = 400;
+    const Zof = (u) => (u < 75 ? 2 : 6);
+    const farOf = (Z) => (1 / Z - 0.583) / -0.546;
+    const dep = new Uint16Array(w * h), pts = new Float32Array(w * h * 3), mask = new Float32Array(w * h).fill(1);
+    for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+        const Z = Zof(u), i = v * w + u;
+        dep[i] = Math.round(farOf(Z) * 65535);
+        pts[3 * i] = (u + 0.5 - w / 2) * Z / f; pts[3 * i + 1] = (v + 0.5 - h / 2) * Z / f; pts[3 * i + 2] = Z;
+    }
+    const xf = [Wd, 0, 0, Hd, 0, 0];
+    const D = makeMap("depth", w, h, dep, xf, {});
+    const pk = packPoints(pts, mask, w, h);
+    want(!!pk && near(pk.meta.f, f, 1), `packPoints reads the focal length: ${pk && pk.meta.f}`);
+    const P = makeMap("points", w, h, pk.data, xf, { frame: "camera", ...pk.meta }, null, "rgb16");
+    const cam = relightCamera(D, P);
+    want(!!cam, "the camera is fitted");
+    if (cam) {
+        want(near(cameraZ(cam, farOf(2)), 2, 0.02) && near(cameraZ(cam, farOf(6)), 6, 0.06), `Z from the depth map: ${cameraZ(cam, farOf(2))}, ${cameraZ(cam, farOf(6))}`);
+        want(near(cam.F, f * Wd / w, 2), `the focal length on the picture: ${cam.F}`);
+        want(relightCamera(D, P) === cam, "the camera is cached per depth map");
+        const p = cameraPoint(cam, 30.5, 20.5, farOf(2));
+        want(near(p[0], (30.5 - 75) * 2 / f, 0.01) && near(p[1], (20.5 - 50) * 2 / f, 0.01) && near(p[2], -2, 0.02), `a pixel's place in metres: ${JSON.stringify(p)}`);
+        // a light on its handle's ray
+        const L0 = lightToCamera({ type: "point", x: 120, y: 200, dist: 0, range: 50 }, D, cam, { depth_scale: 50 });
+        const L5 = lightToCamera({ type: "point", x: 120, y: 200, dist: -50, range: 50 }, D, cam, { depth_scale: 50 });
+        want(near(L0.mz, -2, 0.03) && near(L5.mz, -1, 0.02), `Close/Far along the ray: dist 0 at ${L0.mz}, -50 at ${L5.mz}`);
+        want(near(L5.mx / L5.mz, L0.mx / L0.mz, 1e-6) && near(L5.my / L5.mz, L0.my / L0.mz, 1e-6), "the handle stays on the light's ray");
+        want(near(L0.rangeInMapPixels, 0.5 * cam.S, 1e-9) && cam.S > 3 && cam.S < 30, `the Range in the scene's size: S = ${cam.S}`);
+        // the effect: a light near the camera at the middle of the picture lights the near left more than the far right
+        const light = { id: "light_1", type: "point", x: 300, y: 200, dist: -80, intensity: 100, color: 5500, diffusion: 30, range: 60, on: true };
+        const shadeAt = (u, persp) => {
+            const lm = persp ? lightToCamera(light, D, cam, { depth_scale: 50 }) : lightToMap(light, D, { depth_scale: 50 });
+            const far = dep[50 * w + u] / 65535;
+            const pos = persp ? cameraPoint(cam, u + 0.5, 50.5, far) : [u + 0.5, 50.5, (1 - far) * 75];
+            const vl = Math.hypot(...pos);
+            return shadePixel([100, 100, 100, 255], [0, 0, 1], pos, [{ ...light, ...lm, rgbLin: kelvinToRgb(5500) }], { original: 100, ambient: 10, shadows: 0 }, null, null, null, 1, persp ? pos.map((c) => -c / vl) : null)[0];
+        };
+        const pNear = shadeAt(60, true), pFar = shadeAt(90, true), oNear = shadeAt(60, false), oFar = shadeAt(90, false);
+        want(pNear - pFar > 10, `perspective: the near side lit more than the far side (${pNear} vs ${pFar})`);
+        want(pNear - pFar > oNear - oFar, `more than from above (${pNear - pFar} vs ${oNear - oFar})`);
+    }
+    want(relightPerspOf({ perspective: false }, { maps: { depth: D, points: P } }) === null, "the switch off: from above");
+    want(relightPerspOf({ perspective: true }, { maps: { depth: D } }) === null, "no points: from above");
+
+    assert.deepEqual(fails, [], "suite 29:" + String.fromCharCode(10) + "    " + fails.join(String.fromCharCode(10) + "    "));
+    console.log("  PASS 29: perspective takes the camera from the point map, puts the lights on their rays and lights the near side more");
+}
+
+    console.log("\nALL 29 RELIGHT TESTS PASSED CLEANLY!");
     console.log("PASS");
 }
 

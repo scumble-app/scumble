@@ -32,6 +32,35 @@ LOOP_UP = """{ id: "loopback_up_refs", kind: "provider", task: "upscale", provid
     settings: [], usesPrompt: true, input: "fill" }"""
 
 
+def item38_files():
+    """Item 38 package 2's files on disk: an identity .cube of size 2, a 16 x 16 grey plate, a recipe file (the
+    shipped upscale_model_local under another id), as forward-slash paths for the step's JS."""
+    from PIL import Image
+    d = os.path.join(OUT, "item38")
+    os.makedirs(d, exist_ok=True)
+    cube = os.path.join(d, "item38_identity.cube")
+    with open(cube, "w", encoding="utf-8", newline="\n") as f:
+        f.write("TITLE \"identity\"\nLUT_3D_SIZE 2\n")
+        for b in (0, 1):
+            for g in (0, 1):
+                for r in (0, 1):
+                    f.write(f"{r}.0 {g}.0 {b}.0\n")
+    plate = os.path.join(d, "item38_plate.png")
+    img = Image.new("L", (16, 16))
+    img.putdata([(i * 37) % 256 for i in range(256)])
+    img.convert("RGB").save(plate)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "recipes", "upscale_model_local.json"), encoding="utf-8") as f:
+        rec = json.load(f)
+    rec.update({"id": "item38_import_test", "name": "Item 38 import test", "kind": "comfy"})
+    recipe = os.path.join(d, "item38_import_test.json")
+    with open(recipe, "w", encoding="utf-8") as f:
+        json.dump(rec, f)
+    return {k: v.replace(os.sep, "/") for k, v in (("cube", cube), ("plate", plate), ("recipe", recipe))}
+
+
+ITEM38 = item38_files()
+
+
 # every step is a JS async function body; `c` is commands.run, `raw` the module
 STEPS = [
     ("ping", """
@@ -2937,6 +2966,242 @@ try {
 }
 return out;
 """.replace("__LOOP_EDIT__", LOOP_EDIT)),
+    # item 38 (docs/PLAN_MCP_COMMANDS.md), the read commands: crop_info against the Info rows and the selection;
+    # read_pixels at a point, over a box (values one by one, the histogram's counts, the point inside the box) and of
+    # a paint layer alone; read_manual's list, a chapter, a query; get_recipe with and without the workflow;
+    # list_providers without a key's hint; probe_comfy against a stub of host.shell.probeComfy (no gate asks the
+    # user's ComfyUI), its URL without credentials, a recipe's missing file, a failing probe; list_fonts and a font
+    # imported from a path
+    ("item38_reads", r"""
+const { host } = await import("./editor/host.js");
+await c("activate_document", { doc: window.__testDoc });
+const ed = window.editor;
+const fails = async (name, args, re) => { let m = ""; try { await c(name, args); } catch (e) { m = String(e.message || e); } if (!re.test(m)) throw new Error(name + " " + JSON.stringify(args) + ": " + (m || "no error")); return m; };
+await c("select_none");
+const ci0 = await c("crop_info");
+if (ci0.selection !== null || ci0.crop.w !== ed.width || ci0.crop.h !== ed.height || ci0.rows.Canvas !== `${ed.width} × ${ed.height}` || !/none/.test(ci0.rows.Selection)) throw new Error("crop_info without a selection: " + JSON.stringify(ci0));
+await c("select_rect", { x: 40, y: 30, w: 120, h: 80 });
+const ci = await c("crop_info");
+const rows = Object.fromEntries(ed.infoRows());
+if (!ci.selection || ci.selection.w !== 120 || ci.selection.h !== 80 || JSON.stringify(ci.rows) !== JSON.stringify(rows) || !ci.edge || !ci.result || typeof ci.result.wired !== "boolean" || !(ci.crop.w >= 120)) throw new Error("crop_info: " + JSON.stringify(ci));
+await c("select_none");
+// the pixels
+const box = await c("read_pixels", { box: [10, 12, 8, 6], histogram: true });
+if (box.pixels !== 48 || box.scale !== 1 || !box.values || box.values.length !== 6 || box.values[0].length !== 8 || box.histogram.r.reduce((s, v) => s + v, 0) !== 48) throw new Error("read_pixels box: " + JSON.stringify(box).slice(0, 400));
+const pt = await c("read_pixels", { x: 13, y: 14 });
+if (pt.hex !== box.values[2][3] || pt.rgba.length !== 4) throw new Error("read_pixels point against the box: " + JSON.stringify([pt, box.values[2][3]]));
+const whole = await c("read_pixels", {});
+if (JSON.stringify(whole.box) !== JSON.stringify([0, 0, ed.width, ed.height]) || whole.values) throw new Error("read_pixels whole: " + JSON.stringify(whole).slice(0, 300));
+const pl = await c("add_paint_layer", { name: "Read me" });
+const lp = await c("read_pixels", { x: 13, y: 14, layer: pl.id });
+if (lp.rgba[3] !== 0 || !lp.source || lp.source.layer !== pl.id || ed.activeLayerId !== pl.id) throw new Error("read_pixels of an empty paint layer: " + JSON.stringify(lp));
+await c("set_active_layer", { layer: ed.layers[0].id });
+const act = ed.activeLayerId;
+await c("read_pixels", { x: 1, y: 1, layer: pl.id });
+if (ed.activeLayerId !== act) throw new Error("read_pixels of a layer changed the active layer");
+await c("remove_layer", { layer: pl.id });
+await fails("read_pixels", { x: 99999, y: 0 }, /outside the/);
+await fails("read_pixels", { box: [0, 0, 0, 5] }, /holds no pixel/);
+// the manual
+const toc = await c("read_manual");
+if (!(toc.chapters.length >= 10) || !toc.chapters.every((x) => x.slug && x.title)) throw new Error("read_manual's list: " + JSON.stringify(toc).slice(0, 300));
+const ch = await c("read_manual", { chapter: toc.chapters[1].slug });
+if (ch.slug !== toc.chapters[1].slug || !(ch.text.length > 100)) throw new Error("read_manual chapter: " + JSON.stringify(ch).slice(0, 300));
+const byTitle = await c("read_manual", { chapter: toc.chapters[1].title });
+if (byTitle.slug !== ch.slug) throw new Error("read_manual by title: " + byTitle.slug);
+const q = await c("read_manual", { query: "selection mask" });
+if (!q.chapters.length || !q.chapters.every((x) => x.lines.length && x.lines.length <= 6)) throw new Error("read_manual query: " + JSON.stringify(q).slice(0, 300));
+await fails("read_manual", { chapter: "no-such-chapter" }, /no chapter/);
+// a recipe in full
+const lr = (await c("list_recipes")).recipes;
+const withGraph = host.shell.recipes().find((r) => r.prompt && r.kind !== "provider");
+const gr = await c("get_recipe", { id: withGraph.id });
+if (gr.recipe.id !== withGraph.id || !gr.recipe.prompt || "workflow" in gr.recipe || gr.recipe === withGraph) throw new Error("get_recipe: " + JSON.stringify(Object.keys(gr.recipe)));
+const gw = await c("get_recipe", { id: withGraph.id, workflow: true });
+if (!("workflow" in gw.recipe)) throw new Error("get_recipe workflow: " + JSON.stringify(Object.keys(gw.recipe)));
+gr.recipe.prompt = null;
+if (!withGraph.prompt) throw new Error("get_recipe handed out the recipe itself");
+await fails("get_recipe", { id: "no_such_recipe" }, /no recipe/);
+// the providers: booleans only
+const pv = await c("list_providers");
+const pj = JSON.stringify(pv);
+if (!(pv.providers.length >= 5) || !pv.providers.every((p) => typeof p.key === "boolean" && typeof p.balance === "boolean" && "key_url" in p) || /keyHint|hint|last4/i.test(pj)) throw new Error("list_providers: " + pj.slice(0, 300));
+// the probe, against a stub
+const real = host.shell.probeComfy;
+const r0 = host.shell.recipes().find((r) => r.kind !== "provider" && r.prompt && (r.settings || []).some((s) => r.prompt[s.node] && typeof (r.prompt[s.node].inputs || {})[s.input] === "string"));
+let pr, err2 = "";
+try {
+    const s = r0.settings.find((x) => r0.prompt[x.node] && typeof (r0.prompt[x.node].inputs || {})[x.input] === "string");
+    const models = { [`${r0.prompt[s.node].class_type}.${s.input}`]: ["some_other_file.safetensors"] };
+    host.shell.probeComfy = async () => ({ ok: true, url: "http://user:pw@127.0.0.1:8188", latency: 7, version: "0.45.2", python: "3.12", os: "nt", devices: [{ name: "cuda:0 Test GPU", vramTotal: 32 * 1024 ** 3, vramFree: 8 * 1024 ** 3 }], node: true, nodeVersion: "0.4.1", queue: { running: 1, pending: 2 }, models });
+    pr = await c("probe_comfy");
+    host.shell.probeComfy = async () => { throw new Error("connect ECONNREFUSED"); };
+    try { await c("probe_comfy"); } catch (e) { err2 = String(e.message || e); }
+} finally { host.shell.probeComfy = real; }
+const mine = pr.recipes.find((x) => x.id === r0.id);
+if (pr.url !== "http://127.0.0.1:8188" || pr.version !== "0.45.2" || pr.queue.pending !== 2 || pr.devices[0].vram_free_gb !== 8 || !pr.node_pack || !mine || !mine.missing.length) throw new Error("probe_comfy: " + JSON.stringify(pr).slice(0, 500));
+if (!/ComfyUI did not answer: connect ECONNREFUSED/.test(err2)) throw new Error("a failing probe: " + err2);
+// the fonts, and one imported from a path
+const f0 = await c("list_fonts");
+if (!f0.fonts.some((f) => f.family === "Anton") || f0.imported) throw new Error("list_fonts: " + JSON.stringify(f0).slice(0, 300));
+const fontPath = __FONT_PATH__;
+const fi = await c("list_fonts", { path: fontPath });
+if (!fi.imported || !fi.fonts.some((f) => f.family === fi.imported && f.category === "user")) throw new Error("list_fonts import: " + JSON.stringify(fi).slice(0, 400));
+await fails("list_fonts", { path: "C:/x/not_a_font.png" }, /no font file/);
+return { crop: ci.crop, point: pt.hex, chapters: toc.chapters.length, providers: pv.providers.length, imported: fi.imported };
+""".replace("__FONT_PATH__", json.dumps(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "renderer", "editor", "fonts", "Bangers-Regular.ttf").replace(os.sep, "/")))),
+    # item 38 package 2: api_size on set_node_params (and in status), refused with nothing changed; a LUT and a grain
+    # plate loaded from a path by add_filter / set_filter, each an undo step, a plate removed, the wrong layer type
+    # refused before anything changes; import_recipe of a recipe file without and then with select, then removed
+    ("item38_files", r"""
+const { host } = await import("./editor/host.js");
+await c("activate_document", { doc: window.__testDoc });
+const ed = window.editor;
+const F = __ITEM38__;
+const fails = async (name, args, re) => { let m = ""; try { await c(name, args); } catch (e) { m = String(e.message || e); } if (!re.test(m)) throw new Error(name + " " + JSON.stringify(args) + ": " + (m || "no error")); return m; };
+const size0 = host.apiSize, pad0 = host.nodeParams.padding;
+try {
+    const sn = await c("set_node_params", { api_size: "x2" });
+    if (sn.api_size !== "x2" || host.apiSize !== "x2" || (await c("status")).api_size !== "x2") throw new Error("api_size: " + JSON.stringify(sn));
+    await fails("set_node_params", { api_size: "huge", padding: pad0 + 7 }, /api_size must be/);
+    if (host.apiSize !== "x2" || host.nodeParams.padding !== pad0) throw new Error("a refused api_size changed something: " + JSON.stringify([host.apiSize, host.nodeParams.padding]));
+} finally { host.setApiSize(size0); }
+// a LUT from a path
+// the undo list may be at its cap in this long document: a new step shows as a new top step, not a longer list
+const top = () => ed.undoHistory.undo[ed.undoHistory.undo.length - 1];
+const t0 = top();
+const lut = await c("add_filter", { type: "lut", lut_path: F.cube, name: "Graded" });
+const L = ed.layers.find((l) => l.id === lut.id);
+if (!lut.lut || lut.lut.name !== "item38_identity.cube" || lut.lut.size !== 2 || !L.lut || L.name !== "Graded" || top() === t0) throw new Error("add_filter lut_path: " + JSON.stringify([lut, top() === t0]));
+const n0 = ed.layers.length;
+await fails("add_filter", { type: "grain", lut_path: F.cube }, /lut_path is for a LUT layer/);
+await fails("add_filter", { type: "lut", lut_path: "C:/x/not_a.png" }, /no \.cube file/);
+if (ed.layers.length !== n0) throw new Error("a refused add_filter added a layer");
+// a grain plate from a path, then removed
+const gr = await c("add_filter", { type: "grain" });
+const sp = await c("set_filter", { layer: gr.id, plate_path: F.plate });
+const G = ed.layers.find((l) => l.id === gr.id);
+if (!sp.plate || sp.plate.name !== "item38_plate.png" || sp.plate.w !== 16 || !G.plate) throw new Error("set_filter plate_path: " + JSON.stringify(sp));
+await fails("set_filter", { layer: lut.id, plate_path: F.plate }, /plate_path is for a grain layer/);
+const rp = await c("set_filter", { layer: gr.id, remove_plate: true });
+if (rp.plate || G.plate) throw new Error("remove_plate: " + JSON.stringify(rp));
+await fails("set_filter", { layer: gr.id, remove_plate: true }, /has no grain plate/);
+await c("undo");
+if (!ed.layers.find((l) => l.id === gr.id).plate) throw new Error("undo did not bring the plate back");
+await c("remove_layer", { layer: gr.id });
+await c("remove_layer", { layer: lut.id });
+// a recipe file imported, first without select
+const sel0 = host.recipe && host.recipe.id;
+const ir = await c("import_recipe", { path: F.recipe });
+if (ir.id !== "item38_import_test" || ir.selected || (host.recipe && host.recipe.id) !== sel0 || !host.shell.recipes().some((r) => r.id === "item38_import_test") || !(ir.settings >= 1)) throw new Error("import_recipe: " + JSON.stringify(ir));
+await fails("import_recipe", { path: "C:/x/a.txt" }, /no \.json file/);
+await fails("import_recipe", { path: "relative/a.json" }, /must be absolute/);
+await fails("import_recipe", { path: "C:/no/such/dir/missing.json" }, /ENOENT|no such file|not find/i);
+const S = await import("./shell_settings.js");
+try {
+    const ir2 = await c("import_recipe", { path: F.recipe, select: true });
+    if (!ir2.selected || host.recipe.id !== "item38_import_test") throw new Error("import_recipe select: " + JSON.stringify(ir2));
+} finally {
+    await window.scumble.recipes.remove("item38_import_test");
+    await S.loadRecipes();
+    S.renderRecipeList();
+    if (sel0) S.selectRecipe(sel0);
+}
+if (host.shell.recipes().some((r) => r.id === "item38_import_test") || (host.recipe && host.recipe.id) !== sel0) throw new Error("the imported recipe stayed: " + (host.recipe && host.recipe.id));
+return { lut: lut.lut, plate: sp.plate, recipe: ir.id };
+""".replace("__ITEM38__", json.dumps(ITEM38))),
+    # item 38 package 3, in a document of its own: draw_shape (a filled rectangle, an ellipse whose box corner stays
+    # clear, an outlined polyline, the refusals; one undo step), paint_stroke (paint and erase on a layer's pixels with
+    # the brush put back afterwards, a mask revealed, the selection brush), patch_selection (destination at blend 0 is
+    # the source's pixels at the offset on a new layer over the base, extend runs without LaMa, move asks for LaMa when
+    # it is missing, the refusals)
+    ("item38_paint", r"""
+const { host } = await import("./editor/host.js");
+const d = await c("new_document");
+await c("load_image", { filename: "test_base.png", subfolder: "inpaint_canvas", type: "input", doc: d.id });
+const ed = window.editor;
+const fails = async (name, args, re) => { let m = ""; try { await c(name, args); } catch (e) { m = String(e.message || e); } if (!re.test(m)) throw new Error(name + " " + JSON.stringify(args) + ": " + (m || "no error")); return m; };
+const top = () => ed.undoHistory.undo[ed.undoHistory.undo.length - 1];
+const px = async (x, y, layer) => (await c("read_pixels", { x, y, ...(layer ? { layer } : {}) })).rgba;
+const out = {};
+try {
+    // shapes
+    const L = await c("add_paint_layer", { name: "Shapes" });
+    const color0 = ed.color, opts0 = JSON.stringify(ed.shapeOpts);
+    let t0 = top();
+    const r = await c("draw_shape", { kind: "rectangle", x: 20, y: 20, w: 40, h: 30, fill_color: "#ff0000", layer: L.id });
+    if (top() === t0 || r.id !== L.id) throw new Error("draw_shape rectangle made no step: " + JSON.stringify(r));
+    const inR = await px(40, 35, L.id), outR = await px(70, 35, L.id);
+    if (inR[0] !== 255 || inR[1] !== 0 || inR[3] !== 255 || outR[3] !== 0) throw new Error("the rectangle's pixels: " + JSON.stringify([inR, outR]));
+    if (ed.color !== color0 || JSON.stringify(ed.shapeOpts) !== opts0) throw new Error("draw_shape left its colour or options on the tool");
+    await c("draw_shape", { kind: "ellipse", x: 100, y: 20, w: 60, h: 60, fill_color: "#0000ff", layer: L.id });
+    const centre = await px(130, 50, L.id), corner = await px(102, 22, L.id);
+    if (centre[2] !== 255 || centre[3] !== 255 || corner[3] !== 0) throw new Error("the ellipse: " + JSON.stringify([centre, corner]));
+    await c("draw_shape", { kind: "polyline", points: [[20, 120], [180, 120]], stroke_color: "#00ff00", width: 6, layer: L.id });
+    const line = await px(100, 120, L.id), off = await px(100, 130, L.id);
+    if (line[1] !== 255 || line[3] !== 255 || off[3] !== 0) throw new Error("the polyline: " + JSON.stringify([line, off]));
+    const rr = await c("draw_shape", { kind: "rectangle", x: 200, y: 20, w: 60, h: 40, radius: 15, fill_color: "#ffff00", layer: L.id });
+    const rc = await px(201, 21, L.id), rm = await px(230, 40, L.id);
+    if (rc[3] !== 0 || rm[3] !== 255 || rr.shape !== "bezier") throw new Error("the rounded rectangle: " + JSON.stringify([rc, rm, rr.shape]));
+    await c("undo");
+    if ((await px(230, 40, L.id))[3] !== 0) throw new Error("undo kept the rounded rectangle");
+    await fails("draw_shape", { kind: "star", x: 0, y: 0, w: 5, h: 5 }, /kind must be/);
+    await fails("draw_shape", { kind: "rectangle", x: 0, y: 0, w: 5, h: 5, fill: false }, /neither fill nor stroke/);
+    await fails("draw_shape", { kind: "polygon", points: [[0, 0], [5, 5]] }, /at least 3 points/);
+    await fails("draw_shape", { kind: "rectangle", x: 0, y: 0, w: 5, h: 5, fill_color: "red" }, /#rrggbb/);
+    const T = await c("add_text", { text: "T", x: 5, y: 5, size: 20 });
+    await fails("draw_shape", { kind: "rectangle", x: 0, y: 0, w: 5, h: 5, layer: T.id }, /Text layers hold text/);
+    await c("remove_layer", { layer: T.id });
+    // strokes
+    const S = await c("add_paint_layer", { name: "Strokes" });
+    const size0 = ed.brushSize, hard0 = ed.hardness;
+    t0 = top();
+    await c("paint_stroke", { points: [[20, 200], [180, 200]], color: "#00ff00", size: 12, hardness: 100, layer: S.id });
+    if (top() === t0) throw new Error("paint_stroke made no step");
+    const st = await px(100, 200, S.id), st2 = await px(100, 220, S.id);
+    if (st[1] !== 255 || st[3] !== 255 || st2[3] !== 0) throw new Error("the stroke: " + JSON.stringify([st, st2]));
+    if (ed.color !== color0 || ed.brushSize !== size0 || ed.hardness !== hard0) throw new Error("paint_stroke left its brush on: " + JSON.stringify([ed.color, ed.brushSize, ed.hardness]));
+    await c("paint_stroke", { points: [[90, 200], [110, 200]], erase: true, size: 20, hardness: 100, layer: S.id });
+    if ((await px(100, 200, S.id))[3] !== 0 || (await px(30, 200, S.id))[3] !== 255) throw new Error("the erase");
+    await fails("paint_stroke", { points: [[1, 1]], erase: true, layer: "base" }, /base layer cannot be erased/);
+    await fails("paint_stroke", { points: [[1, 1]], target: "mask", layer: S.id }, /has no mask/);
+    await fails("paint_stroke", { points: [] }, /at least 1 point/);
+    // a mask: hidden everywhere, revealed along a stroke
+    await c("set_mask", { layer: S.id, op: "hide" });
+    if ((await px(30, 200, S.id))[3] !== 0) throw new Error("the hiding mask showed the stroke");
+    await c("paint_stroke", { points: [[25, 200], [35, 200]], target: "mask", size: 20, hardness: 100, layer: S.id });
+    if ((await px(30, 200, S.id))[3] !== 255 || (await px(150, 200, S.id))[3] !== 0) throw new Error("the mask stroke did not reveal only its place");
+    // the selection brush
+    await c("select_none");
+    const sel = await c("paint_stroke", { points: [[50, 60], [120, 60]], target: "selection", size: 20 });
+    if (!sel.selection || !(sel.selection.w >= 70) || !ed.getBounds()) throw new Error("the selection stroke: " + JSON.stringify(sel));
+    await c("select_none");
+    // the patch: a small selection copied 40 px to the right onto a new layer over the base, blend 0
+    await c("set_active_layer", { layer: "base" }).catch(() => { ed.activeLayerId = null; });
+    ed.activeLayerId = null;
+    await c("select_rect", { x: 30, y: 30, w: 20, h: 20 });
+    const src = await px(35, 35);
+    const n0 = ed.layers.length;
+    const pd = await c("patch_selection", { dx: 40, dy: 0, mode: "destination", blend: 0, layer: "base" });
+    const P = ed.layers[ed.layers.length - 1];
+    if (ed.layers.length !== n0 + 1 || pd.offset.dx !== 40 || pd.layer !== P.id) throw new Error("patch_selection destination: " + JSON.stringify(pd));
+    const got = await px(75, 35, P.id);
+    if (got.slice(0, 3).join() !== src.slice(0, 3).join() || got[3] !== 255) throw new Error("the copy is not the source's pixels: " + JSON.stringify([src, got]));
+    const held = await c("patch_selection", { dx: 100000, dy: 0, mode: "destination", blend: 0, layer: P.id });
+    if (!held.held || !(held.offset.dx > 0) || held.offset.dx >= 100000) throw new Error("the offset was not held to the picture: " + JSON.stringify(held));
+    const ex = await c("patch_selection", { dx: 0, dy: 60, mode: "extend", layer: P.id });
+    if (ex.mode !== "extend" || ex.offset.dy !== 60) throw new Error("extend: " + JSON.stringify(ex));
+    if (!host.removeModel()) await fails("patch_selection", { dx: 10, dy: 0, mode: "move", layer: P.id }, /needs the LaMa model/);
+    await fails("patch_selection", { dx: 0, dy: 0 }, /both 0/);
+    await c("select_none");
+    await fails("patch_selection", { dx: 5, dy: 0, layer: P.id }, /Nothing is selected/);
+    out.shapes = 4; out.patch = pd.offset; out.extend = ex.offset;
+} finally {
+    await c("close_document", { doc: d.id, force: true });
+    await c("activate_document", { doc: window.__testDoc });
+}
+return out;
+"""),
     ("close", """
 const before = (await c("list_documents")).documents.length;
 const r = await c("close_document", { doc: window.__testDoc });

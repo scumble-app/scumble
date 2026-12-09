@@ -108,12 +108,18 @@ function channelData(samples, w, h, depth, comp) {
  * second rectangle of a 36-byte record, which channel -3 is written at; `dims`: { id: [w, h] } for a channel written
  * at another size than the builder picks (a -2 without a mask record).
  */
-function psd({ width, height, depth = 8, mode = 3, version = 1, layers = [], merged = null, mergedComp = 1, channels = null }) {
+function psd({ width, height, depth = 8, mode = 3, version = 1, layers = [], merged = null, mergedComp = 1, channels = null, resources = null, positiveCount = false, emptyLayerInfo = false }) {
     const b = new B().ascii("8BPS").u16(version).bytes([0, 0, 0, 0, 0, 0]);
     const nch = channels || (mode === 1 ? 1 : 3);
     b.u16(nch).u32(height).u32(width).u16(depth).u16(mode);
     b.u32(0);   // colour mode data
-    b.u32(0);   // image resources
+    // image resources: `resources` [[id, data bytes]] as 8BIM blocks with an empty name (item 73's alpha names)
+    const res = new B();
+    for (const [id, d] of resources || []) {
+        res.ascii("8BIM").u16(id).u8(0).u8(0).u32(d.length).bytes(d);
+        if (d.length % 2) res.u8(0);
+    }
+    b.u32(res.length).bytes(res.a);
     const rec = new B(), data = new B();
     for (const L of layers) {
         const ids = Object.keys(L.ch || {}).map(Number);
@@ -147,11 +153,14 @@ function psd({ width, height, depth = 8, mode = 3, version = 1, layers = [], mer
     }
     const li = new B();
     if (layers.length) {
-        li.i16(-layers.length).bytes(rec.a).bytes(data.a);
+        // negative: the merged picture's first extra channel is its transparency (Photoshop's format); positiveCount
+        // writes what Photoshop writes for a document without it
+        li.i16(positiveCount ? layers.length : -layers.length).bytes(rec.a).bytes(data.a);
         if (li.length % 2) li.u8(0);
     }
     const lm = new B();
     if (layers.length) lm.u32(li.length).bytes(li.a).u32(0);
+    else if (emptyLayerInfo) lm.u32(0).u32(0);   // a layer and mask section holding an empty layer info
     b.u32(lm.length).bytes(lm.a);
     // merged
     const planes = merged || Array.from({ length: nch }, () => new Array(width * height).fill(0));
@@ -1101,6 +1110,33 @@ async function twinFile(file) {
         check("a raw merged picture too", raw.composite[0] === 5 && raw.composite[1] === 6 && raw.composite[2] === 7);
         const alpha = await readPsd(psd({ width: W, height: H, channels: 4, merged: [fill(6, () => 5), fill(6, () => 6), fill(6, () => 7), fill(6, () => 99)] }));
         check("a merged picture with transparency keeps it", alpha.composite[3] === 99);
+        // item 73, flat-psd-extra-channel-as-transparency: an extra channel the image resources name (a saved selection,
+        // Photoshop's "Alpha 1") is not the transparency; Photoshop marks that with a negative layer count
+        const four = [fill(6, () => 5), fill(6, () => 6), fill(6, () => 7), fill(6, (i) => (i < 3 ? 0 : 200))];
+        const pascal = (s) => [s.length, ...Buffer.from(s, "latin1")];
+        const names1006 = [[1006, pascal("Alpha 1")]];
+        const sel = await readPsd(psd({ width: W, height: H, channels: 4, merged: four, resources: names1006 }));
+        check("a flat PSD with a saved selection (named in 1006) opens opaque", sel.composite[3] === 255 && sel.composite[7] === 255 && sel.composite[0] === 5 && sel.composite[16] === 5, short(Array.from(sel.composite.slice(0, 8))));
+        const u = new B().u32(7); for (const c of "Alpha 1") u.u16(c.charCodeAt(0));
+        const sel1045 = await readPsd(psd({ width: W, height: H, channels: 4, merged: four, resources: [[1045, Array.from(u.out())]] }));
+        check("the same named in 1045 (Unicode) only", sel1045.composite[3] === 255 && sel1045.composite[7] === 255);
+        const selRaw = await readPsd(psd({ width: W, height: H, channels: 4, mergedComp: 0, merged: four, resources: names1006 }));
+        check("and on a raw merged picture", selRaw.composite[3] === 255 && selRaw.composite[0] === 5);
+        const emptyLi = await readPsd(psd({ width: W, height: H, channels: 4, merged: four, resources: names1006, emptyLayerInfo: true }));
+        check("and with an empty layer info", emptyLi.composite[3] === 255);
+        const five = [...four, fill(6, () => 50)];
+        const both = await readPsd(psd({ width: W, height: H, channels: 5, merged: five, resources: names1006 }));
+        check("two extra channels, one named: the first is the transparency", both.composite[3] === 0 && both.composite[23] === 200, short(Array.from(both.composite.slice(0, 8))));
+        const grayNamed = await readPsd(psd({ width: W, height: H, mode: 1, channels: 2, merged: [fill(6, () => 9), fill(6, () => 0)], resources: names1006 }));
+        check("a gray flat PSD with a named channel opens opaque", grayNamed.composite[3] === 255 && grayNamed.composite[0] === 9);
+        const grayAlpha = await readPsd(psd({ width: W, height: H, mode: 1, channels: 2, merged: [fill(6, () => 9), fill(6, () => 40)] }));
+        check("a gray flat PSD without names keeps its transparency", grayAlpha.composite[3] === 40);
+        // a layered file whose layers have no pixels opens its merged picture: the layer count's sign decides
+        const noPixels = [{ name: "nothing", top: 0, left: 0, w: 0, h: 0, ch: {} }];
+        const pos = await readPsd(psd({ width: W, height: H, channels: 4, layers: noPixels, merged: four, positiveCount: true }));
+        check("a positive layer count: the extra channel is no transparency", pos.composite[3] === 255 && pos.composite[7] === 255, short(Array.from(pos.composite.slice(0, 8))));
+        const neg = await readPsd(psd({ width: W, height: H, channels: 4, layers: noPixels, merged: four, resources: names1006 }));
+        check("a negative layer count: it is, even with alpha names (theirs are the channels after it)", neg.composite[3] === 0 && neg.composite[15] === 200, short(Array.from(neg.composite.slice(0, 16))));
         for (const [what, file, re] of [
             ["PSB", psd({ width: 2, height: 2, version: 2 }), /PSB/],
             ["CMYK", psd({ width: 2, height: 2, mode: 4, channels: 4 }), /CMYK colour; only RGB and grayscale/],

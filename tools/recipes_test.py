@@ -80,6 +80,18 @@ def node_step():
     ktail = k.stdout.strip()
     if k.returncode != 0 or not ktail.endswith("PASS"):
         raise Exception("tools/krea3_test.js: " + (ktail + k.stderr)[-1500:])
+    # tools/flux31_test.js: FLUX 3.1 Image's requests on BFL's API (the mask, match_first_image, the 3.1 fields)
+    f = subprocess.run(["node", os.path.join(ROOT, "tools", "flux31_test.js")], cwd=ROOT,
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    ftail = f.stdout.strip()
+    if f.returncode != 0 or not ftail.endswith("PASS"):
+        raise Exception("tools/flux31_test.js: " + (ftail + f.stderr)[-1500:])
+    # tools/nanobanana3_test.js: Nano Banana 3's requests on Google's Interactions API (the hard mask, 1K to 8K, background)
+    n3 = subprocess.run(["node", os.path.join(ROOT, "tools", "nanobanana3_test.js")], cwd=ROOT,
+                        capture_output=True, text=True, encoding="utf-8", timeout=120)
+    n3tail = n3.stdout.strip()
+    if n3.returncode != 0 or not n3tail.endswith("PASS"):
+        raise Exception("tools/nanobanana3_test.js: " + (n3tail + n3.stderr)[-1500:])
     # tools/seedream55_test.js: Seedream 5.5's requests on WaveSpeedAI and Comfy Cloud, its split on WaveSpeed and Oxen.ai, the split's host choice
     s = subprocess.run(["node", os.path.join(ROOT, "tools", "seedream55_test.js")], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -87,7 +99,7 @@ def node_step():
     if s.returncode != 0 or not stail.endswith("PASS"):
         raise Exception("tools/seedream55_test.js: " + (stail + s.stderr)[-1500:])
     last = lambda t: (t.splitlines()[-2:-1] or [""])[0]  # noqa: E731  the "N of M checks passed" line
-    return {"checks": tail.count("[ok]"), "comfyrefs_checks": ctail.count("[ok]"), "realism_checks": ptail.count("[ok]"), "genpresets_checks": gtail.count("[ok]"), "krea3_checks": ktail.count("[ok]"), "seedream55_checks": stail.count("[ok]"), "tails": [last(tail), last(ctail), last(ptail), last(gtail), last(ktail), last(stail)]}
+    return {"checks": tail.count("[ok]"), "comfyrefs_checks": ctail.count("[ok]"), "realism_checks": ptail.count("[ok]"), "genpresets_checks": gtail.count("[ok]"), "krea3_checks": ktail.count("[ok]"), "seedream55_checks": stail.count("[ok]"), "flux31_checks": ftail.count("[ok]"), "tails": [last(tail), last(ctail), last(ptail), last(gtail), last(ktail), last(stail), last(ftail)]}
 
 
 def write_files(dirname):

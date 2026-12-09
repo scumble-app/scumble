@@ -58,6 +58,18 @@ const MANIFEST = [
         // advises 8): a 16:9 at 2912 x 1632 is 4.8 MP
         text: "t2i/image_p_h3_t2i.json", refs: "<Picture {n}>", limits: { step: 32 }, sizes: [1024, 1536, 2048, 2560, 2912],
         about: "P-H3-Image, Pruna AI's 8-step image model on MiniMax H3 (the template runs its LoRA on MiniMax H3's FL2VA model): edits the crop from the prompt, one picture, at the crop's size; Generate new makes a new image with its text-to-image template. The template's prompt upsampler (on) gets your prompt as you write it, without the template's \"Aspect ratio\" and \"Request\" lines. Powered by MiniMax H3. P-H3-Image is under the MiniMax H3 Community License, which does not cover use in the EU, the UK, South Korea or the US without a separate licence from MiniMax (platform.minimax.io/h3-license). \"MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.\"" },
+    // Ming Image 0.1 Design (item 78): the edit template builds its prompt from boxes drawn in the graph and an Ideogram
+    // JSON (CreateBoundingBoxes, BuildJsonPromptIdeogram and a subgraph of loops and regexes into Ming's caption); Scumble
+    // titles the template's own nodes and cuts Text Encode Ming Image Edit's prompt from that builder, so the prompt goes
+    // in as written and the builder is not part of the run. Generate new keeps the t2i template's prompt upsampler (on)
+    { file: "edit/image_ming_image_01_design_image_edit.json", id: "cloud_ming_image", name: "Ming Image 0.1 Design (Comfy Cloud)",
+        marks: { "49": { title: "Scumble crop" }, "80:57": { title: "Scumble prompt", cut: "prompt" }, "80:26": { title: "Scumble seed" }, "344": { title: "Scumble result" } },
+        changed: "Comfy's template without its box and JSON prompt builder: the prompt goes into Text Encode Ming Image Edit as written.",
+        text: "t2i/image_ming_image_01_design_t2i.json", limits: { step: 16 }, sizes: [1024, 1536, 2048],
+        // boxes as Ming's own caption (main's boxes.js captionMing); on Generate new the upsampler's switch goes off while
+        // they go, as it would rewrite the caption
+        boxes: "ming", textBoxParams: { "80:76|switch": false },
+        about: "Ming Image 0.1 Design, inclusionAI's 6B model for designed pictures with a lot of text in them (posters, interface screens, infographics): renders the crop again from the prompt, one picture, at the crop's size. It was trained for text to image, not on edit instructions: describe the picture you want as a whole, the words to render in quotes. Generate new makes a new image with its text-to-image template, whose prompt upsampler (on, Qwen3.8 27B) writes your request as the model's JSON layout first. With the Boxes switch on, your New, Text and Keep boxes go as that layout instead, and the upsampler is switched off for the run. The template's settings: 12 steps, CFG 1, the LCM sampler for the edit and euler for a new image. ComfyUI decodes RGB only, so no transparent background. Ming Image's weights and code are MIT." },
     { file: "edit/image_qwen_image_edit_2509.json", id: "cloud_qwen_image_edit_2509", name: "Qwen Image Edit 2509 (Comfy Cloud)",
         about: "Qwen Image Edit 2509 with its 4-step Lightning LoRA: the crop and a second picture (the Original or your first reference layer)." },
     // Comfy's "Image Edit (Flux.2 Dev)": the crop is its picture, and the new image takes the crop's size
@@ -79,24 +91,41 @@ const MANIFEST = [
         about: "Z-Image Turbo: a new image from the prompt in a few steps (Generate new)." },
 ];
 
-/** A template export through the import path: the recipe fromCloudGraph makes of it. */
-function read(file, name, info) {
+/**
+ * A template export through the import path: the recipe fromCloudGraph makes of it. `marks` (a manifest row's) titles
+ * nodes of the flat graph the way a user titles them for Comfy Cloud ("Scumble crop", "Scumble prompt" ...), and the
+ * input a "Scumble prompt" node takes the prompt into is cut from what fed it, so what only built that text goes too.
+ */
+function read(file, name, info, marks = null) {
     const wf = JSON.parse(fs.readFileSync(path.join(SRC, file), "utf8"));
     const flat = recipes.fromWorkflow(wf, info, { file, date: "2026-10-03" }, { noCanvas: true }).prompt;
+    for (const [id, m] of Object.entries(marks || {})) {
+        const node = flat[id];
+        if (!node) throw new Error(`${file}: no node ${id} to title "${m.title}"`);
+        node._meta = { ...(node._meta || {}), title: m.title };
+        if (m.cut) {
+            if (!Array.isArray(node.inputs[m.cut])) throw new Error(`${file}: ${id}.${m.cut} is no link to cut`);
+            node.inputs[m.cut] = "";
+        }
+    }
     return recipes.fromCloudGraph({ output: flat, workflow: wf, name, ids: [], date: "2026-10-03", promoted: recipes.promotedOf(wf) });
 }
 
 function build(m, info) {
-    const v = read(m.file, m.name, info).providers.comfycloud;
+    const v = read(m.file, m.name, info, m.marks).providers.comfycloud;
     const model = m.name.replace(/ \(Comfy Cloud\)$/, "");
     // a model's own name for its pictures (Qwen Image 2.1: <image1>) and its own size steps, where the reading has none
-    const variant = { ...v, model, note: `Comfy's template, unchanged. ${v.note}`, ...(m.refs ? { refs: { name: m.refs } } : {}), ...(m.limits ? { limits: { ...v.limits, ...m.limits } } : {}),
+    const variant = { ...v, model, note: `${m.changed || "Comfy's template, unchanged."} ${v.note}`, ...(m.refs ? { refs: { name: m.refs } } : {}), ...(m.limits ? { limits: { ...v.limits, ...m.limits } } : {}),
         ...(m.loras !== undefined ? { loras: m.loras } : {}) };
+    // a graph Scumble titled and cut runs other than the template's UI graph shows: no UI graph, so the ComfyUI window
+    // opens the graph that runs (laid out from the API prompt)
+    if (m.marks) variant.options = Object.fromEntries(Object.entries(variant.options).filter(([k]) => k !== "workflow"));
+    if (m.boxes) variant.options = { ...variant.options, boxes: m.boxes };   // the format the boxes go in (main's boxes.js)
     if (variant.text) variant.text = { ...variant.text, model, sizes: m.sizes || SIZES };   // a text-to-image template
     if (m.text) {
         // the same model's text-to-image template as this recipe's text route (Generate new)
         const t = read(m.text, m.name, info).providers.comfycloud;
-        variant.text = { model, options: t.options, sizes: m.sizes || SIZES };
+        variant.text = { model, options: { ...t.options, ...(m.boxes ? { boxes: m.boxes } : {}), ...(m.textBoxParams ? { boxParams: m.textBoxParams } : {}) }, sizes: m.sizes || SIZES };
         variant.note += ` Generate new: ${t.note}`;
     }
     const stitch = variant.edit === false ? "" : " Scumble crops and stitches.";

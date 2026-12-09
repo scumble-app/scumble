@@ -48,7 +48,9 @@ const byRank = (node) => {
  * edit LoRA: its 0-based `images.image_0` ... sorted by name, the first the picture it edits; in the Moss-Image-Edit
  * format no marker enters the text, so the name is a plain "image {n}"; ComfyUI 0.43 comfy_extras/nodes_moss_image.py),
  * and so does TextEncodeFibo2 (Fibo 2.0: its 1-based `images.image_1` ... sorted by number, named <image_1>, <image_2> ...
- * in the instruction; ComfyUI 0.44 comfy_extras/nodes_fibo2.py),
+ * in the instruction; ComfyUI 0.44 comfy_extras/nodes_fibo2.py), and so does TextEncodeMingImageEdit (Ming Image: its
+ * 1-based `images.image_1` ... sorted by number, each a picture block ahead of the text with no name in it, so a plain
+ * "image {n}"; ComfyUI 0.38 comfy_extras/nodes_ming.py),
  * TextEncodeQwenImageEditPlus by input ("Picture 1" .. "Picture 3", whether or not the ones before are present), a
  * ReferenceLatent chain by its place in the chain (FLUX.2's "image 1").
  * @type {Record<string, { name: string, inputs: (node: any, prompt: any) => [string, number][] }>}
@@ -59,6 +61,7 @@ const ENCODERS = {
     MiniMaxH3ImageConditioning: { name: "<Picture {n}>", inputs: byRank },
     TextEncodeMOSSImageEdit: { name: "image {n}", inputs: byRank },
     TextEncodeFibo2: { name: "<image_{n}>", inputs: byRank },
+    TextEncodeMingImageEdit: { name: "image {n}", inputs: byRank },
     TextEncodeQwenImageEditPlus: {
         name: "Picture {n}",
         inputs: (node) => ["image1", "image2", "image3"].filter((k) => isLink((node.inputs || {})[k])).map((k) => [k, +k.slice(5)]),

@@ -113,7 +113,7 @@ export const HostQueuePart = {
         if (boxSchema && editor.genSettings.boxes) {
             boxPlan = fresh && fresh.plan ? fresh.plan : this.localBoxPlan(editor, runRefs, { fresh: !!fresh });
             if (boxPlan.goes) {
-                boxSlot = await this.boxPromptSlot();
+                boxSlot = await this.boxPromptSlot(comfyprompt.boxOutputName(r));
                 if (boxSlot < 0) throw refusal(comfyprompt.oldNodeBoxes(r), "warn");
             }
         }
@@ -159,7 +159,7 @@ export const HostQueuePart = {
             const listed = Array.isArray(st.boxes), stBoxes = listed ? st.boxes.length : 0;
             if (boxPlan) editor.lastRunNotes.push(...boxPlan.dropped);
             if (boxPlan && st.gen && st.gen.boxes && (stBoxes > 0 || (!fresh && !listed && !!st.hasSelection))) {
-                if (boxSlot < 0) boxSlot = await this.boxPromptSlot();
+                if (boxSlot < 0) boxSlot = await this.boxPromptSlot(comfyprompt.boxOutputName(r));
                 if (boxSlot < 0) throw refusal(comfyprompt.oldNodeBoxes(r), "warn");
                 editor.lastSentBoxes = stBoxes || 1;
                 if (stretched && stBoxes) editor.lastRunNotes.push(stretched);

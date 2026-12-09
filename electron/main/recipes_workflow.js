@@ -183,10 +183,12 @@ function fromWorkflow(wf, objectInfo, meta, opts) {
         }
         if (src.type === "PrimitiveNode") return { primitive: true };
         if (src.mode === 4) {
-            // bypassed: the output passes an input of the same type through (same slot first)
+            // bypassed: the output passes an input of the same type through (same slot first); an input typed as a list
+            // ("IMAGE,MASK", Resize Image/Mask's) or "*" takes any of its types (Comfy's Ming edit template bypasses one)
             const outType = (src.outputs || [])[l.originSlot] && src.outputs[l.originSlot].type;
+            const fits = (/** @type {any} */ i) => !!i && i.link != null && (i.type === outType || i.type === "*" || String(i.type || "").split(",").map((t) => t.trim()).includes(outType));
             const ins = src.inputs || [];
-            const cand = (ins[l.originSlot] && ins[l.originSlot].type === outType && ins[l.originSlot].link != null ? ins[l.originSlot] : null) || ins.find((i) => i.type === outType && i.link != null);
+            const cand = (fits(ins[l.originSlot]) ? ins[l.originSlot] : null) || ins.find(fits);
             return cand ? resolveLink(links.get(src._prefix + String(cand.link)), depth + 1) : null;
         }
         if (src.mode === 2) return { muted: true };

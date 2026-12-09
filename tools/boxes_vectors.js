@@ -231,6 +231,26 @@ function build() {
         const a = boxes.captionIdeogram4({ ...r, provider: "fal", options: { boxes: "ideogram4" }, prompt: "p", boxes: bs }, lay);
         return { boxes: bs, out: a.rows };
     });
+
+    // ---- Ming Image's caption (item 78): captionMing on an edit and on a new image, sizes with exact ties at the third
+    // place (0.0625, 0.4375: toFixed rounds them up, Python's %.3f to even) --------------------------------------------
+    const mingCases = [
+        ["edit", "a quiet street at dusk", [box()], 1024, 768],
+        ["edit", "", [box({ desc: "" })], 1024, 768],
+        ["edit", "  two\tspaces " + ch(0xa0), [box({ id: "sign_1", text: "OPEN " + ch(0x2028) + " late", desc: "red neon" })], 896, 1152],
+        ["edit", "p", [box({ id: "log_1", kind: "keep", src: [0.0625, 0.4375, 0.1875, 0.5625], rect: [0.0625, 0.4375, 0.1875, 0.5625], desc: "the old log" }),
+            box({ id: "log_2", kind: "keep", src: [0, 0, 0.5, 0.5], rect: [0, 0, 0.5, 0.5], desc: "" })], 1000, 1000],
+        ["edit", "p", [box({ kind: "move", src: [0.1, 0.1, 0.2, 0.2] }), box({ id: "gone_1", kind: "remove", src: [0.3, 0.3, 0.4, 0.4], desc: null }),
+            box({ id: "pic_1", kind: "from", src: [0, 0, 1, 1], ref: 0 })], 1920, 1080],
+        ["edit", "p", [box({ kind: "move", src: [0.1, 0.1, 0.2, 0.2] }), box({ id: "cat_1", rect: [0.0005, 0.0015, 0.9995, 1], desc: "a cat " + ger })], 777, 555],
+        ["text", "p", [box(), box({ id: "log_1", kind: "keep", src: [0, 0, 0.5, 0.5], rect: [0, 0, 0.5, 0.5], desc: "kept" })], 1366, 768],
+        ["edit", "p", [box({ id: "e_1", rect: [1 / 3, 1 / 7, 2 / 3, 6 / 7], desc: emoji + " smile" })], 0, 0],
+    ];
+    V.ming = mingCases.map(([kind, prompt, bs, w, h]) => {
+        const [r, lay] = kind === "text" ? L.text : L.orig;
+        const a = boxes.captionMing({ ...r, provider: "comfycloud", options: { boxes: "ming" }, kind, prompt, boxes: bs, width: w, height: h }, lay);
+        return { kind, prompt, boxes: bs, size: [w, h], out: { prompt: a.prompt, rows: a.rows, notes: a.notes } };
+    });
     return V;
 }
 

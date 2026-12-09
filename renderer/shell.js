@@ -370,7 +370,24 @@ host.shell = { newDocument, activate, closeDocument, selectRecipe: (id, provider
     // list_recipes' readiness (docs/PLAN_0_1_42.md F2a): a resolved recipe's key or in-app model ({ ok, text } or null for
     // a ComfyUI recipe), and the API providers with whether a key is stored, as booleans only (never the key's hint)
     keyState: (r) => providerKeyState(r),
-    providerKeys: () => shellState.providers.map((p) => ({ id: p.id, label: p.label, key: !!(p.key && p.key.set), shares_key: p.sharesKey || null })) };
+    providerKeys: () => shellState.providers.map((p) => ({ id: p.id, label: p.label, key: !!(p.key && p.key.set), shares_key: p.sharesKey || null })),
+    // item 38's list_providers: the same rows with where a key is made and whether a balance can be asked, a key stored on
+    // another PC or account as `stale`; never the key's hint (its last four characters)
+    providersInfo: () => shellState.providers.map((p) => ({ id: p.id, label: p.label, key: !!(p.key && p.key.set), stale: !!(p.key && p.key.stale), key_url: p.keyUrl || null, balance: !!p.balance, shares_key: p.sharesKey || null })),
+    // item 38's probe_comfy: Settings › ComfyUI › Test without the dialog (the stored URL and auth, GET only), and its
+    // per-recipe model check; a test swaps probeComfy for a stub (the user's ComfyUI is never asked by a gate)
+    probeComfy: () => window.scumble.comfy.probe(),
+    recipeModelReport: (r, p) => recipeModelReport(r, p),
+    // item 38's import_recipe: File › Import Workflow as Recipe from a path (main reads the file, a UI workflow with the
+    // connected ComfyUI's node list), the list read again, the recipe selected for every tab only when asked
+    importRecipeFile: async (path, select) => {
+        const r = await window.scumble.recipes.import(String(path));
+        if (!r) throw new Error("nothing was imported");
+        await loadRecipes();
+        renderRecipeList();
+        if (select) selectRecipe(r.id);
+        return r;
+    } };
 ui.tabAdd.addEventListener("click", () => activate(newDocument()));
 
 // ---- connection --------------------------------------------------------------------------

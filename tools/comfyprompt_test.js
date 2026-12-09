@@ -177,6 +177,33 @@ async function main() {
         check("a recipe without a factor target ignores a factor", eq(pf.up.inputs, fixed.prompt.up.inputs) && eq(pf.loader.inputs, fixed.prompt.loader.inputs));
     });
 
+    // item 73, fanout-setting-slot-clobbers-targets: one setting output wired to two inputs is one Settings row (keyed by
+    // its first input), and its value reaches both inputs, on the whole picture and on the queue's rows (rowValues)
+    await section("one setting output on two inputs: one shared row", async () => {
+        const r = clone(norm("rtx_vsr_local"));
+        r.prompt.rtx2 = clone(r.prompt.rtx);
+        const first = r.settings.find((s) => s.index === 1);
+        r.settings.push({ ...first, node: "rtx2", label: "Second" });
+        const key = `${r.id}/${first.node}:${first.input}`;
+        check("rowKey names the row's first input", C.rowKey(r, 1) === key && C.rowKey(r, 9) === "", C.rowKey(r, 1));
+        const p = C.wholePicturePrompt(r, REF, 2, { 1: { value: "LOW", target: key } });
+        check("the whole picture writes the shared row's value into both inputs", p.rtx.inputs[first.input] === "LOW" && p.rtx2.inputs[first.input] === "LOW", JSON.stringify([p.rtx.inputs[first.input], p.rtx2.inputs[first.input]]));
+        const other = C.wholePicturePrompt(r, REF, 2, { 1: { value: "LOW", target: `${r.id}/rtx2:${first.input}` } });
+        check("a row keyed by the second input (another recipe's) writes neither", other.rtx.inputs[first.input] === r.prompt.rtx.inputs[first.input] && other.rtx2.inputs[first.input] === r.prompt.rtx.inputs[first.input]);
+        const H = await import(pathToFileURL(path.join(ROOT, "renderer", "editor", "host_presets.js")).href);
+        const part = H.HostPresetsPart;
+        const fake = { recipe: r, objectInfo: null, _ownValues: false, rememberedValue: () => undefined };
+        const targets = part.settingTargets.call(fake, {});
+        const row = targets.filter((t) => t.index === 1);
+        check("settingTargets gives one row for the index, with the other input in also", row.length === 1 && eq(row[0].also, [`${r.id}/rtx2:${first.input}`]) && row[0].alsoLabels.length === 1, JSON.stringify(row.map((t) => [t.key, t.also])));
+        const ed = { settings: { 1: { target: key, value: "LOW" } } };
+        const rows = new Map(part.rowValues.call(fake, ed, targets));
+        check("rowValues sends the row's value to both inputs", rows.get(key) === "LOW" && rows.get(`${r.id}/rtx2:${first.input}`) === "LOW", JSON.stringify([...rows]));
+        const prov = { id: "pv", kind: "provider", provider: "fal", settings: [{ index: 1, key: "a", spec: ["INT", {}] }, { index: 1, key: "b", spec: ["INT", {}] }, { index: 2, key: "c", spec: ["INT", {}] }] };
+        const pt = part.settingTargets.call({ ...fake, recipe: prov }, {});
+        check("a provider recipe's rows with one index are one row too", pt.length === 2 && eq(pt[0].also, ["provider/pv/fal:b"]), JSON.stringify(pt.map((t) => t.also)));
+    });
+
     // boxes in the prompt on the user's ComfyUI: a recipe's `boxes` (flux3_klein_local), the node's box_prompt by name,
     // the declared input rewired on a copy of the graph, the sentence of an older node, the boxes of Generate new scaled
     await section("boxes: the node's box_prompt", async () => {
@@ -228,6 +255,29 @@ async function main() {
         check("nameBoxTokens: a token whose picture goes as its name, one that does not as it was, the boxes given unchanged",
             out[0].desc === "<ref_image_1> on the shelf, beside @img3" && out[1] === named[1] && out[2] === named[2] && eq(named, keep)
             && eq(C.nameBoxTokens(null, () => "x"), []) && C.nameBoxTokens([{ desc: "@img12 x" }], (n) => `<p${n}>`)[0].desc === "<p12> x", short(out));
+    });
+
+    // Ming Image (item 78): both local recipes read the node's ming_caption (0.4.2) at their text encoder's prompt
+    await section("boxes: Ming Image's ming_caption", async () => {
+        const OUTS = ["crop_image", "crop_mask", "image", "mask", "stitch_info", "crop_width", "crop_height", "prompt", "control_image", "denoise", "seed", "mode", "negative",
+            "setting_1", "setting_2", "setting_3", "setting_4", "setting_5", "setting_6", "setting_7", "setting_8"];
+        const t = norm("ming_image_local"), e = norm("ming_image_edit_local"), k = norm("flux3_klein_local");
+        check("ming_image_local and ming_image_edit_local declare ming; they read ming_caption, FLUX 3 and MOSS box_prompt",
+            C.localBoxSchema(t) === "ming" && C.localBoxSchema(e) === "ming" && C.boxOutputName(t) === "ming_caption" && C.boxOutputName(e) === C.MING_CAPTION
+            && C.boxOutputName(k) === "box_prompt" && C.boxOutputName(norm("moss_image_local")) === "box_prompt" && C.boxOutputName(null) === "box_prompt");
+        check("boxPromptSlot by name: ming_caption 23 on node 0.4.2, -1 on 0.4.1 (box_prompt and elements only)",
+            C.boxPromptSlot({ InpaintCanvas: { output_name: [...OUTS, "box_prompt", "elements", "ming_caption"] } }, "ming_caption") === 23
+            && C.boxPromptSlot({ InpaintCanvas: { output_name: [...OUTS, "box_prompt", "elements"] } }, "ming_caption") === -1
+            && C.boxPromptSlot({ InpaintCanvas: { output_name: [...OUTS, "box_prompt", "elements", "ming_caption"] } }) === 21);
+        const before = [clone(t), clone(e)];
+        const pt = clone(t.prompt), pe = clone(e.prompt);
+        const ok = C.wireBoxPrompt(pt, t, 23) && C.wireBoxPrompt(pe, e, 23);
+        const dt = linksOf(pt).filter((l) => !linksOf(t.prompt).includes(l)), de = linksOf(pe).filter((l) => !linksOf(e.prompt).includes(l));
+        check("wireBoxPrompt takes pos.text (text) and pos.prompt (edit) from ming_caption (23), nothing else, the recipes untouched",
+            ok && eq(dt, ["pos.text -> canvas:23"]) && eq(de, ["pos.prompt -> canvas:23"]) && eq([t, e], before), short({ dt, de }));
+        check("an older node's sentence names ming_caption and 0.4.2",
+            /^Ming Image Design Edit \(ComfyUI\) sends the boxes through the Inpaint Canvas node's ming_caption output, .*update the Inpaint Canvas node to 0\.4\.2 or newer /.test(C.oldNodeBoxes(e))
+            && /box_prompt output, .*0\.4\.1 or newer/.test(C.oldNodeBoxes(k)), C.oldNodeBoxes(e));
     });
 
     // MOSS-Image (item 47): the boxes go as its JSON layout through ComfyUI's MOSSImageLayoutPrompt, fed by the node's

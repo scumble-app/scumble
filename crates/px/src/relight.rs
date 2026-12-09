@@ -263,3 +263,96 @@ pub fn shadow_march_f64(
         }
     }
 }
+
+/// Horizon-based ambient occlusion on the u16 height field (relight phase 2, docs/PLAN_RELIGHT_BUILD.md sec 5.12 N2),
+/// in exact `f64` arithmetic, the twin of kernels_js.js `horizonAo`. The height of a texel is `(65535 - d) * scale /
+/// 65535` (the march's convention). For each pixel of rows `[row0 .. row0 + rows]` and each of the `dirs.len() / 2`
+/// directions (`[cos, sin]` pairs, made by the caller), `steps` samples at the distances `max(1, radius * t * t)`,
+/// `t = (s + 1) / steps`, from the pixel's centre; a sample above the pixel occludes by the sine of its elevation times
+/// `1 - (d / radius)^2` = `1 - t^4`, the direction by its largest such value (the horizon), a sample outside the map ends the direction. The
+/// answer is `1 - mean`, as u8 (255 open, 0 closed in).
+#[allow(clippy::too_many_arguments)]
+pub fn horizon_ao(
+    depth: &[u16],
+    w: usize,
+    h: usize,
+    scale: f64,
+    radius: f64,
+    dirs: &[f64],
+    steps: usize,
+    row0: usize,
+    rows: usize,
+    out: &mut [u8],
+) {
+    let Some((band_rows, n_depth, n_out)) = march_lens(w, h, row0, rows) else {
+        return;
+    };
+    let n_dirs = dirs.len() / 2;
+    if n_dirs == 0 || n_dirs > 16 || steps == 0 || steps > 32 || !scale.is_finite() || !radius.is_finite() || radius <= 0.0 {
+        return;
+    }
+    if depth.len() < n_depth || out.len() < n_out || dirs[..n_dirs * 2].iter().any(|x| !x.is_finite()) {
+        return;
+    }
+    let inv = scale / 65535.0;
+    let wf = w as f64;
+    let hf = h as f64;
+    let mut dist = [0.0f64; 32];
+    let mut dist2 = [0.0f64; 32];
+    let mut weight2 = [0.0f64; 32];
+    for s in 0..steps {
+        let t = ((s + 1) as f64) / (steps as f64);
+        let d = radius * t * t;
+        let ds = if d < 1.0 { 1.0 } else { d };
+        let tt = t * t;
+        let wt = 1.0 - tt * tt;
+        dist[s] = ds;
+        dist2[s] = ds * ds;
+        weight2[s] = wt * wt;
+    }
+    let nd = n_dirs as f64;
+    for r_idx in 0..band_rows {
+        let y = row0 + r_idx;
+        let py = y as f64 + 0.5;
+        let row = y * w;
+        let o_row = r_idx * w;
+        for x in 0..w {
+            let px = x as f64 + 0.5;
+            let z0 = (65535.0 - unsafe { *depth.get_unchecked(row + x) } as f64) * inv;
+            let mut sum = 0.0f64;
+            for k in 0..n_dirs {
+                let cx = dirs[2 * k];
+                let cy = dirs[2 * k + 1];
+                // the squared sine times the squared weight: no root in the loop, and the weights only fall, so once
+                // the best reaches a step's weight no later sample can pass it
+                let mut best2 = 0.0f64;
+                for s in 0..steps {
+                    let w2 = unsafe { *weight2.get_unchecked(s) };
+                    if best2 >= w2 {
+                        break;
+                    }
+                    let ds = unsafe { *dist.get_unchecked(s) };
+                    let sx = px + cx * ds;
+                    let sy = py + cy * ds;
+                    if sx < 0.0 || sy < 0.0 || sx >= wf || sy >= hf {
+                        break;
+                    }
+                    let ix = unsafe { sx.to_int_unchecked::<usize>() };
+                    let iy = unsafe { sy.to_int_unchecked::<usize>() };
+                    let dz = (65535.0 - unsafe { *depth.get_unchecked(iy * w + ix) } as f64) * inv - z0;
+                    if dz > 0.0 {
+                        let num = dz * dz;
+                        let occ2 = num / (num + unsafe { *dist2.get_unchecked(s) }) * w2;
+                        if occ2 > best2 {
+                            best2 = occ2;
+                        }
+                    }
+                }
+                sum += best2.sqrt();
+            }
+            let ao = 1.0 - sum / nd;
+            let v = (ao * 255.0 + 0.5).floor();
+            unsafe { *out.get_unchecked_mut(o_row + x) = if v <= 0.0 { 0 } else if v >= 255.0 { 255 } else { v.to_int_unchecked::<u8>() } };
+        }
+    }
+}

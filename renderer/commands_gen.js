@@ -3,6 +3,7 @@
 
 import * as loraPanel from "./editor/lora_panel.js";
 import { host } from "./editor/host.js";
+import { API_SIZES } from "./editor/host_util.js";
 import { MAX_LORAS } from "./editor/loras.js";
 import { CROP_FILLS, CROP_KEYS, EXTEND_FILLS, P, agentRefs, clampInt, cropValue, cropView, lorasFromCall, presetSummary, refsReport, settingRow, until } from "./commands_util.js";
 
@@ -78,11 +79,15 @@ export const GenCommandsPart = {
     },
     set_node_params: {
         destructive: true,
-        scope: "app", description: "The Inpaint Canvas node parameters every run uses: padding, target_size, feather, multiple_of.",
-        params: { padding: P.int("context pixels around the selection"), target_size: P.int("long side of the crop sent to the model, 0 = own size"), feather: P.int("stitch feather in pixels"), multiple_of: P.int("crop size rounding (64 for Flux / SDXL)") },
+        scope: "app", description: "The Inpaint Canvas node parameters every run uses: padding, target_size, feather, multiple_of; and api_size, the Generate tab's Highres fix for API runs (how far the crop is pushed up before it goes to a provider: max as big as the provider takes, x2 / x4 the crop at twice / four times its size, target the Target size, crop its own size; each capped at the provider's maximum). Every tab and every later run uses them, and they are kept in the settings; api_size changes the resolution and the bill of API runs.",
+        params: { padding: P.int("context pixels around the selection"), target_size: P.int("long side of the crop sent to the model, 0 = own size"), feather: P.int("stitch feather in pixels"), multiple_of: P.int("crop size rounding (64 for Flux / SDXL)"), api_size: P.enum("the Highres fix of API runs", API_SIZES.map(([id]) => id)) },
         async run(_, a) {
+            const ids = API_SIZES.map(([id]) => id);
+            const size = a.api_size != null && a.api_size !== "" ? String(a.api_size) : null;
+            if (size && !ids.includes(size)) throw new Error(`api_size must be ${ids.join(", ")}, not ${JSON.stringify(a.api_size)}: nothing changed`);
             for (const k of ["padding", "target_size", "feather", "multiple_of"]) if (a[k] != null) host.setNodeParam(k, Math.max(0, Math.round(+a[k] || 0)));
-            return { ...host.nodeParams };
+            if (size) host.setApiSize(size);
+            return { ...host.nodeParams, api_size: host.apiSize };
         },
     },
     set_settings: {

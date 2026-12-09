@@ -23,7 +23,8 @@
 //   openai/*     OpenAI images: prompt, image [data URLs], mask (RGBA PNG, transparent = repaint), size, quality ...
 //                -> data[0].b64_json
 //   vertexai/*   Gemini generateContent: contents[].parts (text, then a label part and inlineData per picture),
-//                generationConfig.imageConfig -> candidates[0].content.parts[].inlineData
+//                generationConfig.imageConfig (aspectRatio, imageSize 1K .. 8K, background on Nano Banana 3, the
+//                Router's vertexai/gemini-nano-banana-pro-3) -> candidates[0].content.parts[].inlineData
 //   bfl/*        FLUX.2: prompt, input_image .. input_image_9 (base64), width, height; FLUX.1 Fill: image, mask
 //                (base64, white = repaint) -> result.sample (a URL on Comfy storage). FLUX 3 Image (bfl/flux-3-image):
 //                BFL's own body (flux3.js: prompt, images [base64], aspect_ratio, resolution, safety_tolerance,
@@ -463,6 +464,10 @@ const DIALECTS = {
             if (aspect) imageConfig.aspectRatio = String(aspect);
             const size = setting(p, "image_size") || (req.kind === "text" ? tierFor(Math.max(req.width || 0, req.height || 0), o.tiers) : null);
             if (size) imageConfig.imageSize = String(size);
+            // only a variant with a Background row sends one (Nano Banana 3), as the schema's upper case: TRANSPARENT
+            // asks for a PNG with an alpha channel, auto sends nothing
+            const background = setting(p, "background");
+            if (background) imageConfig.background = String(background).toUpperCase();
             const generationConfig = { responseModalities: ["IMAGE"] };
             if (Object.keys(imageConfig).length) generationConfig.imageConfig = imageConfig;
             // only a variant with a Thinking row sends one, as the schema's upper-case enum (MINIMAL / MEDIUM / HIGH)

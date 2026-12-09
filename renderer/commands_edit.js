@@ -6,9 +6,60 @@ import { FILTERS } from "./editor/inpaint_filters.js";
 import { refusal } from "./editor/inpaint_status.js";
 import { canvasSizeRefusal } from "./editor/inpaint_sizelimit.js";
 import { RunCommandsPart } from "./commands_runs.js";
-import { P, SHOT_WHAT, TEXT_LINE_HEIGHT_TEXT, TEXT_SPACING_TEXT, checkParams, docName, filterStepLabel, findLayer, layerSummary, setFont, shotCanvas, textSpacing, touch, withExportPath, writeParams } from "./commands_util.js";
+import { P, SHOT_WHAT, TEXT_LINE_HEIGHT_TEXT, TEXT_SPACING_TEXT, checkParams, docName, fileFrom, filterStepLabel, findLayer, layerSummary, setFont, shotCanvas, textSpacing, touch, withExportPath, writeParams } from "./commands_util.js";
 
 /** @typedef {import("./commands.js").Command} Command */
+
+/** add_filter / set_filter's file params (item 38's load_filter_file), shared by both. */
+const FILE_PARAMS_FILTER = {
+    lut_path: P.str("a LUT layer: an absolute path of a .cube 3D LUT to load into it (one undo step of its own)"),
+    plate_path: P.str("a grain layer: an absolute path of a picture to load as its grain plate (one undo step of its own)"),
+    remove_plate: P.bool("a grain layer: remove its grain plate"),
+};
+
+/**
+ * Which of add_filter / set_filter's file params a call has, checked against the layer's type before anything changes:
+ * `{ lut, plate, removePlate }` (the paths), or throws.
+ * @param {string} type the filter type the layer has after the call
+ * @param {any} a
+ */
+function filterFileArgs(type, a) {
+    const str = (v) => (v != null && String(v).trim() ? String(v).trim() : null);
+    const lut = str(a.lut_path), plate = str(a.plate_path);
+    const removePlate = a.remove_plate === true || a.remove_plate === "true";
+    if (lut && type !== "lut") throw new Error(`lut_path is for a LUT layer (type "lut"), not "${type}"`);
+    if (lut && !/\.cube$/i.test(lut)) throw new Error(`${lut.split(/[\\/]/).pop()} is no .cube file`);
+    if ((plate || removePlate) && type !== "grain") throw new Error(`${plate ? "plate_path" : "remove_plate"} is for a grain layer (type "grain"), not "${type}"`);
+    if (plate && removePlate) throw new Error("plate_path and remove_plate together: pass one");
+    return { lut, plate, removePlate };
+}
+
+/**
+ * Load the files of `filterFileArgs` into the layer as the layer list's buttons do (loadLutFile / loadPlateFile, each an
+ * undo step Ctrl+Z waits for); refused with the status line's words when the file does not load. Returns the layer as
+ * it is afterwards (an undo meanwhile may have put a copy in its place).
+ */
+async function loadFilterFiles(ed, l, f) {
+    if (f.lut) {
+        const file = await fileFrom({ path: f.lut });
+        await ed.loadLutFile(l, file);
+        l = ed.liveLayer(l) || l;
+        if (!l.lut || l.lut.name !== file.name) throw new Error(ed.status || `${file.name} did not load`);
+    }
+    if (f.plate) {
+        const file = await fileFrom({ path: f.plate });
+        await ed.loadPlateFile(l, file);
+        l = ed.liveLayer(l) || l;
+        if (!l.plate || l.plate.name !== file.name) throw new Error(ed.status || `${file.name} did not load as the plate`);
+    }
+    if (f.removePlate && l.plate) ed.removePlate(l);
+    return l;
+}
+
+/** A filter layer's files for the answer: the LUT's name and size, the plate's name and size. */
+function fileView(l) {
+    return { ...(l.lut ? { lut: { name: l.lut.name, size: l.lut.size } } : {}), ...(l.plate ? { plate: { name: l.plate.name, w: l.plate.w, h: l.plate.h } } : {}) };
+}
 
 /** @satisfies {Record<string, Command>} */
 export const EditCommandsPart = {
@@ -54,12 +105,13 @@ export const EditCommandsPart = {
     },
     add_filter: {
         needsImage: true, description: "Add a non-destructive filter layer on top of the stack (see filter_types for types and params). A fill layer is one too: type \"fill\" (params color \"#rrggbb\") or \"gradient\" (shape linear / reflected / radial, from, to, from_opacity, to_opacity, angle, scale, x, y); it covers what is below, and set_layer's opacity, blend and a mask let the picture through. params.preset (a film stock of the grain, a colour filter of black-and-white film) sets the preset's values and names the layer as the layer list does; the other params are applied after it. Nothing is added when a parameter is refused.",
-        params: { type: P.str("filter type id", { default: "grain" }), params: P.obj("parameter values {key: value}"), name: P.str("layer name (default the type, or the preset's name)") },
+        params: { type: P.str("filter type id", { default: "grain" }), params: P.obj("parameter values {key: value}"), name: P.str("layer name (default the type, or the preset's name)"), ...FILE_PARAMS_FILTER },
         async run(ed, a) {
             const type = String(a.type || "grain");
             if (!FILTERS[type]) throw new Error(`unknown filter "${type}" (${Object.keys(FILTERS).join(", ")})`);
             if (FILTERS[type].ownPixels) throw new Error(`"${type}" is a Deep paint layer, not a filter to add`);
             const vals = a.params != null ? checkParams(type, a.params, { width: ed.width, height: ed.height }) : null;
+            const files = filterFileArgs(type, a);
             if (FILTERS[type]?.over && vals?.limit && vals.limit.source !== "depth") throw new Error("a fill layer takes a depth limit only");
             if (type === "relight") {
                 const hasDepth = !!(ed.maps && ed.maps.depth && (ed.maps.depth.data || ed.maps.depth.u16));
@@ -71,8 +123,14 @@ export const EditCommandsPart = {
             if (!l) throw new Error(ed.status);
             if (vals) writeParams(ed, l, vals);
             if (a.name) l.name = String(a.name);
+            let out = l;
+            if (files.lut || files.plate) {
+                try { out = await loadFilterFiles(ed, l, files); } catch (err) { touch(ed); throw new Error(`${l.name} was added without its file: ${String((err && err.message) || err)}`); }
+                // a LUT names the layer after its file (loadLutFile); a name the call gives stays the name
+                if (a.name) out.name = String(a.name);
+            }
             touch(ed);
-            return layerSummary(ed, l);
+            return { ...layerSummary(ed, out), ...fileView(out) };
         },
     },
     // Deep paint (docs/PLAN_SURFACE_PAINT.md SP5)
@@ -130,9 +188,9 @@ export const EditCommandsPart = {
     },
     set_filter: {
         description: "Change a filter layer's parameters (or its type), in one undo step as the layer list's controls make one. params.limit restricts where the filter acts (by depth, luma or colour; fill layers take depth only). params.preset (a film stock of the grain, a colour filter of black-and-white film) sets the preset's values and names the layer, then the other params are applied; a slider that is no offset on the preset turns it to custom when it changes the value (filter_types: offset). A new type starts from its defaults, then params. Nothing changes when a parameter is refused.",
-        params: { layer: P.layer("", { required: true }), type: P.str("new filter type id"), params: P.obj("parameter values {key: value}") },
+        params: { layer: P.layer("", { required: true }), type: P.str("new filter type id"), params: P.obj("parameter values {key: value}"), ...FILE_PARAMS_FILTER },
         async run(ed, a) {
-            const l = findLayer(ed, a.layer);
+            let l = findLayer(ed, a.layer);
             if (l.kind !== "filter") throw new Error(`${l.name} is not a filter layer`);
             const type = a.type != null && a.type !== "" ? String(a.type) : null;
             if (type && !FILTERS[type]) throw new Error(`unknown filter "${type}" (${Object.keys(FILTERS).join(", ")})`);
@@ -144,6 +202,8 @@ export const EditCommandsPart = {
             if (FILTERS[targetType]?.over && vals?.limit && vals.limit.source !== "depth") throw new Error("a fill layer takes a depth limit only");
             const keys = vals ? Object.keys(vals) : [];
             const retype = !!type && type !== l.filter;
+            const files = filterFileArgs(targetType, a);
+            if (files.removePlate && !l.plate && !retype) throw new Error(`${l.name} has no grain plate to remove`);
             if (retype && type === "relight") {
                 const hasDepth = !!(ed.maps && ed.maps.depth && (ed.maps.depth.data || ed.maps.depth.u16));
                 if (!hasDepth && ed.ensureDepthMap) {
@@ -154,8 +214,9 @@ export const EditCommandsPart = {
             if (retype) ed.setFilterType(l, type);
             else if (keys.length) ed.pushUndo({ kind: "filter", id: l.id, label: filterStepLabel(l.filter, keys) });
             if (keys.length) writeParams(ed, l, vals);
+            if (files.lut || files.plate || files.removePlate) l = await loadFilterFiles(ed, l, files);
             touch(ed);
-            return layerSummary(ed, l);
+            return { ...layerSummary(ed, l), ...fileView(l) };
         },
     },
 

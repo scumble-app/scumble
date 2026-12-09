@@ -32,7 +32,7 @@ const TAIL_OUTPUTS = ["box_prompt", "elements"];
 const PROMPT_SLOT = 7;
 // The box formats a ComfyUI recipe takes: FLUX 3's rows, which the Inpaint Canvas node writes into its box_prompt output
 // (boxes_rows.py), and MOSS-Image's JSON layout, which ComfyUI's MOSSImageLayoutPrompt writes from the node's elements
-const LOCAL_BOX_SCHEMAS = ["flux3", "moss"];
+const LOCAL_BOX_SCHEMAS = ["flux3", "moss", "ming"];
 const MOSS_LAYOUT = "MOSSImageLayoutPrompt";
 
 /** A canvas output's name by its slot in the backend's order (no names known: an API prompt). */
@@ -343,7 +343,7 @@ function comfyRefs(r) {
 
 /**
  * A ComfyUI recipe's `boxes` checked against its graph (LocalBoxes): an object with a `schema` the app sends ("flux3",
- * "moss") and an `input` "node|input" of a node other than the canvas whose value is a link to the canvas node's
+ * "moss", "ming": the node's ming_caption) and an `input` "node|input" of a node other than the canvas whose value is a link to the canvas node's
  * plain prompt (output 7) and that no Settings row writes, on an edit recipe; "moss" also a `layout`, the id of the
  * graph's MOSSImageLayoutPrompt node, whose element input no link fills (the run wires it). Answers `{ boxes }` (only
  * those keys) or `{ why }`.

@@ -272,12 +272,14 @@ export const RunCommandsPart = {
         description: "Relight the picture: edits an existing relight layer or adds a new one. Computes the 16-bit depth map first if missing. With route 'app' (a new layer's route; an edit without route keeps the layer's and renders nothing) acts as a live non-destructive filter layer with up to 4 lights (point, sun, spot) with customizable position, distance, intensity, Kelvin temperature, and diffusion. Generative routes ('magnific', 'fal-iclight', 'fal-bria', 'comfycloud', 'comfyui') re-render lighting through cloud or local diffusion models and land as a pixel layer with detail ratio transfer. Their model values (strength, style, preserve_details, interpolate on magnific; enable_hr_fix on fal-iclight; light_type on fal-bria; lora_strength, steps on comfycloud and comfyui; detail on all) are the Relight panel's for that route: stored on the layer, in the same undo step as the other values, a route that does not read one ignores it; the panel's remembered picks for new layers stay as they are.",
         params: {
             layer: P.layer("relight filter layer to edit (default adds a new one)", { default: null }),
-            lights: P.arr("array of up to 4 lights [{id, type, x, y, dist, intensity, color, diffusion, on, ...}]", { items: { type: "object" } }),
+            lights: P.arr("array of up to 4 lights [{id, type, x, y, dist, intensity, color, diffusion, on, ...}]; a spot takes aim [x, y], cone, edge and gobo: none, blinds, window, leaves, stripes, or layer with gobo_layer (a layer id: that layer's picture projected across the cone, white lets the light through, black and transparent stop it)", { items: { type: "object" } }),
             preset: P.str(`one of the Relight panel's light presets, its lights placed on this picture (not together with lights): ${LIGHT_PRESETS.map((p) => `${p.id} (${p.label})`).join(", ")}`, { enum: LIGHT_PRESETS.map((p) => p.id) }),
             original: P.num("original light strength 0..100 % (default 100)"),
             ambient: P.num("ambient light 0..100 % (default 15)"),
             depth_scale: P.num("depth scale 5..200 % (default 50)"),
             shadows: P.num("shadow strength 0..100 % (default 60)"),
+            perspective: P.bool("route 'app': place the picture and the lights in metres in front of the camera the surface maps measured (MoGe-2's points: surface_maps first); a new layer has it on when they are there. The shadows still come from the depth map's relief"),
+            ao: P.num("route 'app': Occlusion 0..100 %, the added light and the Ambient fill darkened where the depth map closes the picture in (creases, corners, the ground beside an object); a new layer starts at 50, a layer saved before it at 0"),
             surface: P.bool("route 'app': light the picture's own colour from Deep paint's surface maps (surface_maps) and keep its reflections, in place of the colour estimated from the depth map; a new layer has it on when the maps are there. Refused true without the maps"),
             route: P.str("relight route: 'app' (the in-app filter), 'magnific', 'fal-iclight', 'fal-bria', 'comfycloud' or 'comfyui' (a generative route renders now). Omitted: a new layer is 'app', an edited layer keeps its route and nothing renders"),
             prompt: P.str("additional prompt text for generative routes"),
@@ -323,6 +325,8 @@ export const RunCommandsPart = {
                 if (a.ambient !== undefined) raw.ambient = a.ambient;
                 if (a.depth_scale !== undefined) raw.depth_scale = a.depth_scale;
                 if (a.shadows !== undefined) raw.shadows = a.shadows;
+                if (a.ao !== undefined) raw.ao = a.ao;
+                if (a.perspective !== undefined) raw.perspective = a.perspective;
                 if (a.surface !== undefined) raw.surface = a.surface;
                 // a route goes in the same step as the values, and only when it changes (a render on the layer's own
                 // route pushes no empty step)
@@ -349,6 +353,8 @@ export const RunCommandsPart = {
                 if (a.ambient !== undefined) raw.ambient = a.ambient;
                 if (a.depth_scale !== undefined) raw.depth_scale = a.depth_scale;
                 if (a.shadows !== undefined) raw.shadows = a.shadows;
+                if (a.ao !== undefined) raw.ao = a.ao;
+                if (a.perspective !== undefined) raw.perspective = a.perspective;
                 if (a.surface !== undefined) raw.surface = a.surface;
                 const vals = Object.keys(raw).length ? checkParams("relight", raw, { width: ed.width, height: ed.height }) : {};
                 if (vals.lights) vals.lights = normalizeLights(raw.lights, { width: ed.width, height: ed.height });

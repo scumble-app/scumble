@@ -14,12 +14,13 @@
 // place in words (S3e: "Place a red scarf <red_scarf_1> at the top left.").
 //
 // Ideogram 4 (S5, `options.boxes: "ideogram4"`): the boxes become its JSON caption, the whole prompt (captionIdeogram4).
+// Ming Image (item 78, `options.boxes: "ming"`): its own JSON caption, the whole prompt (captionMing).
 "use strict";
 
 const { resolveMarkers, validRefName, REF_NAME_DEFAULT, TOKEN, MARKER_ANY } = require("./refs");
 
 /** The schemas this file writes rows for, by the variant's `options.boxes`. */
-const SCHEMAS = new Set(["flux3", "ideogram4"]);
+const SCHEMAS = new Set(["flux3", "ideogram4", "ming"]);
 
 /** The kinds a box may have. */
 const KINDS = new Set(["new", "keep", "move", "remove", "from"]);
@@ -32,6 +33,9 @@ const BOX_ID = /^(?!ref_image_[0-9]+$)[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*_[1-9][0
 
 /** The longest description a row carries (the renderer folds to the same). */
 const DESC_MAX = 400;
+
+/** Boxes per FLUX 3.1 request (its bounding_boxes field). */
+const FLUX31_MAX_BOXES = 32;
 
 /** The schema the variant declares for boxes (`options.boxes`), or null when the route takes none. */
 function schemaOf(req) {
@@ -334,9 +338,85 @@ function captionIdeogram4(req, lay) {
     return { prompt: JSON.stringify(caption), rows: elements, notes, params };
 }
 
+// Ming Image (item 78, `options.boxes: "ming"`): the boxes become Ming's own caption, the whole prompt. Its shape is the
+// one Comfy's templates write (image_ming_image_01_design_image_edit's "Ideogram JSON to Ming Caption" subgraph, and the
+// system prompt of image_ming_image_01_design_t2i's upsampler, read 2026-11-28): { canvas_settings: { aspect_ratio,
+// ambient_lighting, image_style }, layers: [...] }, the layers from the background to the topmost, each { description,
+// coordinates: "cx: 0.500, cy: 0.500, w: 1.000, h: 1.000" (fractions of the frame, the box's centre and size),
+// hierarchy_and_relation, color_specs: [hex colours] }. The first layer is the whole canvas with the prompt as its
+// description, as the template's base layer; a Text box's layer opens with `Text layer reading "<words>". `. The
+// template's aspect ratio reads "3:4, 896 × 1152 px" (gcd-reduced). Lighting, style and colours are the template's
+// Ideogram JSON fields, which Scumble has no rows for: empty. Never run live.
+
+/** The kinds Ming's caption places: as Ideogram 4's (New and Text, Keep on an edit). */
+const placesMing = placesIdeogram4;
+
+/** The greatest common divisor of two whole numbers above 0. */
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+
+/** A rectangle in fractions ([l, t, r, b]) as Ming's coordinates string, held inside the frame. */
+function coordsMing(rect) {
+    const c = (v) => Math.max(0, Math.min(1, v));
+    const l = c(rect[0]), t = c(rect[1]), r = c(rect[2]), b = c(rect[3]);
+    const f = (v) => v.toFixed(3);
+    return `cx: ${f((l + r) / 2)}, cy: ${f((t + b) / 2)}, w: ${f(r - l)}, h: ${f(b - t)}`;
+}
+
+/** "3:4, 896 × 1152 px" for a frame of `w` x `h`, or "" when the request gives no size. */
+function aspectMing(w, h) {
+    const W = Math.round(+w), H = Math.round(+h);
+    if (!(W > 0 && H > 0)) return "";
+    const g = gcd(W, H);
+    return `${W / g}:${H / g}, ${W} ${String.fromCharCode(0xd7)} ${H} px`;
+}
+
+/** One layer of the caption for a box it places: a Text box with its words first, a Keep box at its source. */
+function layerMing(req, lay, b) {
+    const desc = resolved(req, lay, b, b.desc);
+    const words = b.kind === "new" && b.text != null ? `Text layer reading "${clean(b, fold(b.text), "text")}". ` : "";
+    return { description: `${words}${desc}`.trim(), coordinates: coordsMing(b.kind === "keep" ? b.src : b.rect), hierarchy_and_relation: "Sits above the layers listed before it.", color_specs: [] };
+}
+
+/**
+ * Ming Image's caption of a request's boxes: { prompt, rows, notes, params }. The prompt (markers already names) is the
+ * base layer's description; the boxes it places are the layers above it, in the order sent. The boxes it cannot place
+ * are named in one note; a Keep box without a description is left out (an empty layer says nothing to the model). No
+ * layer left: the prompt goes as written, rows empty. While the caption goes, the variant's `boxParams` (the text route's
+ * switch of Comfy's prompt upsampler, "80:76|switch": false) replace the request's values: an upsampler rewrites the
+ * prompt, the caption with it.
+ */
+function captionMing(req, lay) {
+    const boxes = checkBoxes(req.boxes);
+    const text = req.kind === "text";
+    const left = boxes.filter((b) => !placesMing(b, text));
+    const blank = boxes.filter((b) => placesMing(b, text) && b.kind === "keep" && !fold(b.desc));
+    const placed = boxes.filter((b) => placesMing(b, text) && !blank.includes(b));
+    const notes = [];
+    if (left.length) {
+        const which = left.map((b) => `${b.id} (${b.kind === "from" ? "From reference" : b.kind.charAt(0).toUpperCase() + b.kind.slice(1)})`).join(", ");
+        notes.push(`${left.length === 1 ? "Box" : "Boxes"} ${which} ${left.length === 1 ? "was" : "were"} not sent: Ming Image places New and Text boxes${text ? " on a new image" : " and Keep boxes"} only.`);
+    }
+    if (blank.length) notes.push(`${blank.length === 1 ? "Keep box" : "Keep boxes"} ${blank.map((b) => b.id).join(", ")} ${blank.length === 1 ? "was" : "were"} not sent: Ming Image's caption describes every layer, and ${blank.length === 1 ? "it has" : "they have"} no description.`);
+    const layers = placed.map((b) => layerMing(req, lay, b));
+    if (!layers.length) return { prompt: req.prompt, rows: [], notes, params: null };
+    const bare = placed.filter((b) => b.kind === "new" && b.text == null && !fold(b.desc)).map((b) => b.id);
+    if (bare.length) notes.push(`${bare.length === 1 ? "Box" : "Boxes"} ${bare.join(", ")} went without a description: the model guesses what goes there.`);
+    const high = String(req.prompt == null ? "" : req.prompt).replace(/\s+/g, " ").trim();
+    if (!high) notes.push("The prompt is empty: Ming Image takes it as the whole picture's description, so only the boxes say what to draw.");
+    const base = { description: high, coordinates: "cx: 0.500, cy: 0.500, w: 1.000, h: 1.000", hierarchy_and_relation: "Base layer: fills the whole canvas, behind every other layer.", color_specs: [] };
+    const caption = { canvas_settings: { aspect_ratio: aspectMing(req.width, req.height), ambient_lighting: "", image_style: "" }, layers: [base, ...layers] };
+    const off = req.options && req.options.boxParams && typeof req.options.boxParams === "object" ? req.options.boxParams : null;
+    let params = null;
+    if (off && Object.keys(off).length) {
+        params = { ...off };
+        notes.push("Comfy's prompt upsampler was switched off for this run: it would rewrite the boxes' caption.");
+    }
+    return { prompt: JSON.stringify(caption), rows: layers, notes, params };
+}
+
 /**
  * The prompt a request goes out with when its variant takes boxes: for FLUX 3 the instruction, a space and the JSON
- * rows; for Ideogram 4 its JSON caption (captionIdeogram4). Returns { prompt, rows, notes, params } (`params`: values
+ * rows; for Ideogram 4 its JSON caption (captionIdeogram4), for Ming Image its own (captionMing). Returns { prompt, rows, notes, params } (`params`: values
  * that replace the request's own while the boxes go, or null). Called by index.js after resolveNames (the markers
  * already names in `req.prompt`) and only when `req.boxes` holds something; a route without a schema does not get here
  * (index.js drops the boxes with a note).
@@ -344,6 +424,7 @@ function captionIdeogram4(req, lay) {
 function applyBoxes(req, lay) {
     const schema = schemaOf(req);
     if (schema === "ideogram4") return captionIdeogram4(req, lay);
+    if (schema === "ming") return captionMing(req, lay);
     if (schema !== "flux3") throw new Error(`Boxes: no row format for "${String(schema)}": nothing was sent.`);
     const boxes = checkBoxes(req.boxes);
     const rows = rowsFlux3(req, lay);
@@ -351,7 +432,27 @@ function applyBoxes(req, lay) {
     // a New box without a description leaves the model to guess what goes there (the panel warns of it before)
     const bare = rows.filter((r, i) => boxes[i].kind === "new" && !r.desc).map((r) => r.id);
     const notes = bare.length ? [`${bare.length === 1 ? "Box" : "Boxes"} ${bare.join(", ")} went without a description: the model guesses what goes there.`] : [];
+    // FLUX 3.1 takes the rows in a field of its own (bounding_boxes); the prompt keeps the caption's sentences
+    if (req.options && req.options.schema === "flux31") return { prompt, rows, notes, params: null, field: rowsFlux31(rows) };
     return { prompt: `${prompt} ${JSON.stringify(rows)}`, rows, notes, params: null };
 }
 
-module.exports = { SCHEMAS, KINDS, BOX_ID, DESC_MAX, schemaOf, checkBoxes, grid, frameName, pictureName, rowsFlux3, instructionFlux3, captionFlux3, captionIdeogram4, whereWords, wayWords, applyBoxes, namesReferences, _descOf: descOf };
+/**
+ * FLUX 3.1's `bounding_boxes` from the FLUX 3 rows (docs.bfl.ml/flux_3_1/flux31_image_bounding_boxes, read 2026-12-04):
+ * the same [y_min, x_min, y_max, x_max] boxes in 0..1 instead of the 0 to 1000 grid; a new object is from "target" with
+ * no src_bbox (sending both answers 422), a removed one keeps tgt_bbox null; at most 32 boxes.
+ */
+function rowsFlux31(rows) {
+    if (rows.length > FLUX31_MAX_BOXES) throw new Error(`FLUX 3.1 Image takes at most ${FLUX31_MAX_BOXES} boxes; this run has ${rows.length}: nothing was sent.`);
+    const f = (g) => (g == null ? null : g.map((v) => v / 1000));
+    return rows.map((r) => {
+        const out = { id: r.id };
+        if ("bbox" in r) out.bbox = f(r.bbox);
+        else if (r.from == null) { out.from = "target"; out.tgt_bbox = f(r.tgt_bbox); }
+        else { out.from = r.from; out.src_bbox = f(r.src_bbox); out.tgt_bbox = f(r.tgt_bbox); }
+        if (r.desc) out.desc = r.desc;
+        return out;
+    });
+}
+
+module.exports = { SCHEMAS, KINDS, BOX_ID, DESC_MAX, schemaOf, checkBoxes, grid, frameName, pictureName, rowsFlux3, instructionFlux3, captionFlux3, captionIdeogram4, captionMing, whereWords, wayWords, applyBoxes, rowsFlux31, FLUX31_MAX_BOXES, namesReferences, _descOf: descOf };

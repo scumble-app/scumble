@@ -94,6 +94,11 @@ const EXPECT = {
     "minimax_h3_image_local/prompt": ["unet", ["ks.model"]],
     // MOSS-Image Edit (LR6): the declared source is the recipe's edit LoRA, so the rows stack after it, before the SLG
     "moss_image_edit_local/prompt": ["lora", ["slg.model"]],
+    // Ming Image Design (item 78): the rows after the UNETLoader, before the attention backend
+    "ming_image_local/prompt": ["unet", ["attn.model"]],
+    "ming_image_edit_local/prompt": ["unet", ["attn.model"]],
+    "cloud_ming_image/comfycloud": ["80:1", ["80:68.model"]],
+    "cloud_ming_image/comfycloud.text": ["80:1", ["80:68.model"]],
     "qwen_image_edit_2_1_local/prompt": ["unet", ["cache.model"]],
     "qwen_image_edit_2_1_turbo_local/prompt": ["unet", ["cache.model"]],
     "relight_qwen_local/prompt": ["unet", ["lora_relight.model"]],
@@ -511,6 +516,8 @@ async function main() {
             "minimax_h3_image_local/prompt": "minimax_h3_image", "p_h3_image_local/prompt": "p_h3_image", "cloud_p_h3_image/comfycloud": "p_h3_image", "cloud_p_h3_image/comfycloud.text": "p_h3_image",
             "fibo2_edit_turbo_local/prompt": null,
             "cloud_moss_image_edit/comfycloud": "moss_image", "cloud_moss_image_edit/comfycloud.text": "moss_image",
+            // Ming Image: its encoder type is qwen_image in Comfy's templates; the model files and the edit encoder say Ming
+            "ming_image_local/prompt": "ming_image", "ming_image_edit_local/prompt": "ming_image", "cloud_ming_image/comfycloud": "ming_image", "cloud_ming_image/comfycloud.text": "ming_image",
         };
         const rf = {};
         for (const r of listed) for (const [route, g, rr] of graphsOf(r, true)) rf[`${r.id}/${route}`] = L.recipeFamily(route === "prompt" ? r : { loras: rr.loras, options: { graph: g } });

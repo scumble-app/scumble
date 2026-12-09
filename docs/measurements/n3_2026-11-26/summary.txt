@@ -1,0 +1,3 @@
+exportperf:15000x10000,--filter=relight rc=0 19s 
+perf:15000x10000,--filter=relight rc=0 89s 
+ALL PASS

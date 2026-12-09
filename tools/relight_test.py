@@ -1754,6 +1754,123 @@ JS = r"""
     }
     glVsCpu("w2: sun at the centre with dist 0, GL vs CPU", "relight", w2Base, { lights: [centreSun], original: 100, ambient: 10, shadows: 0 }, infoV, { max: 2, over2Pct: 0.2, mean: 1.0 });
 
+    // Case ao (phase 2): horizon AO. A new relight layer starts at Occlusion 50, the GL and CPU twins agree with the AO
+    // map on, the low side of the depth step (closed in by the high side) gets darker with it and the open far right
+    // stays as it was; the editor makes the map on the pool for the layer's relief and the depth map
+    {
+        const added = await commands.run("add_filter", { type: "relight" });
+        const fxN = ed.layers.find((l) => l.id === added.id);
+        check("ao: a new relight layer starts with the Occlusion at 50", !!fxN && fxN.params.ao === 50, fxN && fxN.params.ao);
+        if (fxN) await commands.run("remove_layer", { layer: fxN.id });
+
+        const aoLight = { id: "light_1", type: "point", x: 300, y: 200, dist: -40, intensity: 120, color: 5500, diffusion: 20, range: 80, on: true };
+        const paramsAo = { lights: [aoLight], original: 100, ambient: 10, shadows: 0, ao: 100 };
+        const aoMap = RL.computeRelightAo(ed.maps.depth, 50);
+        const infoAo = { ...infoV, relight: { ...(fx._relight || {}), ao: aoMap } };
+        // max 3: the GPU filters the 8-bit AO texture bilinearly in fixed point (measured 3 on 0.16 % of the pixels, at
+        // the depth step, where the snap mixes the two sides; 2026-11-26)
+        glVsCpu("ao: occlusion GL vs CPU", "relight", base, paramsAo, infoAo, { max: 3, over2Pct: 0.2, mean: 1.0 });
+        const cpuAo = F.applyFilter("relight", base, paramsAo, { ...infoAo, cpu: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        const cpuNo = F.applyFilter("relight", base, { ...paramsAo, ao: 0 }, { ...infoAo, cpu: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        const at = (d, x, y) => d[(y * W + x) * 4];
+        notes.ao = { lowSide: [at(cpuAo, 306, 200), at(cpuNo, 306, 200)], farRight: [at(cpuAo, 560, 200), at(cpuNo, 560, 200)], mapFloor: aoMap.data[(50 * aoMap.w + 76) * 4] };
+        check("ao: the low side of the step is darker with the Occlusion", at(cpuAo, 306, 200) < at(cpuNo, 306, 200), notes.ao);
+        check("ao: the open far right is as without", at(cpuAo, 560, 200) === at(cpuNo, 560, 200), notes.ao);
+
+        // the editor's own map: made on the pool for the layer's relief, keyed to the depth map
+        const keep = { ...fx.params };
+        fx.params = { ...fx.params, lights: [aoLight], ao: 60 };
+        ed.markFilterChanged(fx);
+        ed.renderLayers();
+        ed.draw();
+        await settle(ed);
+        const made = fx._relight && fx._relight.ao;
+        check("ao: the editor made the AO map for the layer", !!made && made.key === RL.relightAoKey(ed.maps.depth, RL.relightDepthScale(fx.params)) && made.w === Mw && made.h === Mh,
+            made ? { key: made.key, w: made.w, h: made.h } : null);
+        check("ao: the editor's map is the pure function's", !!made && made.data.length === aoMap.data.length && made.data.every((v, i) => v === aoMap.data[i]));
+        fx.params = keep;
+        ed.markFilterChanged(fx);
+        await settle(ed);
+    }
+
+    // Case gl (phase 2): a gobo from a layer. A spot aimed straight at the picture projects a layer (the whole picture
+    // of it, across the cone) white on its left half and empty on the right: the beam is bright where the layer is white and down to 5 % where it is empty, GL and
+    // CPU agree with the atlas, and painting the empty part white lights it there too (the pass is made again)
+    {
+        const keep = { ...fx.params };
+        const G = await commands.run("add_paint_layer", { name: "Gobo pattern" });
+        await commands.run("draw_shape", { kind: "rectangle", x: 0, y: 0, w: 300, h: H, fill_color: "#ffffff", layer: G.id });   // the picture's left half: the beam's left half (a slide in a projector)
+        await commands.run("set_layer", { layer: G.id, visible: false });
+        const spot = { id: "light_1", type: "spot", x: 150, y: 200, dist: -60, intensity: 150, color: 5500, diffusion: 0, cone: 30, edge: 10, range: 200, aim: [150, 200], gobo: "layer", gobo_layer: G.id, on: true };
+        const norm = RL.normalizeLights([spot], { width: W, height: H })[0];
+        check("gl: normalizeLights keeps the gobo's layer", norm.gobo === "layer" && norm.gobo_layer === G.id, norm);
+        check("gl: a layer gobo without a layer is no gobo", RL.normalizeLights([{ ...spot, gobo_layer: "" }])[0].gobo === "none");
+        fx.params = { ...fx.params, lights: [norm], original: 100, ambient: 10, shadows: 0, ao: 0 };
+        ed.markFilterChanged(fx);
+        ed.renderLayers();
+        ed.draw();
+        await settle(ed);
+        const atlas = fx._relight && fx._relight.gobo;
+        check("gl: the atlas holds the spot's cell", !!atlas && atlas.cells[0] === true && atlas.cells[1] === false && atlas.w === 2 * RL.RELIGHT_GOBO_CELL, atlas ? atlas.cells : null);
+        const flat1 = ed.flattenToCanvas({ forRun: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        const at = (d, x, y) => d[(y * W + x) * 4];
+        notes.gobo = { white: at(flat1, 120, 200), empty: at(flat1, 180, 200), plain: pxBase[(200 * W + 180) * 4] };
+        check("gl: the beam is bright where the layer is white", at(flat1, 120, 200) > pxBase[(200 * W + 120) * 4] + 20, notes.gobo);
+        check("gl: and nearly only the picture where the layer is empty", at(flat1, 180, 200) < at(flat1, 120, 200) - 15, notes.gobo);
+        const infoG = { ...ed.filterInfo(fx, { scale: 1, origin: [0, 0], full: [W, H], forRun: true }), maps: ed.maps, relight: fx._relight };
+        glVsCpu("gl: layer gobo GL vs CPU", "relight", base, fx.params, infoG, { max: 2, over2Pct: 0.2, mean: 1.0 });
+        // the gobo's layer changes: the empty part painted white, the beam lights it too
+        await commands.run("draw_shape", { kind: "rectangle", x: 300, y: 0, w: 300, h: H, fill_color: "#ffffff", layer: G.id });
+        await settle(ed);
+        const flat2 = ed.flattenToCanvas({ forRun: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        notes.gobo.after = at(flat2, 180, 200);
+        check("gl: a change of the gobo's layer reaches the light", Math.abs(at(flat2, 180, 200) - at(flat2, 120, 200)) <= 3 && at(flat2, 180, 200) > at(flat1, 180, 200) + 15, notes.gobo);
+        await commands.run("remove_layer", { layer: G.id });
+        await settle(ed);
+        const flat3 = ed.flattenToCanvas({ forRun: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        check("gl: with its layer removed the spot shines without a pattern", !(fx._relight && fx._relight.gobo) && Math.abs(at(flat3, 180, 200) - at(flat3, 120, 200)) <= 3);
+        fx.params = keep;
+        ed.markFilterChanged(fx);
+        await settle(ed);
+    }
+
+    // Case pp (phase 2): perspective. With a point map of a known camera in the document (the depth step's near left at
+    // 2 m, its far right at 6 m), a new relight layer starts in perspective, GL and CPU agree, and a light near the
+    // camera lights the near left more than the far right, more than the relief seen from above does
+    {
+        const { packPoints } = await import("./editor/inpaint_surface.js");
+        const pw = Mw, ph = Mh, f = 120;
+        const pts = new Float32Array(pw * ph * 3), mask = new Float32Array(pw * ph).fill(1);
+        for (let v = 0; v < ph; v++) for (let u = 0; u < pw; u++) {
+            const Z = u < 75 ? 2 : 6, i = v * pw + u;
+            pts[3 * i] = (u + 0.5 - pw / 2) * Z / f; pts[3 * i + 1] = (v + 0.5 - ph / 2) * Z / f; pts[3 * i + 2] = Z;
+        }
+        const pk = packPoints(pts, mask, pw, ph);
+        const pointsMap = makeMap("points", pw, ph, pk.data, [W, 0, 0, H, 0, 0], { frame: "camera", ...pk.meta }, null, "rgb16");
+        check("pp: the point map installed", (await ed.setMap("points", pointsMap, { label: "Surface maps" })) === true && !!(ed.maps && ed.maps.points));
+        const cam = RL.relightCamera(ed.maps.depth, ed.maps.points);
+        check("pp: the camera is fitted from the gate's maps", !!cam, cam);
+        notes.pp = cam ? { alpha: cam.alpha, beta: cam.beta, F: cam.F, S: cam.S, zNear: RL.cameraZ(cam, 10000 / 65535), zFar: RL.cameraZ(cam, 50000 / 65535) } : null;
+
+        const added = await commands.run("add_filter", { type: "relight" });
+        const fxN = ed.layers.find((l) => l.id === added.id);
+        check("pp: a new relight layer starts in perspective when the points are there", !!fxN && fxN.params.perspective === true, fxN && fxN.params.perspective);
+        if (fxN) await commands.run("remove_layer", { layer: fxN.id });
+
+        const light = { id: "light_1", type: "point", x: 300, y: 200, dist: -80, intensity: 120, color: 5500, diffusion: 30, range: 60, specular: 40, on: true };
+        const pP = { lights: [light], original: 100, ambient: 10, shadows: 0, ao: 0, perspective: true };
+        const infoP = { ...ed.filterInfo(fx, { scale: 1, origin: [0, 0], full: [W, H], forRun: true }), maps: ed.maps, relight: fx._relight };
+        glVsCpu("pp: perspective GL vs CPU", "relight", base, pP, infoP, { max: 2, over2Pct: 0.2, mean: 1.0 });
+        const cpuP = F.applyFilter("relight", base, pP, { ...infoP, cpu: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        const cpuO = F.applyFilter("relight", base, { ...pP, perspective: false }, { ...infoP, cpu: true }).getContext("2d").getImageData(0, 0, W, H).data;
+        const at = (d, x, y) => d[(y * W + x) * 4];
+        notes.pp.lit = { persp: [at(cpuP, 240, 200), at(cpuP, 360, 200)], above: [at(cpuO, 240, 200), at(cpuO, 360, 200)] };
+        check("pp: in perspective the near left is lit more than the far right", at(cpuP, 240, 200) - at(cpuP, 360, 200) > 10, notes.pp.lit);
+        check("pp: more than from above", at(cpuP, 240, 200) - at(cpuP, 360, 200) > at(cpuO, 240, 200) - at(cpuO, 360, 200), notes.pp.lit);
+        await ed.setMap("points", null, { label: "Surface maps" });
+        check("pp: the point map removed again", !(ed.maps && ed.maps.points));
+    }
+
     // Case sh (the user, 2026-10-13): the highlight shoulder. A strong light on a bright gradient rolls off towards white
     // in both twins instead of a plateau at 255 (at 8213449 the picture plus the light clipped hard: 113,988 of the
     // 240,000 pixels at 255; with the shoulder none, the brightest 254).

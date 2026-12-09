@@ -417,6 +417,7 @@ export const FAMILIES = {
     qwen_image: { label: "Qwen Image (Edit 2509 / 2511)" },
     qwen_image_2_1: { label: "Qwen Image 2.1" },
     moss_image: { label: "MOSS-Image" },
+    ming_image: { label: "Ming Image" },
     z_image: { label: "Z-Image" },
     ideogram4: { label: "Ideogram 4" },
     p_h3_image: { label: "P-H3-Image" },
@@ -569,6 +570,7 @@ function metaFamily(v) {
     if (/qwen.*2[._]1/.test(s)) return "qwen_image_2_1";
     if (/qwen/.test(s)) return "qwen_image";
     if (/moss/.test(s)) return "moss_image";
+    if (/ming[._-]?image/.test(s)) return "ming_image";
     if (/z[._-]?image|zimage/.test(s)) return "z_image";
     if (/ideogram/.test(s)) return "ideogram4";
     return null;
@@ -609,7 +611,9 @@ const CLIP_FAMILY = { flux2: "flux2", flux3: "flux3", moss_image: "moss_image", 
  * The base model a recipe's LoRAs must fit: its declared `loras.family` (a Comfy Cloud variant's, passed as `{ loras }`
  * by LR5), else its graph's text encoder: the CLIPLoader `type` (`flux3`, `moss_image`, `lumina2` -> Z-Image ...;
  * `qwen_image` with a QwenImage21Cache in the graph -> Qwen Image 2.1; `flux2` refined by the model file the graph
- * loads, "klein" + "9b" / "4b" or "dev"), DualCLIPLoader's `flux` -> FLUX.1; null when it says nothing (a checkpoint
+ * loads, "klein" + "9b" / "4b" or "dev"), DualCLIPLoader's `flux` -> FLUX.1; Ming Image by its edit encoder or a ming_image
+ * model file (Comfy's templates load its Ling encoder with type qwen_image, which ComfyUI does not read for it); null
+ * when it says nothing (a checkpoint
  * loader, `stable_diffusion`) or the recipe takes no LoRAs.
  * @param {any} r a recipe (`loras`, `prompt`), or a Comfy Cloud graph's `{ loras, options: { graph } }`
  * @returns {string | null}
@@ -621,6 +625,7 @@ export function recipeFamily(r) {
     const g = r && (r.prompt || (r.options && r.options.graph));
     if (!g || typeof g !== "object") return null;
     const nodes = Object.values(g).filter((n) => n && typeof n === "object" && typeof n.class_type === "string");
+    if (nodes.some((x) => x.class_type === "TextEncodeMingImageEdit" || /ming_image/i.test(String((x.inputs && (x.inputs.unet_name || x.inputs.clip_name)) || "")))) return "ming_image";
     for (const n of nodes) {
         const t = String((n.inputs && n.inputs.type) || "").toLowerCase();
         let fam = null;

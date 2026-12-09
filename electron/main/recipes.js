@@ -219,7 +219,9 @@ const { cloudMark, detach, detectRoles, fromCloudGraph, fromGraph, fromPrompt, h
  * Inpaint Canvas node's box_prompt output writes FLUX 3's rows, and a run sending boxes takes `input` from box_prompt
  * instead (host.queueGenerate). "moss": `layout` names the graph's MOSSImageLayoutPrompt node (ComfyUI 0.42's own, which
  * writes MOSS-Image's JSON layout from core bounding-box elements in the picture's pixels); a run sending boxes wires
- * its element input to the canvas node's elements output and takes `input` from it (comfyprompt.wireBoxPrompt).
+ * its element input to the canvas node's elements output and takes `input` from it (comfyprompt.wireBoxPrompt). "ming":
+ * the node's ming_caption output (0.4.2, item 78) writes Ming Image's JSON caption, and a run sending boxes takes
+ * `input` from it.
  *
  * @typedef {Object} LocalBoxes
  * @property {string} schema

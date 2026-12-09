@@ -241,6 +241,28 @@ async function main() {
             C.resolveMarkers("the hat of {@ref:0}", fbOne.pictures, fbSpec.name).text === "the hat of <image_2>" && C.resolveMarkers("put {@ref:1} here, keep {@ref:0}", fbOrig.pictures, fbSpec.name).text === "put <image_3> here, keep <image_2>"
             && fbOrig.kept === 2 && fbOrig.drops === 1 && fbOrig.pictures[1].field === "encode.images.image_2", short({ one: fbOne.pictures, orig: fbOrig.pictures, kept: fbOrig.kept }));
         check("Fibo 2.0 Edit Turbo: the recipe's own graph was not touched", eq(FBE.prompt, rawFile("fibo2_edit_turbo_local.json").prompt));
+        // Ming Image Design Edit (item 78): one TextEncodeMingImageEdit over the scale nodes, 1-based images.image_1..4
+        // numbered by rank, a plain "image {n}" (the node writes a picture block ahead of the text, no name)
+        const [MGE, mgWarn] = shipped("ming_image_edit_local.json");
+        const mgSpec = C.comfyRefSpec(MGE);
+        const mgTrim = range(1, 4).map((k) => ({ node: "pos", input: `images.image_${k}`, batch: k - 1 }));
+        check("Ming Image Design Edit: image {n}, 4 slots, not a guess, the trim images.image_1..4 reading batches 0..3, read without a warning",
+            eq(MGE.refs, { name: "image {n}", slots: 4 }) && mgSpec.name === "image {n}" && mgSpec.slots === 4 && mgSpec.guess === false && eq(mgSpec.trim, mgTrim) && !mgWarn.length, short({ ...mgSpec, trim: mgSpec.trim && mgSpec.trim.length, warned: mgWarn }));
+        const mgSlots = C.comfySlots(MGE.prompt, MGE.canvas);
+        check("Ming Image Design Edit: comfySlots numbers the four inputs by rank (the batch + 1), class TextEncodeMingImageEdit, through the scale nodes",
+            mgSlots.length === 4 && mgSlots.every((s) => s.cls === "TextEncodeMingImageEdit" && s.node === "pos" && s.num === s.batch + 1 && s.input === `images.image_${s.num}`), short(mgSlots));
+        const mgBare = clone(MGE);
+        delete mgBare.refs;
+        check("Ming Image Design Edit without refs: the identity trace derives the same spec from the class", eq(C.comfyRefSpec(mgBare), mgSpec));
+        const mg1 = clone(MGE.prompt), mg1Removed = C.trimSlots(mg1, mgSpec, 1);
+        const mg3 = clone(MGE.prompt), mg3Removed = C.trimSlots(mg3, mgSpec, 3);
+        check("Ming Image Design Edit: trimSlots leaves out the slots past the batch, never image_1",
+            eq(mg1Removed, [2, 3, 4].map((k) => `pos.images.image_${k}`)) && eq(mg3Removed, ["pos.images.image_4"]) && eq(mg1.pos.inputs["images.image_1"], ["scale0", 0]) && eq(mg3.pos.inputs["images.image_3"], ["scale2", 0]), short({ mg1Removed, mg3Removed }));
+        const mgOrig = C.comfyLayout(mgSpec, { hasSelection: true, fill: "green", withOriginal: true, refine: false, count: 3 });
+        check("Ming Image Design Edit: after the Original (image 2) the first reference is image 3; three references with the Original keep two",
+            C.resolveMarkers("put {@ref:1} here, keep {@ref:0}", mgOrig.pictures, mgSpec.name).text === "put image 3 here, keep image 2" && mgOrig.kept === 2 && mgOrig.drops === 1 && mgOrig.pictures[1].field === "pos.images.image_2",
+            short({ orig: mgOrig.pictures, kept: mgOrig.kept }));
+        check("Ming Image Design Edit: the recipe's own graph was not touched", eq(MGE.prompt, rawFile("ming_image_edit_local.json").prompt));
 
         const before = JSON.stringify(QWEN) + JSON.stringify(KLEIN);
         C.comfyRefSpec(QWEN); C.comfyRefSpec(KLEIN);

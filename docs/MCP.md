@@ -246,7 +246,9 @@ the server sends `tools/list_changed`. `ping` adds `mcp: {mode, pid}` with mode 
 flags on the command's own definition (`readOnly` / `destructive` in `renderer/commands.js`, and
 in a plugin's `scumble.commands.register`; `list_commands` and `docs/COMMANDS.md` show them).
 Read-only: `ping`, the `list_*` commands, `status`, `get_state`, `filter_types`, `screenshot`,
-`read_log`, `film_looks`, `glb_info`, `ailabel_info`, `boxes_list`, `boxes_check`, `sample_mean_color`.
+`read_log`, `film_looks`, `glb_info`, `ailabel_info`, `boxes_list`, `boxes_check`, `sample_mean_color`,
+`crop_info`, `probe_comfy`, `read_manual`, `read_pixels`, `get_recipe` (`list_fonts` is not: with a `path` it imports a
+font file).
 Destructive (the call can lose something: a document, a layer, layers merged or flattened, a crop,
 a file written over without asking, the recipe or its settings, an undo or redo step):
 `close_document`, `new_canvas`, `load_image`, `generate_new`, `remove_layer`, `merge_down`,
@@ -421,6 +423,36 @@ values, the layer named after it; a slider that is no offset on the preset, `fil
 turns it to custom when it changes the value), refuse a bad value before anything changes, and
 `set_filter` is one undo step of its own; `filter_types` gives each option `{id, label, group}`.
 
+**What a run sends, the pixels, the manual and the setup** (item 38, `docs/PLAN_MCP_COMMANDS.md`). `crop_info` reports
+what the next Generate sends, as the Generate tab's Info rows say it (`rows`), and as data: the selection, the crop
+with its context, the edge, the result input and, for an API recipe, `api_frame` (the frame the provider gets).
+`read_pixels` reads the picture as it exports, or one `layer` alone: at `x`, `y` its RGBA and hex; over a `box`
+(default the selection's bounds, else the whole picture) the mean, min and max per channel, the pixels as hex when
+the box holds at most 1024, a 256-bin `histogram` on request; a box over 4 MP is read at a `scale`. `read_manual` lists
+the manual's chapters, returns one by slug or title as plain text, or the chapters holding every word of a `query`
+with their matching lines. `get_recipe` gives one recipe in full (its graph, Settings rows, needed nodes, provider
+variants; the saved UI workflow only with `workflow`). `list_providers` names the API providers with `key` true or
+false only (never the key or its last characters), `stale`, `key_url`, `balance` and `shares_key`. `probe_comfy` is
+*Settings › ComfyUI › Test* without the dialog: the configured server's version, answer time, GPUs and free VRAM, the
+queue, the node pack and each local recipe's missing model files (GET requests only; the URL comes back without
+credentials). `list_fonts` lists the families `add_text` takes, and with `path` imports a font file first.
+`import_recipe` keeps a recipe or workflow file from a `path` as a user recipe, as *File › Import Workflow as Recipe*
+does (with `select` it becomes every tab's recipe). `add_filter` and `set_filter` take `lut_path` (a .cube into a LUT
+layer), `plate_path` (a picture as a grain layer's plate) and `remove_plate`, each file an undo step of its own; the
+layer's type is checked before anything changes. `set_node_params` takes `api_size`, the Highres fix of API runs (max,
+x2, x4, target, crop), which `status` reports too.
+
+**Painting** (item 38, package 3). `draw_shape` draws a rectangle (with a corner `radius`) or an ellipse from `x`, `y`,
+`w`, `h`, or a polygon, polyline, Bezier or freehand shape from `points`, filled (`fill_color`) and / or outlined
+(`stroke`, `stroke_color`, `width`), as the Shape tool does: clipped to the selection, on the layer given or a new
+paint layer over the base, one undo step. `paint_stroke` paints or erases (`erase`) along `points` (`[x, y]` or
+`[x, y, pressure]`) with the document's brush on a layer's pixels, on its mask (`target` mask: paint reveals, erase
+hides) or on the selection (`target` selection); `color`, `size`, `hardness`, `opacity` and `flow` hold for that
+stroke only. `patch_selection` is the Patch tool and Content-aware move dragged by `dx`, `dy`: `source` repairs the
+selection from the picture there, `destination` copies it there (`blend` 0..100), `move` moves it and fills its old
+place with LaMa (the in-app model), `extend` copies it there; the offset is held inside the picture and the layer,
+and the answer says which offset it used.
+
 ## How it works
 
 ```
@@ -483,8 +515,8 @@ agent sees the user's last documents.
 ## Testing
 
 `python tools/mcp_test.py [--exe dist/win-unpacked/Scumble.exe]` talks to the server with
-the Python `mcp` client: instructions, the tools with valid names and schemas (124 on
-2026-11-16: 104 core commands and 20 from the built-in plugins), `ping`
+the Python `mcp` client: instructions, the tools with valid names and schemas (135 on
+2026-11-25: 115 core commands and 20 from the built-in plugins), `ping`
 (reports the mode), `new_document`, `load_image` by path, `select_rect`, `add_filter`
 (`sample.posterize`, WebGL2 in the hidden window), `sample_mean_color`, `screenshot` as
 image content (`dist/smoke/mcp_screenshot.jpg`), `export` to a path, an error case, an

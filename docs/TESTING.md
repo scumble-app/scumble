@@ -508,6 +508,10 @@ the chevron click to open the swap menu and the first Escape to close it. While 
 bash tools/run_gates.sh 26c-it --offline --tiles on editor`. The hover and drag steps call `Page.bringToFront` first:
 synthetic pointer events are unreliable while a real mouse is over the window (see the flakes below).
 
+FLUX 3.1 Image (`flux3.js`'s 3.1 branch, `recipes/flux3_1.json`, docs/RECIPES.md "FLUX 3.1 Image"): `node tools/flux31_test.js`
+(plain Node, run by the `recipes` gate): the mask beside `images` and its switch, the 9 / 10 caps, `match_first_image`,
+the combo rows, Generate new, FLUX 3 unchanged, every body against the field list of 2026-12-02 (no served schema yet).
+
 FLUX 3 Image (`electron/main/providers/flux3.js`, `recipes/flux3.json`, `docs/PLAN_FLUX3.md`): `node tools/flux3_test.js`
 (plain Node, a scripted api.bfl.ai, 101 checks) pins the recipe as `recipes.js` serves it (two Settings rows on each
 shape, no `selection_box` since S3d), the body against the released
@@ -539,6 +543,15 @@ Fibo 2.0 Edit Turbo (`recipes/fibo2_edit_turbo_local.json`): `node tools/recipes
 the node specs (`TextEncodeFibo2` from ComfyUI 0.44.0's `/object_info`), with the Prompt Enhancer on and off and with one,
 two and four pictures, and pins the template's values; `comfyrefs_test.js` its `<image_{n}>` slots, `comfyprompt_test.js`
 its request and the row's own word in the missing-file note. Light tier, written from the template; a live run is the user's.
+
+Ming Image Design (`recipes/ming_image_local.json`, `ming_image_edit_local.json`, `cloud_ming_image.json`, item 78):
+`node tools/recipes_test.js` §19 checks both local graphs against the node specs (`TextEncodeMingImageEdit`, `SamplerLCM`,
+`ModelAttentionBackend` in the fixtures' node list), the edit's shapes with one, two and four pictures, pins Comfy's
+template values and the Settings rows, and checks the Cloud recipe the generator writes (the prompt straight into
+`80:57`, nothing of the template's box and JSON prompt builder, no UI graph, `GetImageSize` reading the crop through the
+bypassed *Resize Image/Mask*, the case `fromWorkflow` reads through an input typed `IMAGE,MASK`); `comfyrefs_test.js` its
+`image {n}` slots, `loras_test.js` the family `ming_image` (the CLIP type says `qwen_image`). Light tier, written from the
+templates; a live run is the user's.
 
 MOSS-Image Edit (`recipes/moss_image_edit_local.json`, `docs/PLAN_LORAS.md` LR6): `node tools/recipes_test.js` §15
 checks its graph against the node specs of `tools/refs/comfy_templates/object_info.json` (`TextEncodeMOSSImageEdit`
@@ -1064,6 +1077,19 @@ Known flakes; **re-run before believing any of these**:
   three round trips with "differs from its mirror file" / "not in the local store". Green alone: `document` (canvas),
   the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
   change (its own test and every other gate green; the steps that failed read no undo state).
+
+- 2026-12-08 (0.1.62's exe gates, `rel62-exe`, both backends side by side): `log` (both, `status_kinds`: not steady red
+  after the blink), `layered` (tiles, arena slots 77 > 74 after `an_ora_opens_through_the_parted_reader`), `videoframe`
+  (tiles) and `comfyview` (canvas, the control step) green on the serial reruns (`rel62r-t`, `rel62r-c2`). `upscale` was a
+  real failure of the test, not the app: its two lists of upscale recipes did not know `nano_banana_3_upscale` (fixed,
+  green on both backends, `rel62r-t2`, `rel62r-c2`).
+- 2026-12-04 (0.1.61's exe gates again, `rel61b-exe`, both backends side by side, after FLUX 3.1's provider fixes):
+  `log`, `glb` (tiles) and `layered` (canvas) green on the serial rerun (`rel61b-r-on`, `rel61b-r-off`); `comfyview`
+  (28 of 29, the control step: Ctrl+Shift+L reached no menu), `layered` (tiles) and `videoframe` (`one_frame_step_crosses_the_cut`,
+  a different symptom each run: a black frame, a step of 0.064 s) stayed red against the exe on three serial runs while
+  the user worked at the machine, and `videoframe` passed from the dev tree (`rel61b-vdev`). Ruled out: the code under
+  test (no renderer file changed since the green `rel61-exe` of the same version; the changes were main-process
+  provider code).
 
 - 2026-11-20 (0.1.59's exe gates, `rel59-exe`, both backends side by side): `log` `status_kinds` (the blink still on
   after 8 s, both sides), `generate` `cancel_and_a_closed_tab_add_nothing` (canvas, the deadline's take-off),

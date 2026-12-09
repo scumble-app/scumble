@@ -2,6 +2,91 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## 0.1.62 - 2026-12-08
+
+- **Nano Banana 3** on your Google AI Studio key (the paid tier). It takes your selection as a real mask and repaints
+  only that part of the crop (*Send the mask*, on by default), with up to thirteen more pictures beside it (fourteen
+  without the mask). *Size* goes from 1K to 8K: on auto an edit gets the size class that holds your selection at its
+  own size (up to 4K), so a large selection keeps its detail; 8K when you pick it, and 4K and 8K can take several
+  minutes. *Background* transparent gives a picture with real transparency. *Thinking* is minimal, medium or high,
+  *Google Search* lets the model look things up first, and Generate new takes up to fourteen reference images. Google
+  keeps no copy of the request. Written from Google's docs on the day of the release; not run from Scumble yet.
+- **Nano Banana 3 on Comfy Cloud and Comfy Router**, on your Comfy key. Both edit the whole crop from your instruction
+  (they have no mask field; Scumble keeps your selection), with the same *Size* 1K to 8K, *Thinking* and *Background*.
+  On Comfy Router the mask goes along as a picture and the prompt names the area; on Comfy Cloud *Generate new* takes up
+  to fourteen reference images. Written from Comfy's node and the Router's schema of the same day; not run from Scumble
+  yet.
+- **Nano Banana 3 Upscale** in the *Upscale* dialog, on the same key: the selection or the whole picture up to 2K, 4K
+  or 8K (about 67 MP), keeping its composition and shape. 8K needs a picture of about 2 MP or more: a smaller one goes
+  to 2K first and then to 8K, two calls, and the run says so. A request may carry 20 MB; a large picture goes as JPEG.
+  Not run from Scumble yet.
+
+## 0.1.61 - 2026-12-04
+
+- **FLUX 3.1 Image** on your Black Forest Labs key. It takes your selection as a mask and repaints only that part of
+  the crop (*Send the mask*, on by default), with up to eight more pictures beside it (nine without the mask); the
+  answer keeps the crop's shape. *Mode* picks quality or fast, *Grounding* (a web and image search before it renders)
+  is off, auto or force, off by default as on BFL's side. Generate new takes up to ten reference images, and the
+  *Boxes* go in the model's own box field, each named in the prompt as `<id>`. The mask goes to the model in plain
+  black and white, so nothing half-old, half-new is left at the selection's edge; Scumble blends the edge itself. Checked against BFL's published docs;
+  an edit with the mask ran from Scumble the day before the release, Generate new, runs without the mask and the boxes
+  have not run yet.
+- **Ming Image Design on your ComfyUI and on Comfy Cloud.** inclusionAI's 6B model for designed pictures with a lot of
+  text in them (posters, interface screens, infographics, packaging), MIT-licensed. *Ming Image Design (ComfyUI)* makes
+  new pictures with *Generate new*; *Ming Image Design Edit (ComfyUI)* renders the selection again from the prompt,
+  with up to three more pictures (the Original and your reference layers); both need ComfyUI 0.38 or newer and the
+  files from Comfy-Org/Ming-Image on Hugging Face (0.1 or 0.2 Design, int8 or bf16, picked under Settings).
+  *Ming Image 0.1 Design (Comfy Cloud)* does both on your Comfy Cloud key, with Comfy's prompt upsampler in front of a
+  new picture. Describe the picture you want, the words to render in quotes; the model was trained for text to image,
+  not on edit instructions. ComfyUI decodes RGB only, so the model's transparent backgrounds do not come through.
+  On Comfy Cloud the *Boxes* go as Ming's own layout caption: the prompt describes the whole picture, each New, Text
+  or Keep box becomes a layer in its place (Move, Remove and From reference stay out, the Boxes section says so), and
+  on a new picture Comfy's prompt upsampler is switched off while boxes go, since it would rewrite them. Both
+  recipes on your ComfyUI take the boxes the same way, through the Inpaint Canvas node's new `ming_caption` output
+  (node 0.4.2 or newer; an older node is named in the refusal, with how to update it).
+  Built from Comfy's own templates; not run from Scumble yet.
+- **Fixed:** importing a workflow with a bypassed *Resize Image/Mask* node (its input takes an image or a mask) lost
+  the link through it, so the node after it got no picture.
+- **Relight: Occlusion.** A new slider on a relight layer darkens the light you add, and the *Ambient* fill, where the
+  depth map closes the picture in: creases, corners, the ground next to an object, the inside of a cup. The picture's
+  own light keeps its own shadows. A new relight layer starts at 50 %; a relight layer saved before keeps its look (0 %).
+  The relight command takes it as `ao`.
+- **Relight: a gobo from a layer.** A spot's *Gobo* can now be *From a layer*: the spot projects that layer's picture
+  across its beam, like a slide in a projector. White lets the light through, black and transparent stop it, so a
+  painted window, leaves cut from a photo or a logo become the pattern of the light. Hide the layer to see only the
+  light; a change to the layer shows in the light at once. In the relight command: `gobo: "layer"` with `gobo_layer`.
+- **Relight: Perspective.** With the surface maps computed (*Image › Surface Maps*), a relight layer can place the
+  picture and its lights in metres in front of the camera the maps measured, instead of on the relief seen straight from
+  above: a light near the camera lights what is near more than what is far, its *Range* is in the scene's size, *Close/Far*
+  moves it along its line of sight (its handle stays where the light is seen), and *Gloss* looks back at the camera. A new
+  relight layer has it on when the maps are there; a layer saved before keeps its look. The shadows and the Occlusion still
+  come from the depth map's relief. In the relight command: `perspective`.
+- **New commands for agents and the assistant:** `crop_info` (what the next Generate sends: the crop, its edge, the
+  emitted size, where each reference goes), `read_pixels` (the colour at a point, or a box's values, mean, range and
+  histogram, of the picture or one layer), `read_manual` (the manual's chapters, one chapter, or a search),
+  `get_recipe` (one recipe in full), `list_providers` (the API providers and whether a key is stored, never the key),
+  `probe_comfy` (the configured ComfyUI's version, GPUs, queue, node pack and missing model files, as *Test* in
+  Settings) and `list_fonts` (the font families text takes, and a font file imported from a path). The assistant runs
+  them without asking, except a font import. Also: `import_recipe` (a recipe or workflow file from a path, as
+  *File › Import Workflow as Recipe*), a LUT or a grain plate loaded from a path by `add_filter` and `set_filter`
+  (`lut_path`, `plate_path`, `remove_plate`), and the Highres fix of API runs as `set_node_params`' `api_size`. The
+  assistant asks before each of those. And three that paint: `draw_shape` (a rectangle, ellipse, polygon, line,
+  Bezier or freehand shape, filled and / or outlined, as the Shape tool), `paint_stroke` (a brush stroke along points
+  on a layer, its mask or the selection) and `patch_selection` (the Patch tool and Content-aware move, by an offset).
+  With them the assistant can circle something in red, paint a mask by hand or move an object a little.
+- **Fixed, from the code review:**
+  - One setting output of the Inpaint Canvas node wired to several inputs in the ComfyUI window (the seed of two
+    samplers, say) is one row in the Settings panel, and its value now goes to every input it feeds. Before, it showed
+    as two rows that both set only the last input, and the others ran with the recipe's saved value. The row's label
+    says how many more inputs it feeds, its tooltip names them.
+  - A flat PSD with a saved selection (an *Alpha 1* channel from Photoshop) opens as the picture it is. Before, the
+    channel was read as transparency and cut the picture out where the selection was dark. A layered PSD now reads its
+    merged transparency only where the file says it has one; a flat RGBA file of another program keeps its
+    transparency.
+  - *Contact shadow* with a long reach or a wide softness on a thin object (a pole, a chair on thin legs): the layer is
+    no longer refused as having nothing opaque, and the shadow starts at the floor under the legs instead of at the
+    seat. It is no darker than before.
+
 ## 0.1.60 - 2026-11-24
 
 - **Realism Pass on workstation cards:** when the node pack on your ComfyUI still refuses an RTX PRO Blackwell, RTX

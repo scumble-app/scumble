@@ -371,6 +371,9 @@ export const HostProviderPart = {
                 params: shape.params, original: shape.original, refName: shape.refName, boxes,
                 // the preset the crop was widened to (stitch.js planFrame), which FLUX 3 sends as its aspect_ratio
                 cropAspect: info.aspect || null,
+                // the selection's crop at its own size in the document, before it is scaled to what goes out (Nano
+                // Banana 3's Size auto picks the class that holds it)
+                cropSize: [w, h],
                 // the variant's declaration holds for its edit graph (recipes.js normalize)
                 ...(cloudLoras ? { loras: { rows: cloudLoras, declared: r.loras } } : {}),
             };

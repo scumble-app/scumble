@@ -362,7 +362,7 @@ export function status(ed) {
         doc: ed.node.id, name: docName(ed), loaded: !!ed.base, width: ed.width || 0, height: ed.height || 0,
         base: ed.base ? ed.base.ref : null, prompt: ed.promptText || "", negative: ed.negativeText || "",
         generation: { mode: ed.genSettings.mode, seed: ed.genSettings.seed, seed_random: !!ed.genSettings.seedRandom, denoise: ed.genSettings.denoise, boxes: !!ed.genSettings.boxes, ...targetView(ed) },
-        crop: cropView(ed), selection: bounds(ed), active_layer: ed.activeLayerId,
+        crop: cropView(ed), api_size: host.apiSize || null, selection: bounds(ed), active_layer: ed.activeLayerId,
         layers: ed.layers.map((l) => layerSummary(ed, l)), results: results.length, history: ed.history.length,
         // every reference layer top first: its label (what @img<n> names; null while hidden) and, from the `status`
         // command, the name the chosen route sends its picture as

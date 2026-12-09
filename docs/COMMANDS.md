@@ -111,7 +111,7 @@ The LoRA files of your ComfyUI (models/loras and its extra paths), as set_genera
 
 ### `set_node_params` *(app)* *(destructive)*
 
-The Inpaint Canvas node parameters every run uses: padding, target_size, feather, multiple_of.
+The Inpaint Canvas node parameters every run uses: padding, target_size, feather, multiple_of; and api_size, the Generate tab's Highres fix for API runs (how far the crop is pushed up before it goes to a provider: max as big as the provider takes, x2 / x4 the crop at twice / four times its size, target the Target size, crop its own size; each capped at the provider's maximum). Every tab and every later run uses them, and they are kept in the settings; api_size changes the resolution and the bill of API runs.
 
 | param | type | description |
 |---|---|---|
@@ -119,6 +119,7 @@ The Inpaint Canvas node parameters every run uses: padding, target_size, feather
 | `target_size` | integer | long side of the crop sent to the model, 0 = own size |
 | `feather` | integer | stitch feather in pixels |
 | `multiple_of` | integer | crop size rounding (64 for Flux / SDXL) |
+| `api_size` | string | the Highres fix of API runs (one of `max`, `x2`, `x4`, `target`, `crop`) |
 
 ### `list_plugins` *(app)* *(read-only)*
 
@@ -644,12 +645,14 @@ Relight the picture: edits an existing relight layer or adds a new one. Computes
 |---|---|---|
 | `doc` | integer | document id (default the active tab) |
 | `layer` | string | relight filter layer to edit (default adds a new one) |
-| `lights` | array | array of up to 4 lights [{id, type, x, y, dist, intensity, color, diffusion, on, ...}] |
+| `lights` | array | array of up to 4 lights [{id, type, x, y, dist, intensity, color, diffusion, on, ...}]; a spot takes aim [x, y], cone, edge and gobo: none, blinds, window, leaves, stripes, or layer with gobo_layer (a layer id: that layer's picture projected across the cone, white lets the light through, black and transparent stop it) |
 | `preset` | string | one of the Relight panel's light presets, its lights placed on this picture (not together with lights): studio_portrait (Studio portrait), warm_sunset (Warm sunset), cyberpunk_neon (Cyberpunk neon), rembrandt (Rembrandt), soft_window (Soft window), dramatic_rim (Dramatic rim), golden_hour (Golden hour), film_noir (Film noir) (one of `studio_portrait`, `warm_sunset`, `cyberpunk_neon`, `rembrandt`, `soft_window`, `dramatic_rim`, `golden_hour`, `film_noir`) |
 | `original` | number | original light strength 0..100 % (default 100) |
 | `ambient` | number | ambient light 0..100 % (default 15) |
 | `depth_scale` | number | depth scale 5..200 % (default 50) |
 | `shadows` | number | shadow strength 0..100 % (default 60) |
+| `perspective` | boolean | route 'app': place the picture and the lights in metres in front of the camera the surface maps measured (MoGe-2's points: surface_maps first); a new layer has it on when they are there. The shadows still come from the depth map's relief |
+| `ao` | number | route 'app': Occlusion 0..100 %, the added light and the Ambient fill darkened where the depth map closes the picture in (creases, corners, the ground beside an object); a new layer starts at 50, a layer saved before it at 0 |
 | `surface` | boolean | route 'app': light the picture's own colour from Deep paint's surface maps (surface_maps) and keep its reflections, in place of the colour estimated from the depth map; a new layer has it on when the maps are there. Refused true without the maps |
 | `route` | string | relight route: 'app' (the in-app filter), 'magnific', 'fal-iclight', 'fal-bria', 'comfycloud' or 'comfyui' (a generative route renders now). Omitted: a new layer is 'app', an edited layer keeps its route and nothing renders |
 | `prompt` | string | additional prompt text for generative routes |
@@ -936,6 +939,9 @@ Add a non-destructive filter layer on top of the stack (see filter_types for typ
 | `type` | string | filter type id (default `"grain"`) |
 | `params` | object | parameter values {key: value} |
 | `name` | string | layer name (default the type, or the preset's name) |
+| `lut_path` | string | a LUT layer: an absolute path of a .cube 3D LUT to load into it (one undo step of its own) |
+| `plate_path` | string | a grain layer: an absolute path of a picture to load as its grain plate (one undo step of its own) |
+| `remove_plate` | boolean | a grain layer: remove its grain plate |
 
 ### `set_filter`
 
@@ -947,6 +953,9 @@ Change a filter layer's parameters (or its type), in one undo step as the layer 
 | `layer` | string | the layer: id, name, a unique part of the name, or "active" (required; default `"active"`) |
 | `type` | string | new filter type id |
 | `params` | object | parameter values {key: value} |
+| `lut_path` | string | a LUT layer: an absolute path of a .cube 3D LUT to load into it (one undo step of its own) |
+| `plate_path` | string | a grain layer: an absolute path of a picture to load as its grain plate (one undo step of its own) |
+| `remove_plate` | boolean | a grain layer: remove its grain plate |
 
 ### `add_surface_layer` *(image)*
 
@@ -1193,6 +1202,128 @@ A JPEG, base64 in `data`. what = image: the flattened picture; editor: with hidd
 | `quality` | number | JPEG quality 0.3..0.95 (default `0.85`) |
 | `show_selection` | boolean | tint and outline the selection (image, editor, base) (default `true`) |
 | `show_layers` | boolean | outline and label the layers (default `false`) |
+
+## Other
+
+### `crop_info` *(image)* *(read-only)*
+
+What the next Generate sends, as the Generate tab's Info rows say it: the selection, the crop around it (context) and its edge (grow, feather, blend), the size it is emitted at and the batch, the control layers, where each reference goes (img1 -> <image3>, not sent), the result input; and for an API recipe the frame the provider gets (api_frame: x, y, w, h, emitted). Without a selection the whole picture goes. Changes nothing.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+
+### `list_fonts`
+
+The font families add_text and set_text take by name: the ones Scumble ships (with their category) and the ones imported (category user). With path, first imports a .ttf, .otf, .woff or .woff2 file from your disk into the local store (it is listed from then on, in every document) and names it in imported. A family not in the list falls back to a font of the system.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `path` | string | an absolute path of a font file to import first (optional) |
+
+### `list_providers` *(app)* *(read-only)*
+
+The API providers Scumble runs recipes through: id, label, key (whether a key is stored; true or false only, never the key), stale (a key stored on another PC or Windows account, to type again), key_url (where a key is made), balance (whether Scumble can ask the account's balance) and shares_key (the provider whose key it uses). Keys are typed in by you in Settings › API providers; no command takes one.
+
+(no parameters)
+
+### `probe_comfy` *(app)* *(read-only)*
+
+Settings › ComfyUI › Test without the dialog: asks the configured ComfyUI (its stored URL and auth; GET requests only, nothing is queued) for its version, the answer time, the GPUs with their free VRAM, the queue (running and pending prompts: check it before a local run, the server may be busy with someone's work), whether the Inpaint Canvas node pack is installed, and per local recipe which of its model files the server has and which are missing.
+
+(no parameters)
+
+### `read_manual` *(app)* *(read-only)*
+
+Scumble's user manual (the Help panel's text): without arguments its chapters (slug, title, summary); with chapter (a slug or a title) that chapter as plain text; with query the chapters holding every word of it, each with its matching paragraphs (at most 10 chapters). Read a chapter before telling the user how a feature works.
+
+| param | type | description |
+|---|---|---|
+| `chapter` | string | a chapter's slug or title (read_manual without arguments lists them) |
+| `query` | string | words to find; the chapters holding all of them |
+
+### `read_pixels` *(image)* *(read-only)*
+
+The colour values of the picture as it exports (no reference or control layer), or of one layer alone: at a point x, y its RGBA and hex; over a box [x, y, w, h] (the selection's bounds, or the whole picture, when neither is given) the mean, min and max per channel, the pixels one by one as hex when the box holds at most 1024 of them, and with histogram a 256-bin count per channel. A large box is read at a scale (scale in the answer). Changes nothing.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `x` | integer | a point's x (with y) |
+| `y` | integer | a point's y |
+| `box` | array | [x, y, w, h] in image pixels |
+| `layer` | string | read this layer alone (id, name, a unique part of it, or "active") instead of the picture |
+| `histogram` | boolean | also a 256-bin histogram per channel (r, g, b, a) (default `false`) |
+
+### `import_recipe` *(app)*
+
+Import a recipe from a .json file on your disk, as File › Import Workflow as Recipe does: a ComfyUI workflow holding an Inpaint Canvas node (UI or API format; a UI workflow is read with the connected ComfyUI's node list), a recipe file, or a workflow exported from Comfy Cloud. It is kept as a user recipe (a recipe of the same id is replaced) and listed from then on; with select it becomes the recipe every tab generates with. Returns its id, name, mode, the number of nodes and Settings rows, and the import's notes.
+
+| param | type | description |
+|---|---|---|
+| `path` | string | an absolute path of the .json file (required) |
+| `select` | boolean | select it for every tab afterwards (default `false`) |
+
+### `get_recipe` *(app)* *(read-only)*
+
+One recipe in full, as list_recipes names it: for a ComfyUI recipe its API-format graph (prompt), the Inpaint Canvas node's id (canvas), the result it reads, its Settings rows, the node types it needs, its LoRA and boxes declarations; for an API recipe its provider variants (model, settings, limits, the text-to-image route). The UI workflow a recipe saved from the ComfyUI window keeps only with workflow true (it is large). Changes nothing.
+
+| param | type | description |
+|---|---|---|
+| `id` | string | the recipe's id (list_recipes) (required) |
+| `workflow` | boolean | also the saved UI workflow (default `false`) |
+
+### `draw_shape` *(image)*
+
+Draw a shape as pixels on a layer, as the Shape tool does: kind rectangle (x, y, w, h; radius rounds its corners) or ellipse (x, y, w, h), or polygon, polyline, bezier and freehand from points ([[x, y], ...]; a bezier point may carry its handle, [x, y, hx, hy], the same both ways). fill (in fill_color, default the paint colour) and / or outline (stroke, in stroke_color, width image pixels wide); a polyline is drawn as a line of width. Clipped to the selection when there is one. On the layer given (a paint or image layer), else the active one; on the base a new paint layer takes it. One undo step.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `kind` | string | the shape (default `"rectangle"`; one of `rectangle`, `ellipse`, `polygon`, `polyline`, `bezier`, `freehand`) |
+| `x` | number | rectangle / ellipse: left |
+| `y` | number | top |
+| `w` | number | width |
+| `h` | number | height |
+| `radius` | number | rectangle: corner radius in image pixels |
+| `points` | array | polygon / polyline / bezier / freehand: [[x, y], ...] (a bezier point [x, y, hx, hy]) |
+| `fill` | boolean | fill the shape (default true, a polyline false) |
+| `fill_color` | string | the fill's colour #rrggbb (default the paint colour) |
+| `stroke` | boolean | draw the outline (default false) |
+| `stroke_color` | string | the outline's colour #rrggbb (default the Shape tool's) |
+| `width` | number | the outline's (or a polyline's) width in image pixels (default 4) |
+| `layer` | string | the layer: id, name, a unique part of it, "active" (default) or "base" (a new paint layer) |
+
+### `paint_stroke` *(image)*
+
+Paint or erase a stroke along points ([[x, y], ...] or [[x, y, pressure 0..1], ...] in image pixels), as the brush does with the mouse: on a layer's pixels (target pixels), on its mask (target mask: paint reveals, erase hides; the layer needs a mask), or on the selection (target selection: paint adds, erase takes away). The brush's tip and settings apply; color, size, hardness, opacity and flow (percent) set them for this stroke only. On the layer given, else the active one; paint on the base goes onto a new paint layer, erase there is refused. Clipped to the selection on pixels and mask, as a stroke is. One undo step.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `points` | array | [[x, y], ...] or [[x, y, pressure], ...] (required) |
+| `target` | string | what the stroke paints (default `"pixels"`; one of `pixels`, `mask`, `selection`) |
+| `erase` | boolean | erase instead of paint (default `false`) |
+| `layer` | string | the layer: id, name, a unique part of it, "active" (default) or "base" |
+| `color` | string | the paint colour #rrggbb for this stroke |
+| `size` | number | the brush size in image pixels (2..1000) |
+| `hardness` | number | 0..100 |
+| `opacity` | number | 0..100 |
+| `flow` | number | 5..100 |
+
+### `patch_selection` *(image)*
+
+Patch or move the selection by an offset dx, dy (image pixels), as the Patch tool and Content-aware move do when the selection is dragged: mode source repairs the selection with the picture dx, dy away (blended into its surroundings by blend 0..100, default the tool's), destination copies what is selected to dx, dy away; move moves it there and fills its old place with LaMa (the in-app model, downloaded in Settings › Helpers), extend copies it there. On the active layer (a paint or image layer at its own size; on the base a new paint layer takes it). The offset is held so the piece stays inside the picture (and the layer); the answer gives the offset used. One undo step; the selection stays where it is.
+
+| param | type | description |
+|---|---|---|
+| `doc` | integer | document id (default the active tab) |
+| `dx` | integer | the offset to the right (required) |
+| `dy` | integer | the offset down (required) |
+| `mode` | string | source, destination, move or extend (default `"source"`; one of `source`, `destination`, `move`, `extend`) |
+| `blend` | number | source / destination: 0 (a plain copy) .. 100 (blended) |
+| `layer` | string | the layer: id, name, a unique part of it, "active" (default) or "base" |
 
 ## Plugin commands
 

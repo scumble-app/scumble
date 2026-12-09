@@ -255,6 +255,52 @@ const box = (extra = {}) => ({ id: "edit_1", kind: "new", rect: [0.25, 0.25, 0.7
     }
     check("the selection's box (S1, desc = the prompt) as an element", boxes.applyBoxes(ri({ boxes: [box({ id: "black_cat_1", desc: "a black cat in the grass" })] }), layI).prompt === '{"high_level_description":"a black cat in the grass","compositional_deconstruction":{"background":"","elements":[{"type":"obj","bbox":[250,250,750,750],"desc":"a black cat in the grass"}]}}', "");
 
+    // ---- 6c. Ming Image's caption (item 78) -----------------------------------------------------------------------------
+    console.log("\n--- 6c. Ming Image's JSON caption ---");
+    {
+        const MING = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "cloud_ming_image.json"), "utf8")).providers.comfycloud;
+        const rm = (extra = {}) => ({
+            provider: "comfycloud", model: "Ming Image 0.1 Design", kind: "edit", options: { boxes: "ming" }, params: {},
+            prompt: "a summer poster for a lido", negative: "", image: PNG, references: [], original: 0, refName: "image {n}", width: 896, height: 1152, boxes: [], ...extra,
+        });
+        const layM = { pictures: [{ role: "crop", n: 1 }] };
+        check("the schema 'ming' is known", boxes.schemaOf(rm()) === "ming" && boxes.SCHEMAS.has("ming"), "");
+        const pair = [box({ id: "swimmer_1", desc: "a swimmer mid-dive" }), box({ id: "title_1", rect: [0.1, 0.05, 0.9, 0.2], desc: "bold condensed sans, white on blue", text: "LIDO \"BLAU\"" })];
+        a = boxes.applyBoxes(rm({ boxes: pair }), layM);
+        const cap = JSON.parse(a.prompt);
+        const X = String.fromCharCode(0xd7);
+        check("the caption: canvas_settings with the gcd-reduced aspect ratio (as the template's), the prompt as the base layer, the boxes above it in the order sent",
+            eq(Object.keys(cap), ["canvas_settings", "layers"]) && eq(cap.canvas_settings, { aspect_ratio: `7:9, 896 ${X} 1152 px`, ambient_lighting: "", image_style: "" })
+            && cap.layers.length === 3 && eq(cap.layers[0], { description: "a summer poster for a lido", coordinates: "cx: 0.500, cy: 0.500, w: 1.000, h: 1.000", hierarchy_and_relation: "Base layer: fills the whole canvas, behind every other layer.", color_specs: [] })
+            && eq(cap.layers[1], { description: "a swimmer mid-dive", coordinates: "cx: 0.500, cy: 0.500, w: 0.500, h: 0.500", hierarchy_and_relation: "Sits above the layers listed before it.", color_specs: [] })
+            && cap.layers[2].description === 'Text layer reading "LIDO "BLAU"". bold condensed sans, white on blue' && cap.layers[2].coordinates === "cx: 0.500, cy: 0.125, w: 0.800, h: 0.150"
+            && eq(a.rows, cap.layers.slice(1)) && eq(a.notes, []) && a.params === null, short(a.prompt));
+        check("every key of every layer is the four the template's upsampler asks for, coordinates one string", cap.layers.every((l) => eq(Object.keys(l), ["description", "coordinates", "hierarchy_and_relation", "color_specs"]) && typeof l.coordinates === "string" && /^cx: \d\.\d{3}, cy: \d\.\d{3}, w: \d\.\d{3}, h: \d\.\d{3}$/.test(l.coordinates)), "");
+        a = boxes.applyBoxes(rm({ boxes: [box({ id: "log_1", kind: "keep", src: [0.1, 0.2, 0.3, 0.4], rect: [0.1, 0.2, 0.3, 0.4], desc: "the old diving board" }), box({ id: "bare_1", kind: "keep", src: [0, 0, 0.1, 0.1], rect: [0, 0, 0.1, 0.1], desc: "" }), box({ id: "ox_1", kind: "move", src: [0, 0, 0.2, 0.2] }), box({ id: "lamp_1", kind: "from", src: [0, 0, 1, 1], ref: 0 })] }), layM);
+        check("an edit: Keep is a layer where it stands, one without a description stays out; Move and From stay out; a note each",
+            a.rows.length === 1 && a.rows[0].coordinates === "cx: 0.200, cy: 0.300, w: 0.200, h: 0.200" && a.rows[0].description === "the old diving board"
+            && eq(a.notes, ["Boxes ox_1 (Move), lamp_1 (From reference) were not sent: Ming Image places New and Text boxes and Keep boxes only.", "Keep box bare_1 was not sent: Ming Image's caption describes every layer, and it has no description."]), short([a.rows, a.notes]));
+        a = boxes.applyBoxes(rm({ kind: "text", boxes: [box({ id: "cat_1" }), box({ id: "log_1", kind: "keep", src: [0.1, 0.2, 0.3, 0.4], desc: "a log" })] }), layM);
+        check("a new image: Keep stays out (nothing to keep)", a.rows.length === 1 && eq(a.notes, ["Box log_1 (Keep) was not sent: Ming Image places New and Text boxes on a new image only."]), short(a.notes));
+        a = boxes.applyBoxes(rm({ kind: "text", options: { boxes: "ming", boxParams: { "80:76|switch": false } }, boxes: pair }), layM);
+        check("a new image with the variant's boxParams: they go as the run's values while the caption goes, with a note", eq(a.params, { "80:76|switch": false }) && a.notes.some((n) => /^Comfy's prompt upsampler was switched off for this run/.test(n)), short([a.params, a.notes]));
+        a = boxes.applyBoxes(rm({ kind: "text", options: { boxes: "ming", boxParams: { "80:76|switch": false } }, boxes: [box({ id: "ox_1", kind: "move", src: [0, 0, 0.2, 0.2] })] }), layM);
+        check("no layer left: the prompt as written, no rows, the upsampler as it is", a.prompt === "a summer poster for a lido" && eq(a.rows, []) && a.params === null && a.notes.length === 1, short(a));
+        a = boxes.applyBoxes(rm({ prompt: "  ", boxes: [box({ id: "cat_1", desc: "" })] }), layM);
+        check("an empty prompt and a bare New box: both said in notes, the base layer empty", JSON.parse(a.prompt).layers[0].description === "" && a.notes.some((n) => /^Box cat_1 went without a description/.test(n)) && a.notes.some((n) => /^The prompt is empty: Ming Image takes it as the whole picture's description/.test(n)), short(a.notes));
+        a = boxes.applyBoxes(rm({ width: 0, height: undefined, boxes: [box({ id: "cat_1", rect: [0, 0.5, 1, 1] })] }), layM);
+        check("no size: an empty aspect ratio; a box on the frame's edge", JSON.parse(a.prompt).canvas_settings.aspect_ratio === "" && a.rows[0].coordinates === "cx: 0.500, cy: 0.750, w: 1.000, h: 0.500", short(a.prompt));
+        e = throws(() => boxes.applyBoxes(rm({ boxes: [box({ id: "cat_1", desc: "a cat like {@ref:1}" })] }), layM));
+        const eT = throws(() => boxes.applyBoxes(rm({ boxes: [box({ id: "sign_1", desc: "carved", text: "see @img3" })] }), layM));
+        check("a marker naming a picture not sent, or a token in a Text box's words, refuses", /^Box cat_1 names reference picture 2, which this run does not send/.test(e || "") && /^Box sign_1 holds the reference token "@img3" in its text/.test(eT || ""), [e, eT].join(" | "));
+        // the recipe: both routes take "ming"; the text route's boxParams switch the upsampler's ComfySwitchNode, whose
+        // off side is the prompt node the run writes
+        const tg = MING.text.options.graph, sw = tg["80:76"];
+        check("cloud_ming_image: the edit and the text route take boxes as \"ming\"; boxParams turn off the switch whose off side is the prompt node",
+            MING.options.boxes === "ming" && MING.text.options.boxes === "ming" && eq(MING.text.options.boxParams, { "80:76|switch": false }) && MING.options.boxParams === undefined
+            && sw && sw.class_type === "ComfySwitchNode" && sw.inputs.switch === true && eq(sw.inputs.on_false, ["80:77", 0]) && eq(MING.text.options.values.prompt, [["80:77", "value"]]), short(sw));
+    }
+
     // ---- 7. the renderer's module --------------------------------------------------------------------------------------
     console.log("\n--- 7. renderer/editor/boxes.js ---");
     const R = await import(pathToFileURL(path.join(ROOT, "renderer", "editor", "boxes.js")).href);
@@ -475,10 +521,11 @@ const box = (extra = {}) => ({ id: "edit_1", kind: "new", rect: [0.25, 0.25, 0.7
     check("cropCheck: out, spill and the warning lines in the panel's words", eq(mchk.out, ["a_1"]) && eq(mchk.spill, ["b_1"]) && M.warningLines(mchk, [], [], "")[0][0] === "Box a_1 lies outside the crop Generate sends and is left out." && M.warningLines(mchk, [], [], "")[1][1] === true, short(M.warningLines(mchk, [], [], "")));
     // the formats that leave boxes out by kind: Ideogram 4 (Move, Remove, From) and MOSS-Image's layout (all but New)
     const kinds = [{ id: "n_1", kind: "new" }, { id: "t_1", kind: "new", text: "SALE" }, { id: "k_1", kind: "keep" }, { id: "m_1", kind: "move" }, { id: "r_1", kind: "remove" }, { id: "f_1", kind: "from" }];
-    check("unplacedOf: Ideogram 4 leaves Move, Remove and From out, MOSS-Image all but New and Text, FLUX 3 none",
-        eq(M.unplacedOf(kinds, "ideogram4"), ["m_1", "r_1", "f_1"]) && eq(M.unplacedOf(kinds, "moss"), ["k_1", "m_1", "r_1", "f_1"]) && eq(M.unplacedOf(kinds, "flux3"), []), "");
+    check("unplacedOf: Ideogram 4 and Ming Image leave Move, Remove and From out, MOSS-Image all but New and Text, FLUX 3 none",
+        eq(M.unplacedOf(kinds, "ideogram4"), ["m_1", "r_1", "f_1"]) && eq(M.unplacedOf(kinds, "ming"), ["m_1", "r_1", "f_1"]) && eq(M.unplacedOf(kinds, "moss"), ["k_1", "m_1", "r_1", "f_1"]) && eq(M.unplacedOf(kinds, "flux3"), []), "");
     check("warningLines names the format's own reason (MOSS-Image, Ideogram 4 by default)",
         M.warningLines(null, [], ["k_1"], "MOSS-Image (ComfyUI)", "moss")[0][0] === "Box k_1 does not go with MOSS-Image (ComfyUI): MOSS-Image makes a new picture and places New and Text boxes only."
+        && M.warningLines(null, [], ["m_1"], "Ming Image 0.1 Design (Comfy Cloud)", "ming")[0][0] === "Box m_1 does not go with Ming Image 0.1 Design (Comfy Cloud): Ming Image places New, Text and Keep boxes only (Keep on an edit)."
         && M.warningLines(null, [], ["m_1", "r_1"], "Ideogram 4")[0][0] === "Boxes m_1, r_1 do not go with Ideogram 4: Ideogram 4 places New, Text and Keep boxes only (Keep on an edit).", short(M.warningLines(null, [], ["k_1"], "x", "moss")));
     const pp = M.promptPayload([
         { id: "lamp_1", kind: "new", rect: [10, 20, 110, 220], src: null, layer: null, desc: "  a\nlamp ", text: null },

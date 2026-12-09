@@ -1792,6 +1792,40 @@ async function relightCases(px, label, js) {
     }
     check(`${label} height_normals equals its twin within 1 level`, okNormals, detailNormals);
 
+    // relight phase 2: horizon_ao against its twin, byte for byte (the same f64 arithmetic and the twin's direction
+    // table), in stripes into one full buffer too; a flat field is open everywhere, the floor of a well is closed in
+    let okAo = true, detailAo = "";
+    for (const [w, h, scale, radius, dirs, steps] of [
+        [1, 1, 50, 4, 8, 12], [3, 2, 100, 1, 1, 1], [7, 5, 200, 0.5, 16, 32], [64, 48, 50, 12, 8, 12],
+        [131, 77, 120, 30, 6, 9], [256, 160, 25, 40, 8, 12],
+    ]) {
+        const m = genMap(w, h, w * 17 + h * 3);
+        const r = px.horizonAo(m, w, h, scale, radius, dirs, steps);
+        const j = js.horizonAo(m, w, h, scale, radius, dirs, steps);
+        const d = maxDiff(r, j);
+        if (!r || d.max > 0) { okAo = false; detailAo = `${w}x${h} r=${radius} dirs=${dirs}: ${r ? d.firstDiff : "refused"}`; break; }
+        if (h >= 4) {
+            const whole = new Uint8Array(w * h), half = Math.floor(h / 2);
+            px.horizonAo(m, w, h, scale, radius, dirs, steps, 0, half, whole);
+            px.horizonAo(m, w, h, scale, radius, dirs, steps, half, h - half, whole);
+            const twin = new Uint8Array(w * h);
+            js.horizonAo(m, w, h, scale, radius, dirs, steps, 0, half, twin);
+            js.horizonAo(m, w, h, scale, radius, dirs, steps, half, h - half, twin);
+            if (maxDiff(whole, j).max > 0 || maxDiff(twin, j).max > 0) { okAo = false; detailAo = `${w}x${h}: the stripes differ from one call`; break; }
+        }
+    }
+    if (okAo) {
+        const flat = new Uint16Array(48 * 48).fill(30000);
+        const f = px.horizonAo(flat, 48, 48, 50, 10, 8, 12);
+        const well = new Uint16Array(48 * 48).fill(10000);   // near everywhere ...
+        for (let y = 20; y < 28; y++) for (let x = 20; x < 28; x++) well[y * 48 + x] = 60000;   // ... but a far pit
+        const wv = js.horizonAo(well, 48, 48, 50, 10, 8, 12);
+        if (f.some((v) => v !== 255)) { okAo = false; detailAo = "a flat field is not open everywhere"; }
+        else if (!(wv[24 * 48 + 24] < 96 && wv[5 * 48 + 5] === 255)) { okAo = false; detailAo = `the pit's floor ${wv[24 * 48 + 24]}, outside ${wv[5 * 48 + 5]}`; }
+        else if (px.horizonAo(flat, 48, 48, 50, 0, 8, 12) !== null || px.horizonAo(flat, 48, 48, NaN, 4, 8, 12) !== null) { okAo = false; detailAo = "a zero radius or a NaN scale was not refused"; }
+    }
+    check(`${label} horizon_ao equals its twin byte for byte (stripes too), open on a flat field, closed in a pit`, okAo, detailAo);
+
     // K13-K14: verbatim pre-hoist reference to prove the twin's per-tap hoist changes 0 bytes, and twinCheck (0 levels)
     // for shadow_march_f64 (and px.shadowMarch) across all light kinds (0, 1, 2), taps, steps, stripes, odd widths,
     // and f64x2 lane-divergence edge cases.

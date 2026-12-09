@@ -1,0 +1,34 @@
+{
+  "id": "nano_banana_3_upscale",
+  "kind": "provider",
+  "task": "upscale",
+  "name": "Nano Banana 3 Upscale",
+  "family": "Upscale",
+  "description": "Google's Nano Banana 3 upsampler: the selection or the whole picture up to 2K, 4K or 8K, keeping its composition and shape; the model picks the factor from the size. Key: Google AI Studio (paid tier). Written from Google's docs (2026-12-08), not run against the live API yet.",
+  "default": "gemini",
+  "factor": {
+    "fixed": true
+  },
+  "limits": {
+    "min": 16,
+    "max": 16384,
+    "step": 1
+  },
+  "providers": {
+    "gemini": {
+      "model": "gemini-nano-banana-3",
+      "options": {
+        "api": "interactions"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "image_size",
+          "label": "Size",
+          "spec": [["2K", "4K", "8K"], { "default": "8K" }]
+        }
+      ],
+      "note": "Google's direct upsampling: the picture goes alone (no prompt: the model writes its own detail prompt), and comes back at the Size class you pick, in its own shape: 2K about 4 MP, 4K about 16 MP, 8K about 67 MP (16:9 at 8K is 10880 x 6120). 8K needs a 2K-class picture (about 2 MP or a long side of 4096): a smaller one goes to 2K first and that answer to 8K, two calls, both billed. On a selection the answer is fitted back into its box, so 2K or 4K is usually enough there; on the whole picture the document grows to the answer's size with every layer. Takes 16 to 16,384 px a side, at most 67.1 MP, no steeper than 8:1, and 20 MB per request (a large picture goes as JPEG). 4K and 8K can take several minutes. Written from Google's docs (2026-12-08), not run against the live API yet."
+    }
+  }
+}

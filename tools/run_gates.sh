@@ -14,7 +14,7 @@
 #
 # A gate is a tools/ script name without .py (editor, composite, pixels, shape, brush, commands,
 # film, relight, glb, ailabel, size, transparent, generate, log, llm, toapis, openrouter, ark, comfyrouter, oxen, magnific, recipes, loras, assistant, mcp, smoke,
-# node, blendmodes, perf:<args>, pxjobs:<args>, pxprobe:<args>; mcpb is tools/mcpb_test.js minimax is tools/minimax_test.js wrap is tools/wrap_test.js, meshwarp is tools/meshwarp_test.js and mainunit five tests of electron/main in plain Node).
+# node, blendmodes, perf:<args>, pxjobs:<args>, pxprobe:<args>; mcpb is tools/mcpb_test.js minimax is tools/minimax_test.js wrap is tools/wrap_test.js, meshwarp is tools/meshwarp_test.js, shadow is tools/shadow_test.js and mainunit five tests of electron/main in plain Node).
 # Gate "toapis" (tools/toapis_test.py) runs tools/toapis_test.js in plain Node first, then the app against
 # tools/toapis_mock.py; it needs no ToAPIs key and refuses a profile that holds one. Gate "openrouter"
 # (tools/openrouter_test.py) does the same with tools/openrouter_test.js and tools/openrouter_mock.py, and gate
@@ -155,6 +155,7 @@ for g in "$@"; do
     wrap) timeout 120 node tools/wrap_test.js > "$OUT/wrap.log" 2>&1; rc=$? ;;
     # the distort / warp bake by backward mapping (item 73): every pixel once, the rim, the levels; plain Node
     meshwarp) timeout 120 node tools/meshwarp_test.js > "$OUT/meshwarp.log" 2>&1; rc=$? ;;
+    shadow) timeout 120 node tools/shadow_test.js > "$OUT/shadow.log" 2>&1; rc=$? ;;
     # the main process's small parts in plain Node (item 73's nice ones): the ONNX sessions' release during a run, the
     # prompt templates' Remove, the brush tips' store, the settings after a store that could not be read, curl's switch
     mainunit) { timeout 120 node tools/onnx_runtime_test.js && timeout 120 node tools/prompts_test.js && timeout 120 node tools/brushtips_test.js && timeout 120 node tools/settings_migration_test.js && timeout 300 node tools/curlfetch_test.js; } > "$OUT/mainunit.log" 2>&1; rc=$? ;;

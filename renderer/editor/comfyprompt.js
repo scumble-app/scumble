@@ -10,6 +10,17 @@
 // App-only: host.js imports it; it is not in tools/build_node.py FILES (the node has no whole-picture route, and its
 // own graphs wire box_prompt by hand). Pure, no DOM, no editor: tools/comfyprompt_test.js imports this file.
 
+/**
+ * The target key of a ComfyUI recipe's Settings row `index`: its first `settings` entry's (one setting output wired to
+ * several inputs is one row, host_presets.js sharedRows), or "" when the recipe has no such row.
+ * @param {any} r
+ * @param {number} index
+ */
+export function rowKey(r, index) {
+    const s = (Array.isArray(r && r.settings) ? r.settings : []).find((x) => x && x.index === index);
+    return s ? `${r.id}/${s.node}:${s.input}` : "";
+}
+
 /** The node of wholePicturePrompt whose picture is the answer. */
 export const WHOLE_OUTPUT = "scumble_out";
 /** What the canvas node becomes: the Inpaint Canvas pack's loader of a stored picture (`ref`: a JSON file reference). */
@@ -97,8 +108,9 @@ export function wholePicturePrompt(r, ref, factor, settings) {
         if (!s || s.node === r.canvas) continue;
         const entry = settings ? settings[String(s.index)] : undefined;
         const node = prompt[s.node];
-        // a row of another recipe under the same index (settings re-keyed by a recipe picked meanwhile) is not this one's
-        if (entry && entry.target && entry.target !== `${r.id}/${s.node}:${s.input}`) continue;
+        // a row of another recipe under the same index (settings re-keyed by a recipe picked meanwhile) is not this one's;
+        // an output wired to several inputs is one row, keyed by its first input (item 73)
+        if (entry && entry.target && entry.target !== rowKey(r, s.index)) continue;
         if (entry && entry.value != null && node && node.inputs) node.inputs[s.input] = entry.value;
     }
     const target = r.factor && typeof r.factor.input === "string" ? r.factor.input : "";
@@ -124,9 +136,11 @@ export function wholePictureClasses(r) {
 
 /** The canvas node's output that carries the prompt with FLUX 3's box rows (nodes.py, after the settings slots). */
 export const BOX_PROMPT = "box_prompt";
+/** The canvas node's output that carries the prompt as Ming Image's JSON caption with the boxes (node 0.4.2, item 78). */
+export const MING_CAPTION = "ming_caption";
 
 /**
- * The format a run of a ComfyUI recipe sends boxes in: its `boxes.schema` ("flux3", "moss") when it declares the input
+ * The format a run of a ComfyUI recipe sends boxes in: its `boxes.schema` ("flux3", "moss", "ming") when it declares the input
  * the rows go to (and "moss" its layout node), else null. A provider recipe answers null here (its format is its
  * variant's `options.boxes`).
  * @param {any} r
@@ -139,19 +153,31 @@ export function localBoxSchema(r) {
 }
 
 /**
- * The slot of the Inpaint Canvas node's box_prompt output on the server whose node list is `objectInfo`, found by its
- * name (it follows the settings slots), or -1: a node from before the boxes, or no node list.
- * @param {any} objectInfo
+ * The canvas node's output a run of recipe `r` reads its boxes from: ming_caption for a "ming" recipe, else box_prompt
+ * (a "moss" recipe reads elements, the output after it, wireBoxPrompt).
+ * @param {any} r
  */
-export function boxPromptSlot(objectInfo) {
+export function boxOutputName(r) {
+    return localBoxSchema(r) === "ming" ? MING_CAPTION : BOX_PROMPT;
+}
+
+/**
+ * The slot of the Inpaint Canvas node's output `name` (box_prompt by default, boxOutputName) on the server whose node
+ * list is `objectInfo`, found by its name (it follows the settings slots), or -1: a node from before that output, or no
+ * node list.
+ * @param {any} objectInfo
+ * @param {string} [name]
+ */
+export function boxPromptSlot(objectInfo, name = BOX_PROMPT) {
     const info = objectInfo && objectInfo.InpaintCanvas;
     const names = info && Array.isArray(info.output_name) ? info.output_name : [];
-    return names.indexOf(BOX_PROMPT);
+    return names.indexOf(name);
 }
 
 /**
  * `prompt` (a copy of the recipe's graph as it is queued) with the input the recipe's `boxes.input` names taken from the
- * canvas node's output `slot` (box_prompt) instead of its plain prompt, in place. A "moss" recipe instead wires its
+ * canvas node's output `slot` (box_prompt; ming_caption for a "ming" recipe, boxOutputName) instead of its plain prompt,
+ * in place. A "moss" recipe instead wires its
  * layout node's element input to the canvas node's elements output (the one after box_prompt: the node only ever
  * appends outputs, nodes.py RETURN_NAMES) and takes `input` from the layout node, which writes the prompt as the
  * caption and the boxes in the picture's pixels. Answers whether it was wired: false when the recipe declares no boxes,
@@ -190,8 +216,9 @@ export const NODE_REPO = "https://github.com/DenRakEiw/ComfyUI-InpaintCanvas";
  */
 export function oldNodeBoxes(r) {
     const name = (r && (r.name || r.id)) || "This recipe";
-    const out = localBoxSchema(r) === "moss" ? "elements" : "box_prompt";
-    return `${name} sends the boxes through the Inpaint Canvas node's ${out} output, which the node on this ComfyUI does not have: update the Inpaint Canvas node to 0.4.1 or newer (installed from the Comfy Registry: update it there; a git clone of ${NODE_REPO}: git pull in its folder under custom_nodes), then restart ComfyUI, or turn the Boxes switch under the prompt off.`;
+    const schema = localBoxSchema(r);
+    const out = schema === "moss" ? "elements" : schema === "ming" ? MING_CAPTION : BOX_PROMPT;
+    return `${name} sends the boxes through the Inpaint Canvas node's ${out} output, which the node on this ComfyUI does not have: update the Inpaint Canvas node to ${schema === "ming" ? "0.4.2" : "0.4.1"} or newer (installed from the Comfy Registry: update it there; a git clone of ${NODE_REPO}: git pull in its folder under custom_nodes), then restart ComfyUI, or turn the Boxes switch under the prompt off.`;
 }
 
 /**

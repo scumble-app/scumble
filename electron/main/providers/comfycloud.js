@@ -62,6 +62,8 @@ function fit(w, h, lo, hi, step) {
 }
 
 const GEMINI_AR = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
+// Nano Banana 3's presets (NANO_BANANA_3_ASPECT_RATIOS in comfy_api_nodes/nodes_gemini.py)
+const NB3_AR = [...GEMINI_AR, "1:4", "4:1", "1:8", "8:1"];
 
 // GPT Image 2.6 on OpenAIGPTImageNodeV2 (the node's spec read on Comfy Cloud on 2026-11-07, saved as
 // tools/refs/comfy_cloud/nodes/OpenAIGPTImageNodeV2.json): the 2.6 options carry 2.5's sub-fields plus a required
@@ -109,6 +111,16 @@ const SHAPES = {
         g.set("prompt", v.prompt); g.set("model", v.model); g.set("seed", v.seed); g.set("response_modalities", "IMAGE");
         g.set("model.aspect_ratio", closestAspect(v.width, v.height, GEMINI_AR)); g.set("model.resolution", "1K"); g.set("model.thinking_level", "MINIMAL");
         g.images("model.images.image_", [g.crop, ...g.refs]);
+    },
+    // Nano Banana 3 (comfy_api_nodes/nodes_gemini.py of ComfyUI 401c62fd, 2026-12-08, Comfy-Org/ComfyUI#18295): no
+    // model combo, the pictures in an autogrow list images.image_1 .. image_14, a dynamic `resolution` (1K .. 8K, each
+    // with resolution.aspect_ratio; "custom" not used), background, thinking_level. No mask input. AFTER_PARAMS picks the
+    // aspect where auto would let the model choose the shape.
+    GeminiNanoBanana3(g, v) {
+        g.set("prompt", v.prompt); g.set("seed", v.seed); g.set("response_modalities", "IMAGE");
+        g.set("resolution", "2K"); g.set("resolution.aspect_ratio", "auto");
+        g.set("background", "auto"); g.set("thinking_level", "MEDIUM");
+        g.images("images.image_", g.crop ? [g.crop, ...g.refs] : g.refs);
     },
     GeminiImage2Node(g, v) {   // Nano Banana Pro: one image input
         g.set("prompt", v.prompt); g.set("model", v.model); g.set("seed", v.seed); g.set("response_modalities", "IMAGE");
@@ -201,6 +213,7 @@ const SHAPES = {
 const NODE_PICTURES = {
     OpenAIGPTImageNodeV2: 16,
     GeminiNanoBanana2V2: 14,
+    GeminiNanoBanana3: 14,
     ByteDanceSeedreamNodeV3: (model) => (/lite/i.test(String(model || "")) ? 14 : 10),
     Flux2ImageNode: 8,
     QwenImageEditApi: 3,
@@ -233,6 +246,7 @@ const maskNotes = (node, req) => (maskLeftOut(node, req) ? [MASK_LEFT_OUT] : [])
 const LAYOUTS = {
     OpenAIGPTImageNodeV2: (req, mask) => list("OpenAIGPTImageNodeV2", req, mask && !maskLeftOut("OpenAIGPTImageNodeV2", req) ? [["mask", "model.mask"]] : []),
     GeminiNanoBanana2V2: (req) => list("GeminiNanoBanana2V2", req),
+    GeminiNanoBanana3: (req) => layoutOf({ seq: [["crop", "images.image_1"], ...refRoles(req).map(([role, i]) => [role, `images.image_${i + 2}`, i])], max: picturesOf("GeminiNanoBanana3") }),
     GeminiImage2Node: () => cropOnly("images"),
     GeminiImageNode: () => cropOnly("images"),
     ByteDanceSeedreamNodeV3: (req) => list("ByteDanceSeedreamNodeV3", req),
@@ -253,6 +267,7 @@ const LAYOUTS = {
 // The partner nodes that make a new image themselves (Generate new without a graph of its own): where its references go
 const TEXT_NODES = {
     Krea3ImageNode: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `${KREA3_IMAGE}${i}`, i]), max: picturesOf("Krea3ImageNode", req.model) }),
+    GeminiNanoBanana3: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `images.image_${i + 1}`, i]), max: picturesOf("GeminiNanoBanana3") }),
 };
 const textNode = (req) => (req.options && !req.options.graph && Object.prototype.hasOwnProperty.call(TEXT_NODES, String(req.options.node || "")) ? String(req.options.node) : null);
 
@@ -305,6 +320,14 @@ const AFTER_PARAMS = {
         if (!GPT26.test(String(v.model || ""))) { delete inputs["model.complexity"]; return; }
         const c = String(inputs["model.complexity"] || "").toLowerCase();
         inputs["model.complexity"] = GPT_COMPLEXITY.includes(c) ? c : "high";
+    },
+    // Aspect auto lets the model choose the shape where no picture leads it: a new image and an edit at 1K (the node
+    // takes the first picture's shape only from 2K up) go with the preset nearest the asked size instead
+    GeminiNanoBanana3(inputs, v) {
+        if (inputs["resolution.aspect_ratio"] !== "auto") return;
+        const text = !v.image;
+        if (!text && inputs.resolution !== "1K") return;
+        inputs["resolution.aspect_ratio"] = text && NB3_AR.includes(v.aspect) ? v.aspect : closestAspect(Math.max(1, +v.width || 1024), Math.max(1, +v.height || 1024), NB3_AR);
     },
     // the node refuses "ultra" with no picture connected: a new image from the prompt alone goes as "high"
     Krea3ImageNode(inputs) {

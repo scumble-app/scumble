@@ -305,7 +305,8 @@ export const HostUpscalePart = {
         const rowsNow = {};
         for (const st of Array.isArray(r.settings) ? r.settings : []) {
             const e = st && editor.settings ? editor.settings[String(st.index)] : null;
-            if (e && (!e.target || e.target === `${r.id}/${st.node}:${st.input}`)) rowsNow[String(st.index)] = { ...e };
+            // an output wired to several inputs is one row, keyed by its first input (item 73)
+            if (e && (!e.target || e.target === comfyprompt.rowKey(r, st.index))) rowsNow[String(st.index)] = { ...e };
         }
         const by = factor != null ? `${factor}×` : "the model's own factor";
         // `resizes`: the landing resizes the document (see runUpscale)

@@ -23,6 +23,8 @@ import { RunCommandsPart, bindRunCommands } from "./commands_runs.js";
 import { LayerCommandsPart } from "./commands_layers.js";
 import { EditCommandsPart } from "./commands_edit.js";
 import { DepthCommandsPart, bindDepthCommands } from "./commands_depth.js";
+import { InfoCommandsPart } from "./commands_info.js";
+import { PaintCommandsPart } from "./commands_paint.js";
 
 // ---- the shape of a command ------------------------------------------------------------------
 //
@@ -105,6 +107,8 @@ const COMMANDS = {
     ...LayerCommandsPart,
     ...EditCommandsPart,
     ...DepthCommandsPart,
+    ...InfoCommandsPart,
+    ...PaintCommandsPart,
 };
 bindUtil(COMMANDS);
 bindRunCommands(COMMANDS);

@@ -62,7 +62,7 @@ export function activate(scumble) {
     }
     /**
      * The recipe's stand on boxes: { takes, name, schema } (takes: the core's own test, the one the Boxes switch shows by;
-     * schema: the format they go in, "flux3", "ideogram4" or "moss").
+     * schema: the format they go in, "flux3", "ideogram4", "ming" or "moss").
      */
     function recipeState() {
         const r = scumble.host.recipe;
@@ -116,7 +116,7 @@ export function activate(scumble) {
         const unplaced = sent ? unplacedOf(boxes, rs.schema) : [];
         const at = chk ? ` Generate measures them in the crop it sends, ${chk.crop.w} × ${chk.crop.h} px at ${chk.crop.x}, ${chk.crop.y} (the frame the Boxes tool shows).` : "";
         const note = !rs.name ? ""
-            : !rs.takes ? `${rs.name} takes no boxes: they stay with the document until a recipe that does (FLUX 3 Image, Ideogram 4, FLUX 3 Image Klein or MOSS-Image on your ComfyUI) is selected.`
+            : !rs.takes ? `${rs.name} takes no boxes: they stay with the document until a recipe that does (FLUX 3 Image, Ideogram 4, Ming Image, FLUX 3 Image Klein or MOSS-Image on your ComfyUI) is selected.`
             : !on ? `Not sent: the Boxes switch under the prompt is off. The boxes stay with the document; switch it on to send them with ${rs.name}.`
             : boxes.length ? `${rs.name} sends these boxes with every Generate and Generate new run.${at}`
             : `${rs.name} sends the selection as one box while the document has none (the Boxes switch is on).`;

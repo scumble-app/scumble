@@ -6,6 +6,26 @@ import { refusal } from "./inpaint_status.js";
 import { LORA_MODEL_CLASS, MAX_LORAS, comboOf, familyOf, loraFolder, loraMeta, loraTriggers, missingLoras, modelSource, noSourceWords, normalizeName, spliceLoras, usableRows } from "./loras.js";
 import { api } from "./host_util.js";
 
+/**
+ * One Settings row per setting output (item 73, fanout-setting-slot-clobbers-targets): a recipe saved from a graph where
+ * one setting_<n> output feeds several inputs holds several `settings` entries with the same index. The editor keys its
+ * values by index, so they are one row: the first entry's, which carries the others' target keys in `also` (rowValues
+ * sends the row's value to each) and their names in `alsoLabels`.
+ * @param {any[]} rows
+ */
+function sharedRows(rows) {
+    /** @type {Map<string, any>} */
+    const first = new Map();
+    const out = [];
+    for (const t of rows) {
+        const at = first.get(String(t.index));
+        if (!at) { first.set(String(t.index), t); out.push(t); continue; }
+        (at.also || (at.also = [])).push(t.key || `${t.node.id}:${t.inputName}`);
+        (at.alsoLabels || (at.alsoLabels = [])).push(`${t.node.title || t.node.type} · ${t.inputName}`);
+    }
+    return out;
+}
+
 export const HostPresetsPart = {
     // ---- setting presets: a named model / text encoder / VAE combination per recipe ----
 
@@ -89,7 +109,11 @@ export const HostPresetsPart = {
         for (const t of targets) {
             const target = /** @type {any} */ (t).key || `${t.node.id}:${t.inputName}`;
             const e = editor.settings[String(t.index)];
-            if (e && e.target === target) out.push([target, e.value]);
+            if (!e || e.target !== target) continue;
+            out.push([target, e.value]);
+            // one setting output wired to several inputs is one row (item 73, fanout-setting-slot-clobbers-targets):
+            // its value goes to every input it feeds
+            for (const k of /** @type {any} */ (t).also || []) out.push([k, e.value]);
         }
         return out;
     },
@@ -665,7 +689,7 @@ export const HostPresetsPart = {
                     inputName: s.key, spec, widget: value !== undefined ? { value } : null,
                 });
             }
-            return out;
+            return sharedRows(out);
         }
         if (!r.prompt) return [];
         for (const s of r.settings || []) {
@@ -687,7 +711,7 @@ export const HostPresetsPart = {
                 inputName: s.input, key: `${r.id}/${s.node}:${s.input}`, spec, widget: value !== undefined ? { value } : null,
             });
         }
-        return out;
+        return sharedRows(out);
     },
 
     resultInputState(editor) {
