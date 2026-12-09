@@ -542,6 +542,15 @@ planning it. A new item gets its number and a few lines here; its research goes 
   goes through 2K first, two calls). Both paths keep Google's 20 MB inline cap (`fitInline`: opaque pictures as JPEG,
   else refused). Not built: layer decomposition (a *Split into layers* route), segmentation, depth / normal maps,
   layered SVG. A live run needs the user's paid AI Studio key.
+- 85: OpenCode Zen for the assistant (a user's request, 2026-12-09: "if you could add opencode api for the assistant";
+  the user: "können wir im nächsten update umsetzen"). Today it half works through the compat endpoint
+  (`https://opencode.ai/inference/openai/v1`, a custom row in Settings › Language models), unverified. To build: a
+  provider "OpenCode Zen" in `electron/main/assistant/providers.js` with one Console key and the four dialects on
+  OpenCode's bases (`inference/openai/v1` chat and responses, `inference/anthropic/v1/messages`,
+  `inference/google/v1beta/models/<id>`), the model list from `https://opencode.ai/inference/v1/models` mapped to its
+  dialect per model (Zen's docs table, read 2026-12-09), the prices from that table. Not possible: the free models
+  (OpenCode only) and OpenCode Go (needs `x-opencode-session` and coding-agent traffic; not faked). Tool calling through
+  Zen is undocumented: a live run on the user's key settles it.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
