@@ -2,7 +2,7 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
-## Unreleased
+## 0.1.63 - 2026-12-09
 
 - **Scumble is MIT licensed from this version on.** You may use, change and pass it on, also in closed or commercial
   work, as long as the copyright notice and the licence text go with it. Versions up to 0.1.62 were released under

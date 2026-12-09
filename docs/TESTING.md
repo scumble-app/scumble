@@ -1078,6 +1078,12 @@ Known flakes; **re-run before believing any of these**:
   the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
   change (its own test and every other gate green; the steps that failed read no undo state).
 
+- 2026-12-09 (0.1.63's exe gates, `rel63-exe`, both backends side by side): `clip` "base off the view" (both, the
+  window's size), `log`, `layered` (tiles) green on the serial reruns (`rel63r-on`, `rel63r-off`); `comfyview` (28 of
+  29, the control step: Ctrl+Shift+L reached no menu) stayed red on both serial reruns while the user worked at the
+  machine, as at 0.1.61. `openrouter` was a real failure of the recipe, not a flake: Nano Banana 3's new OpenRouter
+  variant stood before Comfy Cloud and its description did not name OpenRouter (fixed, green on both backends).
+  Ruled out for `comfyview`: the code under test (no change to `comfyview.js`, the menu or the editor's keys).
 - 2026-12-08 (0.1.62's exe gates, `rel62-exe`, both backends side by side): `log` (both, `status_kinds`: not steady red
   after the blink), `layered` (tiles, arena slots 77 > 74 after `an_ora_opens_through_the_parted_reader`), `videoframe`
   (tiles) and `comfyview` (canvas, the control step) green on the serial reruns (`rel62r-t`, `rel62r-c2`). `upscale` was a
