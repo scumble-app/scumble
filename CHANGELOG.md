@@ -9,6 +9,12 @@ the section for its version; `docs/` and the commit history hold the technical d
   the GPL-3.0 and stay under it; the ComfyUI node Inpaint Canvas stays GPL-3.0, like ComfyUI.
 - The reader for Photoshop brush files (.abr) is written anew, from Adobe's published file format and a
   MIT-licensed reader as references; it reads the same tips with the same names, sizes and spacing as before.
+- **Nano Banana 3 with the mask at 4K and 8K.** Google refuses a size above 2K beside the mask ("Request contains an
+  invalid argument"), which hit every large selection on *Size* auto. Such an edit is now repainted at 2K and the answer
+  goes through Nano Banana 3's own upscaler to the size you asked for: two calls, both billed (about $0.11 more for
+  4K, $0.34 for 8K at Google's prices); the status line says so. Without the mask, and on Generate new, the size goes
+  in one call as before.
+- When Google refuses a request, the message now also says which field it refused and why, where Google names it.
 
 ## 0.1.62 - 2026-12-08
 

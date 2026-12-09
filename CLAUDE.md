@@ -541,7 +541,11 @@ planning it. A new item gets its number and a few lines here; its research goes 
   default 8K), `gemini.js` `upscaleRun` (the picture alone, `image_config.task: "upscale"`; 8K from under the 2K class
   goes through 2K first, two calls). Both paths keep Google's 20 MB inline cap (`fitInline`: opaque pictures as JPEG,
   else refused). Not built: layer decomposition (a *Split into layers* route), segmentation, depth / normal maps,
-  layered SVG. A live run needs the user's paid AI Studio key.
+  layered SVG. **Ran live 2026-12-09** (the user, Google direct, 0.1.62 installed): an edit with the mask, four references
+  and two pictures sent as JPEG, 2K, 34 s, a good result. Then a 6.1 MP crop came back 400 "invalid argument" on auto
+  (4K) and on 4K picked, and ran on 2K: Google takes 2K at most beside the mask. **Fixed, unreleased:** a masked edit
+  above 2K renders at 2K and goes through the upsampler to the asked class (`gemini.js` `editSizes`, two billed calls);
+  `util.js` `jsonError` adds Google's `details[]` (field violations, reasons) to the message.
 - 85: OpenCode Zen for the assistant (a user's request, 2026-12-09: "if you could add opencode api for the assistant";
   the user: "können wir im nächsten update umsetzen"). Today it half works through the compat endpoint
   (`https://opencode.ai/inference/openai/v1`, a custom row in Settings › Language models), unverified. To build: a

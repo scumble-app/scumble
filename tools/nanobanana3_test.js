@@ -140,14 +140,37 @@ const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "m
     });
 
     await section("4. size, aspect, background, search", async () => {
+        // Google refuses image_size above 2K beside the hard mask (live 2026-12-09): the edit renders at 2K, then the
+        // upsampler takes its answer to the asked class
+        const upTo = (r, size) => r.calls.length === 2 && r.calls[0].body.response_format.image_size === "2K"
+            && r.calls[1].body.generation_config.image_config.task === "upscale" && r.calls[1].body.response_format.image_size === size
+            && r.calls[1].body.input.length === 1 && r.calls[1].body.input[0].data === png64("final") && !r.calls[1].body.input[0].annotations
+            && r.out.info.size === size && r.out.info.rendered === "2K" && r.out.info.passes === 2
+            && r.out.notes.some((n) => /repainted at 2K and that answer upscaled to/.test(n));
         const big = await run(fillReq({ cropSize: [3000, 2000] }));
-        check("Size auto on a 3000 x 2000 selection: 4K (the class that holds 6 MP)", big.call.body.response_format.image_size === "4K");
+        check("Size auto on a 3000 x 2000 selection with the mask: 2K, then the upsampler to 4K (the class that holds 6 MP)", upTo(big, "4K"), short(big.calls.map((c) => c.body.response_format)));
         const huge = await run(fillReq({ cropSize: [12000, 8000] }));
-        check("Size auto never picks 8K for an edit (4K at most)", huge.call.body.response_format.image_size === "4K");
+        check("Size auto never asks 8K for an edit (4K at most)", upTo(huge, "4K"));
         const mid = await run(fillReq({ cropSize: [2048, 1536] }));
-        check("a 2048 x 1536 selection: 2K", mid.call.body.response_format.image_size === "2K");
+        check("a 2048 x 1536 selection: 2K, one call", mid.calls.length === 1 && mid.call.body.response_format.image_size === "2K" && !mid.out.info.passes);
         const eight = await run(fillReq({ params: paramsOf(variant, { image_size: "8K" }) }));
-        check("Size 8K goes as asked", eight.call.body.response_format.image_size === "8K");
+        check("Size 8K with the mask: 2K, then the upsampler to 8K", upTo(eight, "8K"));
+        const four = await run(fillReq({ params: paramsOf(variant, { image_size: "4K" }) }));
+        check("Size 4K with the mask: 2K, then the upsampler to 4K", upTo(four, "4K"));
+        const bare = await run(fillReq({ params: paramsOf(variant, { image_size: "4K", use_mask: false }) }));
+        check("Size 4K without the mask goes in one call as asked", bare.calls.length === 1 && bare.call.body.response_format.image_size === "4K");
+        const newer = await run(textReq({ params: paramsOf(variant, { image_size: "8K" }, variant.text.settings) }));
+        check("Generate new at 8K goes in one call (no mask)", newer.calls.length === 1 && newer.call.body.response_format.image_size === "8K");
+        {
+            const f = fakeFetch(null, 400);
+            const err = await thrown(() => gemini.edit(fillReq({ cropSize: [3000, 2000] }), { fetch: f.fetch, key: KEY }));
+            check("an edit refused by Google stops there: no upscale call", !!err && /invalid argument/.test(err) && f.calls.length === 1, err);
+            const answer = { error: { code: 400, message: "Request contains an invalid argument.", status: "INVALID_ARGUMENT", details: [
+                { "@type": "type.googleapis.com/google.rpc.BadRequest", fieldViolations: [{ field: "response_format.image_size", description: "not with a mask" }] }] } };
+            const withWhy = async () => ({ ok: false, status: 400, json: async () => answer, text: async () => JSON.stringify(answer), headers: { get: () => null } });
+            const why = await thrown(() => gemini.edit(fillReq(), { fetch: withWhy, key: KEY }));
+            check("Google's field violations reach the message", !!why && /invalid argument\. \(response_format\.image_size: not with a mask\)/.test(why), why);
+        }
         const low = await thrown(() => run(fillReq({ params: paramsOf(variant, { image_size: "8k" }) })));
         check("a lower-case 8k is refused (Google rejects it)", !!low && /Size is auto, 1K, 2K, 4K or 8K/.test(low), low);
         const asp = await run(fillReq({ params: paramsOf(variant, { aspect_ratio: "16:9" }) }));

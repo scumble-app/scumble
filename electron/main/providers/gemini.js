@@ -193,6 +193,21 @@ function sizeOf(req) {
     return tierOf(region[0], region[1], AUTO_EDIT_MAX);
 }
 
+/**
+ * The size class a hard-mask edit is rendered at. Google refuses image_size above 2K beside a mask ("Request contains
+ * an invalid argument." for 4K, live 2026-12-09; its docs say only that the base image stays within the 2K patch budget,
+ * and their one mask example asks 2K): such a run renders at 2K and its answer goes through the upsampler to the asked class.
+ */
+const MASK_RENDER_MAX = "2K";
+const tierRank = (t) => NB3_TIERS.findIndex(([x]) => x === t);
+
+/** What an edit asks of Google: `render`, the class of the edit call, and `upscaleTo`, the class its answer is upsampled to (or null). */
+function editSizes(req) {
+    const asked = sizeOf(req);
+    if (req.kind === "text" || !maskGoes(req) || tierRank(asked) <= tierRank(MASK_RENDER_MAX)) return { render: asked, upscaleTo: null };
+    return { render: MASK_RENDER_MAX, upscaleTo: asked };
+}
+
 /** The mask Google gets: black and white (white where the stitch's mask is at least 13 / 255), the crop's size. */
 function hardMaskOf(req, ctx, model) {
     const a = pngSize(Buffer.from(req.image || [])), m = pngSize(Buffer.from(req.mask || []));
@@ -240,7 +255,7 @@ function interactionsBody(req, ctx) {
         if (withMask) input.push({ type: "image", mime_type: "image/png", data: b64(hardMaskOf(req, ctx, model)), annotations: [{ type: "image_metadata", reference_type: "mask" }] });
     }
     // PNG always: the stitch wants it lossless, and a transparent answer must be PNG (JPEG with transparent is a 400)
-    const format = { type: "image", mime_type: "image/png", image_size: sizeOf(req) };
+    const format = { type: "image", mime_type: "image/png", image_size: editSizes(req).render };
     const asked = p.aspect_ratio && p.aspect_ratio !== "auto" ? String(p.aspect_ratio) : null;
     const ratios = Array.isArray(o.ratios) && o.ratios.length ? o.ratios : RATIOS;
     // an edit keeps the crop's shape by itself (the model matches its input); a new image goes at the asked aspect
@@ -317,12 +332,23 @@ function pictureOf(out, model) {
     return { bytes: Buffer.from(img.data, "base64"), mime: img.mime_type || "image/png" };
 }
 
-/** A Nano Banana 3 run: one POST, the answer inline (store false: Google keeps no copy of the interaction). */
+/**
+ * A Nano Banana 3 run: one POST, the answer inline (store false: Google keeps no copy of the interaction). A hard-mask
+ * edit asked above 2K renders at 2K, then its answer goes through the upsampler to the asked class (a second call, billed).
+ */
 async function interactionsRun(req, ctx) {
     const body = interactionsBody(req, ctx);
+    const { upscaleTo } = editSizes(req);
     const notes = await fitInline(body, ctx, body.model);
-    const pic = pictureOf(await postInteraction(body, ctx), body.model);
-    return { ...pic, seed: undefined, info: { model: body.model, size: body.response_format.image_size }, ...(notes.length ? { notes } : {}) };
+    let pic = pictureOf(await postInteraction(body, ctx), body.model);
+    if (upscaleTo) {
+        const up = upscaleBody(body.model, pic, upscaleTo);
+        notes.push(...(await fitInline(up, ctx, body.model)));
+        pic = pictureOf(await postInteraction(up, ctx), body.model);
+        notes.push(`Google takes the mask up to 2K: the selection was repainted at 2K and that answer upscaled to ${upscaleTo} (two calls, both billed).`);
+    }
+    const info = { model: body.model, size: upscaleTo || body.response_format.image_size, ...(upscaleTo ? { rendered: body.response_format.image_size, passes: 2 } : {}) };
+    return { ...pic, seed: undefined, info, ...(notes.length ? { notes } : {}) };
 }
 
 // ---- Nano Banana 3's direct upsampling (recipes/nano_banana_3_upscale.json) --------------------------------------
@@ -385,4 +411,4 @@ function upscale(req, ctx) {
     return upscaleRun(req, ctx);
 }
 
-Object.assign(module.exports, { upscale, _interactionsBody: interactionsBody, _upscaleBody: upscaleBody, _takes8K: takes8K, _tierOf: tierOf, _sizeOf: sizeOf, isInteractions, INLINE_MAX });
+Object.assign(module.exports, { upscale, _interactionsBody: interactionsBody, _upscaleBody: upscaleBody, _takes8K: takes8K, _tierOf: tierOf, _sizeOf: sizeOf, _editSizes: editSizes, isInteractions, INLINE_MAX });

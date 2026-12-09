@@ -1909,7 +1909,12 @@ other Gemini variants stay on generateContent):
   Google rejects `8k`) or auto: a new image takes the smallest class whose area holds the asked size (up to 8K), an
   edit the class that holds the selection at its own size in the document (`req.cropSize`, sent by
   `host_provider.js`; at most 4K, 8K only when picked, as it costs three times 4K's output tokens). The classes are
-  areas (16:9 at 8K is 10880 x 6120). *Aspect* goes only when set; a new image sends the asked aspect or the closest
+  areas (16:9 at 8K is 10880 x 6120). **Beside the hard mask Google takes 2K at most**: 4K (picked, and auto on a
+  6.1 MP selection) came back 400 "Request contains an invalid argument." and 2K ran, live on 2026-12-09 (the docs
+  say only that the base image stays within the 2K patch budget; their mask example asks 2K). So a masked edit asked
+  above 2K renders at 2K and its answer goes through the upsampler (`upscaleBody`, task upscale, no prompt) to the asked
+  class, two calls (`editSizes`, `interactionsRun`; info `rendered: "2K"`, `passes: 2`, a note says so). Without the
+  mask, and on Generate new, the class goes in one call. *Aspect* goes only when set; a new image sends the asked aspect or the closest
   of the 14 ratios (`options.ratios`). *Background* auto (not sent), opaque or transparent (a real alpha channel).
 - **`generation_config.thinking_level`** minimal, medium (the default) or high, lower case; temperature and top_p are
   not sent (deprecated for this model), nor `max_output_tokens` (Google: it breaks image requests).
