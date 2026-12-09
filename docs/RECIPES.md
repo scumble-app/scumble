@@ -1963,8 +1963,29 @@ Both serve the model through Google's generateContent, not the Interactions API,
   $0.486, Thinking medium +$0.0107, high +$0.0177 per picture. Comfy Cloud's live node list did not have the node yet
   at 19:48 UTC that day (the MCP catalog, refreshed); a run before Cloud deploys it fails with Cloud's own error.
 
-Tested in plain Node by `tools/nanobanana3_test.js` (82 checks, run by the `recipes` gate; the upscale recipe, the Router
-and Cloud too); nothing of it ran live.
+**fal.ai, Replicate, WaveSpeedAI, OpenRouter (2026-12-09, the user: "hotfix ... mit den rezepten für fal, replicate").**
+Read from each host's model page that day (OpenRouter from its public `/api/v1/models`; listed 2026-12-08):
+- `fal`: `google/nano-banana-3/edit` (Generate new `google/nano-banana-3`), input `fill` with `fields` `image_urls` and
+  `mask_url`: fal's edit takes a mask ("a lossless binary PNG mask matching ... `image_urls[0]`. White pixels (>127) are
+  editable"), so `options.hard_mask` sends the stitch's mask in black and white (`flux3.hardMaskPng`, as Google direct)
+  and the variant carries Google direct's `limits`. *Send the mask* (`use_mask`, on) is read by `fal.js` `maskSent` and
+  never sent as a field; off, the crop alone goes. Rows: Resolution 1K / 2K / 4K / 8K (2K), Thinking, Background. fal's
+  other fields (`safety_tolerance`, `enable_web_search`, `system_prompt`, ...) are not offered. Whether fal takes 4K and
+  8K beside the mask, which Google's own API refuses, is not known: the note says to drop to 2K or turn the mask off.
+  fal's page gives the price only as "$1/units". fal also lists `upsample`, `svg-layering`, `segment`,
+  `dense-perception` and `video-to-image` routes; none is built.
+- `replicate`: `google/nano-banana-3`, `image_input` (no count named; 14 as 2.1), `resolution` 1K to 8K, `thinking_level`
+  minimal / high (Replicate's default high), `transparent_background`; fixed `output_format` png and `aspect_ratio`
+  `match_input_image`. No mask field.
+- `wavespeed`: `google/nano-banana-3/edit` (`images`, at most 14), Generate new `google/nano-banana-3/text-to-image`,
+  `resolution` 1k to 8k in lower case, `background`, the aspect preset closest to the crop. No mask field and no
+  Thinking. Its table: $0.05 (1k), $0.07 (2k), $0.14 (4k), $0.40 (8k), each reference $0.005.
+- `openrouter`: `google/gemini-nano-banana-3` on the Image API exactly as Nano Banana 2.1's variant (the mask as a
+  picture, `resolution` 1K to 4K: the model's API guide names no 8K; up to 14 `input_references`), served by Google
+  Vertex and AI Studio.
+
+Tested in plain Node by `tools/nanobanana3_test.js` (101 checks, run by the `recipes` gate; the upscale recipe, the Router,
+Cloud and the four hosts above too); Google direct ran live on 2026-12-09 (2K with the mask), nothing else did.
 
 ### Krea 3 Edit
 

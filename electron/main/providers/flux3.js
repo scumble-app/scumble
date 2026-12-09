@@ -382,7 +382,7 @@ function textLayout(req) {
 module.exports = {
     FLUX3_BASE, FLUX3_ACCEPTS, FLUX3_PARAMS, FLUX31_ACCEPTS, FLUX31_MAX_WITH_MASK, FLUX31_GROUNDING, FLUX31_MODES, FLUX3_MAX_IMAGES, FLUX3_IMAGES_FIELD, FLUX3_ASPECTS, FLUX3_TIERS, FLUX3_PICTURE,
     isFlux3, isFlux31, maskGoes, maxOf, body, infoOf, layout, textLayout, _tierOf: tierOf, _shapeOf: shapeOf,
-    hardenMask, HARD_MASK_FROM,
+    hardenMask, hardMaskPng, HARD_MASK_FROM,
     // FLUX 3 on fal (fal.js `sizing: "flux3"`): the same rules with the host's presets
     shapeOf, safetyOf, switchOf,
 };

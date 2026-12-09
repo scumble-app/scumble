@@ -14,6 +14,10 @@ the section for its version; `docs/` and the commit history hold the technical d
   goes through Nano Banana 3's own upscaler to the size you asked for: two calls, both billed (about $0.11 more for
   4K, $0.34 for 8K at Google's prices); the status line says so. Without the mask, and on Generate new, the size goes
   in one call as before.
+- **Nano Banana 3 on fal.ai, Replicate, WaveSpeedAI and OpenRouter.** On fal.ai your selection goes as a real mask, as
+  on Google's own API (*Send the mask* turns it off), with Resolution 1K to 8K, Thinking and Background. Replicate
+  (1K to 8K, Thinking minimal or high, a transparent background) and WaveSpeedAI (1k to 8k, Background) edit the whole
+  crop, and your selection decides what lands; OpenRouter does the same up to 4K. None of these routes has run yet.
 - When Google refuses a request, the message now also says which field it refused and why, where Google names it.
 
 ## 0.1.62 - 2026-12-08
