@@ -356,7 +356,7 @@ const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "m
             delete params.model;
             return { provider: pid, kind: v.input === "edit" ? "edit" : "fill", model: v.model, options: v.options || {}, fields: v.fields || {}, fixed: v.fixed || null, prompt: "a red door", negative: "", seed: 7, image: pic("crop"), mask: pic("mask"), references: [], width: 1024, height: 768, ...over, params };
         };
-        check("the recipe lists the four new hosts beside Google, Comfy Cloud and Comfy Router", eq(Object.keys(recipe.providers), ["gemini", "fal", "replicate", "wavespeed", "openrouter", "comfycloud", "comfyrouter"]), short(Object.keys(recipe.providers)));
+        check("the recipe lists the four new hosts beside Google, Comfy Cloud and Comfy Router", eq(Object.keys(recipe.providers), ["gemini", "fal", "replicate", "wavespeed", "comfycloud", "openrouter", "comfyrouter"]), short(Object.keys(recipe.providers)));
 
         const fal = require(path.join(PROV, "fal.js"));
         const fv = recipe.providers.fal;
