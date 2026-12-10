@@ -179,6 +179,21 @@ written down anywhere.
   `-c credential.helper= -c credential.helper='!gh auth git-credential'`. Built: `dist/Scumble-0.1.63.msix`,
   `dist/store-listing/whats-new-0.1.63.txt`.
 
+- **0.1.64 is prepared locally, not released** (2026-12-10 night, the user going to sleep: "kannst du bis zum release
+  selbstständig weitermachen ?"; the release itself only on the user's word): items 81 (FLUX 3.1 Image on all seven
+  hosts) and 86 (Ideogram 4.6 on five hosts and Dev on the user's ComfyUI), none run live. Commit `8cb5e009` "0.1.64"
+  (CHANGELOG section dated 2026-12-11: adjust to the tag's day), `dd8cab59` the provider order. Built: `dist/Scumble
+  Setup 0.1.64.exe`, `dist/Scumble-0.1.64-portable-win-x64.zip`, `dist/Scumble-0.1.64.msix` (dist:store ran last, so
+  `win-unpacked` is the Store layout now), `dist/store-listing/whats-new-0.1.64.txt`, the post's draft
+  `dist/blog-draft-0.1.64.md` (not in `F:\portfolio_web` yet). Exe gates `rel64-exe` (53 gates, both backends): three
+  listed flakes, green serially (`docs/TESTING.md` 2026-12-10). Unpushed. **Open at the tag:** a `v` tag now also runs
+  the signed macOS job (`build.yml` `mac`, environment `macos-signing`) and uploads the DMG, ZIP and `latest-mac.yml`
+  to the draft: whether 0.1.64's public release carries the Mac build is the user's (and Boris's) call; the public
+  texts say "coming soon". After publishing: close #18, item 81 and 86 done, `server.json` 0.1.64, the post, the
+  manual sync. Node build: the Mac merge changed shipped editor files (`inpaint_platform.js`, the keys in
+  `inpaint_ed_pointer.js` and others), so the node's next build takes them; `build_node.py --check` against the live
+  node folder reports it behind anyway (it is at `f7f278f`). A node build only on the user's word.
+
 **Open: the user's step or word**
 - **The Store update for 0.1.63:** `dist/Scumble-0.1.63.msix` with `dist/store-listing/whats-new-0.1.63.txt` (the
   user's upload; it replaces the never uploaded 0.1.58 to 0.1.62 packages), and in Partner Center the MIT texts: the

@@ -1078,6 +1078,14 @@ Known flakes; **re-run before believing any of these**:
   the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
   change (its own test and every other gate green; the steps that failed read no undo state).
 
+- 2026-12-10 (0.1.64's exe gates, `rel64-exe`, 53 gates on both backends side by side, the serial part `comfyrouter
+  cloudjobs mcp mcpb` included): `brush` (canvas, out of its 420 s after the reader part, as 2026-10-19), `layered`
+  (both: arena slots 83 > 80 after the parted ORA reader; the renderer grew 203 MB on the crafted bomb) and `log`
+  (tiles: "not steady red after the blink") green on the serial reruns against the exe (`rel64r-on`, `rel64r-off`).
+  `comfyview` 29 of 29 on both this time. Before the exe run, `comfyrouter` and `openrouter` failed for real on the dev
+  tree (`i86f31`): FLUX 3.1's new Comfy Cloud variant stood after Comfy Router, the gates' order rule wants it before
+  OpenRouter (fixed `dd8cab59`, green on both backends).
+
 - 2026-12-09 (0.1.63's exe gates, `rel63-exe`, both backends side by side): `clip` "base off the view" (both, the
   window's size), `log`, `layered` (tiles) green on the serial reruns (`rel63r-on`, `rel63r-off`); `comfyview` (28 of
   29, the control step: Ctrl+Shift+L reached no menu) stayed red on both serial reruns while the user worked at the
