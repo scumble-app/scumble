@@ -528,7 +528,10 @@ planning it. A new item gets its number and a few lines here; its research goes 
   `docs/PLAN_FLUX31_HOSTS.md`: all seven hosts serve it (Comfy Router `bfl/flux-3.1-image`, OpenRouter, Replicate,
   WaveSpeed, fal, Oxen, Comfy Cloud `Flux31ImageNode`), five take the mask, six take boxes as a field (three shapes);
   steps F1 (Router) to F7 (Comfy Cloud), four questions with defaults; the Router schema saved in
-  `tools/refs/comfyrouter/bfl_flux-3.1-image.json`. Nothing built.
+  `tools/refs/comfyrouter/bfl_flux-3.1-image.json`. **All seven built 2026-12-10, unreleased, none run live** (F1 F2 F4 F6
+  by a background agent, merged `0044d818`; F5 fal `3d462379`, F3 Replicate `9df77808`, F7 Comfy Cloud `848c89ad`):
+  `tools/flux31_hosts_test.js` (172 checks, the `recipes` gate), the as-built notes in the plan's §5. Close the item with
+  the release.
 - 82: a generic OpenAI-compatible image provider (issue #16, morpheus9393, 2026-12-02; the user, 2026-12-04: "ja,
   vormerken und ihm antworten"). Today `compat.js` refuses images (language models only) and `openai.js` is fixed to
   api.openai.com with multipart. Wanted: a recipe with Base URL, key and model id in Settings; `/images/edits` as JSON
@@ -589,8 +592,16 @@ planning it. A new item gets its number and a few lines here; its research goes 
   as an exact WxH, 32 px grid, 16.7 MP, 6:1, very_low at 2K; Background); the edit's `limits.pixels` is 2048 x 2048,
   not the plan's 16.7 MP, since Highres fix Max would make every edit a 4K-billed one (asked: 4K edits on the user's
   word); `tools/ideogram46_test.js` in the `recipes` gate; the comfyrouter gates know a Router default
-  (`ROUTER_DEFAULT`) and now list `nano_banana_3` (missing since 0.1.62). Next: I3 (Comfy Cloud).
-  `tools/manual_test.js` fails on `main` since the Mac merge (`Cmd+,` in the menu, not in the shortcuts chapter).
+  (`ROUTER_DEFAULT`) and now list `nano_banana_3` (missing since 0.1.62). **I3, I1, I2, I4 and I6 built 2026-12-10,
+  unreleased, none run live** (the user, going to sleep: "kannst du bis zum release selbstständig weitermachen ?"):
+  Comfy Cloud `3c5f8a52` (`IdeogramPreciseEditApi` / `IdeogramTextToImageApi`, the size rule shared in
+  `providers/ideogram46.js`), fal `c2b770bc`, Replicate `85672945` (`replicate.js` `tieredSize`), Ideogram's own API
+  `ad3366f1` (`providers/ideogram.js`, a key row *Ideogram*; synchronous multipart, never retried), and Ideogram 4.6 Dev
+  on the user's ComfyUI `0979763e` (`ideogram_4_6_local`, `ideogram_4_6_edit_local` from Comfy's templates, ComfyUI 0.48
+  core nodes, `comfyrefs.js` knows `ReferenceMultiLatent` and `Ideogram46MagicPrompt`; the user's ComfyUI is 0.45.2, the
+  weights are gated and non-commercial). Edits stay in the 2K class (the plan's default; 4K edits on the user's word).
+  `tools/ideogram46_test.js` (the `recipes` gate). As built in the plan's §5. Close #18 with the release.
+  `tools/manual_test.js` green again (`a9b110b6`: the Mac menu's `Cmd+,` read as `Ctrl+,`).
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
