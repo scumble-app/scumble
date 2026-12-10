@@ -523,6 +523,9 @@ planning it. A new item gets its number and a few lines here; its research goes 
   only. For the next update: read which hosts serve it (as FLUX 3 Image in item 29: Comfy Router, OpenRouter, fal,
   Oxen, WaveSpeed, Comfy Cloud's partner node) and whether each takes the mask and `bounding_boxes`; a host without
   the mask edits the whole crop and the stitch keeps the selection, as FLUX 3 Image does there.
+  **Decided for the next update** (the user, 2026-12-10: "im nächsten update auch flux 3.1 über die anderen
+  anbieter"), beside item 86 (Ideogram 4.6). Not researched or built yet; its own session after I0, as a plan like
+  `docs/PLAN_IDEOGRAM_46.md` first (hosts, ids, mask / boxes fields, the order).
 - 82: a generic OpenAI-compatible image provider (issue #16, morpheus9393, 2026-12-02; the user, 2026-12-04: "ja,
   vormerken und ihm antworten"). Today `compat.js` refuses images (language models only) and `openai.js` is fixed to
   api.openai.com with multipart. Wanted: a recipe with Base URL, key and model id in Settings; `/images/edits` as JSON
