@@ -335,6 +335,78 @@
         ]
       },
       "note": "Runs on Replicate with the Replicate token; written from Replicate's schemas (ideogram-ai/ideogram-4-6-precise-edit and ideogram-ai/ideogram-4-6, 2026-12-10), not run against the live API yet. Generate: Ideogram's Precise Edit; the crop at up to 2048 x 2048 pixels (Ideogram bills an edit above that as 4K), the selection as the mask (inverted to Ideogram's black = edit; Replicate fits the region around it by itself; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers as unnumbered references, which the prompt cannot name; the answer has the crop's size. Generate new: the prompt alone at the size of Replicate's list (1K, 2K or 4K) closest to the asked shape and then to the asked size (Very low at most 2K); no Background setting on Replicate. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10); Replicate's own price was not read."
+    },
+    "ideogram": {
+      "model": "ideogram-4-6",
+      "input": "fill",
+      "options": {
+        "max_images": 4,
+        "max_ratio": 6,
+        "boxes": "ideogram4"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "quality",
+          "label": "Quality",
+          "spec": [
+            [
+              "very_low",
+              "low",
+              "medium",
+              "high"
+            ],
+            {
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "text": {
+        "model": "ideogram-4-6",
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "fixed": {
+          "magic_prompt": "off"
+        },
+        "settings": [
+          {
+            "index": 1,
+            "key": "quality",
+            "label": "Quality",
+            "spec": [
+              [
+                "very_low",
+                "low",
+                "medium",
+                "high"
+              ],
+              {
+                "default": "medium"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "key": "background",
+            "label": "Background",
+            "spec": [
+              [
+                "auto",
+                "transparent",
+                "opaque"
+              ],
+              {
+                "default": "auto"
+              }
+            ]
+          }
+        ]
+      },
+      "note": "Runs on Ideogram's own API with an Ideogram key (ideogram.ai › Settings › API); written from Ideogram's API reference (v2, 2026-12-10), not run against the live API yet. Generate: Precise Edit; the crop at up to 2048 x 2048 pixels (Ideogram bills an edit above that as 4K), the selection as the mask (inverted to Ideogram's black = edit; Ideogram edits a region around it and returns the crop at its size; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers as unnumbered references, which the prompt cannot name. Generate new: the prompt alone at the asked size on Ideogram's 32 px grid, up to 4K (Very low at most 2048 x 2048), Magic Prompt off so the prompt goes as written, Background transparent or opaque. Each request waits for its picture; Ideogram takes no retry key, so a lost answer is never sent again and may still be billed. A picture that fails Ideogram's safety check comes back as a refusal. Prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10)."
     }
   }
 }

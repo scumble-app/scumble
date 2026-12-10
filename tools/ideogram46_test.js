@@ -20,6 +20,7 @@ const router = require(path.join(PROV, "comfyrouter.js"));
 const cloud = require(path.join(PROV, "comfycloud.js"));
 const fal = require(path.join(PROV, "fal.js"));
 const replicate = require(path.join(PROV, "replicate.js"));
+const ideogram = require(path.join(PROV, "ideogram.js"));
 const boxes = require(path.join(PROV, "boxes.js"));
 
 const KEY = "comfyui-" + "0f1e2d3c4b5a6978".repeat(3);   // the shape of a Comfy key; never a real one
@@ -466,6 +467,79 @@ async function main() {
         check("... Very low at 4096 x 4096 goes as 2048x2048 and very_low", x.input.size === "2048x2048" && x.input.quality === "very_low", short(x.input));
         x = await runRep(treq({ width: 6000, height: 1000 }));
         check("... 6000 x 1000 picks the steepest shape of the list, at 2K (3328x1248, nearer 6 MP than 4K)", SIZES.includes(x.input.size) && x.input.size === "3328x1248", short(x.input.size));
+    });
+
+    // ---- 11. Ideogram's own API (I4) ----
+    await section("11. Ideogram direct", async () => {
+        const I = R.providers.ideogram;
+        // the field names of the two endpoints, from developer.ideogram.ai (v2, 2026-12-10)
+        const EDIT_FIELDS = ["prompt", "image", "reference_images", "mask", "context_window", "quality", "seed", "num_images", "enable_copyright_detection", "async", "webhook_url"];
+        const GEN_FIELDS = ["prompt", "magic_prompt", "images", "mask", "size", "background", "quality", "seed", "num_images", "enable_copyright_detection", "async", "webhook_url"];
+        const formOf = async (fd) => {
+            const all = {};
+            for (const [k, v] of fd.entries()) (all[k] = all[k] || []).push(typeof v === "string" ? v : "data:image/png;base64," + Buffer.from(await v.arrayBuffer()).toString("base64"));
+            return all;
+        };
+        const runIdeo = async (req, answer = {}) => {
+            const calls = [];
+            const fetch = async (url, init = {}) => {
+                const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+                if (method === "POST" && u.hostname === "api.ideogram.ai") {
+                    calls.push({ url: String(url), headers: init.headers || {}, form: await formOf(init.body) });
+                    if (answer.throws) throw new Error("socket hang up");
+                    if (answer.status) return new Response(JSON.stringify(answer.body || {}), { status: answer.status, headers: { "content-type": "application/json" } });
+                    return new Response(JSON.stringify({ generation_kind: "sampling", generation_id: "g1", seed: 9, data: [{ prompt: "p", resolution: `${W}x${H}`, is_image_safe: answer.unsafe ? false : true, seed: 9, url: answer.unsafe ? "" : "https://ideogram.ai/api/images/ephemeral/g1.png" }] }), { status: 200, headers: { "content-type": "application/json" } });
+                }
+                if (u.hostname === "ideogram.ai") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+                return new Response("{}", { status: 404 });
+            };
+            const c = { key: "ideo-test-key", fetch, log() {}, sleep: async () => {}, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap };
+            let out = null, err = null;
+            try { out = await (req.kind === "text" ? ideogram.generate(req, c) : ideogram.edit(req, c)); } catch (e) { err = String(e && e.message || e); }
+            return { out, err, calls, form: (calls[0] && calls[0].form) || {}, call: calls[0] || null };
+        };
+        const one = (f, k) => (f[k] || [])[0];
+        const idxPath = path.join(PROV, "index.js");
+        const orig = Module._load;
+        Module._load = function (request, parent, ...rest) {
+            if (request === "electron") return { app: { getPath: () => ROOT }, nativeImage: { createFromBuffer: () => null } };
+            if (parent && parent.filename === idxPath) {
+                if (request === "../log") return { record: () => {} };
+                if (request === "../keys") return { get: () => "", describe: (id) => ({ name: id, set: false }) };
+                if (request === "../settings") return { get: () => ({}) };
+            }
+            return orig.call(this, request, parent, ...rest);
+        };
+        let index;
+        try { index = require(idxPath); } finally { Module._load = orig; }
+        const ereq = (extra = {}) => ({ provider: "ideogram", model: I.model, kind: "fill", prompt: "a red door", negative: "blurry", seed: 7, width: W, height: H, aspect: null, image: IMAGE, mask: MASK, maskAlpha: null, references: [], original: 0, fields: I.fields || {}, options: I.options, params: defaults(I.settings, I.fixed), ...extra });
+        const treq = (extra = {}) => ({ provider: "ideogram", model: I.text.model, kind: "text", prompt: "a lighthouse", negative: "", seed: 7, width: 2048, height: 1536, aspect: null, image: null, mask: null, maskAlpha: null, references: [], original: 0, fields: I.fields || {}, options: I.options, params: defaults(I.text.settings, I.text.fixed), ...extra });
+        check("the provider is registered with a key row of its own and a text route", !!index.PROVIDERS.ideogram && index.textProviders().includes("ideogram") && !!index.describeAll().find((x) => x.id === "ideogram" && x.sharesKey === null && /ideogram\.ai/.test(x.keyUrl)), "");
+        let x = await runIdeo(ereq({ references: REF.slice(0, 3) }));
+        check("an edit with a mask and three references: one POST to precise-edit/ideogram-4-6 with the Api-Key header", !x.err && x.calls.length === 1 && x.call.url === "https://api.ideogram.ai/v2/image/precise-edit/ideogram-4-6" && x.call.headers["Api-Key"] === "ideo-test-key", x.err || short(x.call && x.call.url));
+        check("... only the endpoint's fields", Object.keys(x.form).every((k) => EDIT_FIELDS.includes(k)), short(Object.keys(x.form)));
+        check("... image the crop, the mask inverted to black = edit, three reference_images in order", sameBytes(one(x.form, "image"), IMAGE) && notInverted(one(x.form, "mask"), W, H, RECT) === null && (x.form.reference_images || []).length === 3 && REF.slice(0, 3).every((r, i) => sameBytes(x.form.reference_images[i], r)), short(Object.keys(x.form)));
+        check("... quality medium, seed 7, num_images 1, no context_window (Ideogram's default auto), no negative, no size", one(x.form, "quality") === "medium" && one(x.form, "seed") === "7" && one(x.form, "num_images") === "1" && !x.form.context_window && !x.form.negative_prompt && !x.form.size, short(x.form.quality));
+        check("... the answer: the picture, Ideogram's seed, the resolution", !!x.out && Buffer.compare(Buffer.from(x.out.bytes), RESULT) === 0 && x.out.seed === 9 && x.out.info.width === W, short(x.out && x.out.info));
+        x = await runIdeo(ereq({ references: REF.slice(0, 4) }));
+        check("4 references plus the crop are refused before any request", !!x.err && x.calls.length === 0, x.err);
+        x = await runIdeo(ereq({ mask: greyPng(W, H, () => 255) }));
+        check("a selection over the whole crop sends no mask and says so", !x.err && !x.form.mask && /whole crop/.test(x.out.info.mask || ""), x.err || short(Object.keys(x.form)));
+        x = await runIdeo(ereq({ seed: 0xfffffffe }));
+        check("a seed above 2^31 is held under it", +one(x.form, "seed") <= 2147483647, short(x.form.seed));
+        x = await runIdeo(ereq(), { unsafe: true });
+        check("a picture that fails the safety check is a refusal in its own words", !!x.err && /safety check/.test(x.err) && !/ideo-test-key/.test(x.err), x.err);
+        x = await runIdeo(ereq(), { status: 422, body: { error: "prompt flagged" } });
+        check("a 422 names the prompt's safety check", !!x.err && /safety check refused the prompt/.test(x.err), x.err);
+        x = await runIdeo(ereq(), { throws: true });
+        check("a lost answer is sent once, never again, and says it may be billed", !!x.err && x.calls.length === 1 && /may still/.test(x.err), x.err);
+        x = await runIdeo(treq());
+        check("a new image: one POST to generate/ideogram-4-6 with only the endpoint's fields", !x.err && x.call.url === "https://api.ideogram.ai/v2/image/generate/ideogram-4-6" && Object.keys(x.form).every((k) => GEN_FIELDS.includes(k)), x.err || short(Object.keys(x.form)));
+        check("... size 2048x1536, magic_prompt off, quality medium, background auto, no picture", one(x.form, "size") === "2048x1536" && one(x.form, "magic_prompt") === "off" && one(x.form, "quality") === "medium" && one(x.form, "background") === "auto" && !x.form.images && !x.form.mask, short(x.form));
+        x = await runIdeo(treq({ width: 4096, height: 4096, params: { ...defaults(I.text.settings, I.text.fixed), quality: "very_low", background: "transparent" } }));
+        check("... Very low at 4096 x 4096 goes as 2048x2048, Background transparent", one(x.form, "size") === "2048x2048" && one(x.form, "background") === "transparent", short(x.form));
+        const tl = ideogram.textLayout(treq({ references: REF.slice(0, 1) }));
+        check("Generate new drops reference images with a word", !!tl.drops, short(tl));
     });
 
     check("the key appears in no error of the run", !ERRORS.some((m) => m.includes(KEY)), `${ERRORS.length} errors`);

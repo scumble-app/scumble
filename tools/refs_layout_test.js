@@ -282,12 +282,14 @@ async function bytesOf(v) {
     if (typeof Blob !== "undefined" && v instanceof Blob) return Buffer.from(await v.arrayBuffer());
     return Buffer.from(v.buffer ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : v);
 }
-/** A multipart form as an object: a key ending in "[]" or appended twice holds an array, a file its bytes. */
+/** Multipart file lists whose one entry is still a list (Ideogram's own API: `reference_images`). */
+const FORM_LISTS = new Set(["reference_images"]);
+/** A multipart form as an object: a key ending in "[]", appended twice or in FORM_LISTS holds an array, a file its bytes. */
 async function formOf(fd) {
     const all = {};
     for (const [k, v] of fd.entries()) (all[k] = all[k] || []).push(typeof v === "string" ? v : await bytesOf(v));
     const out = {};
-    for (const [k, vs] of Object.entries(all)) out[k] = k.endsWith("[]") || vs.length > 1 ? vs : vs[0];
+    for (const [k, vs] of Object.entries(all)) out[k] = k.endsWith("[]") || vs.length > 1 || FORM_LISTS.has(k) ? vs : vs[0];
     return out;
 }
 async function bodyOf(body) {

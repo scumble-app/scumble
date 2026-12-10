@@ -142,3 +142,12 @@ source, and no Background; `replicate.js` `tieredSize` (`options.size_tiers`) pi
 class by area, at most 2K on Very low. The text model's `images` (up to 5, an edit of source images) is not used for
 Generate new (no references there, as on the other hosts). Tests: section 10 of `tools/ideogram46_test.js` (83 checks).
 Not run live.
+
+**I4, Ideogram direct (2026-12-10).** A provider of its own, `electron/main/providers/ideogram.js` (in `PROVIDERS` after
+Magnific, so its key row stands there in Settings › API providers; `TEXT_PROVIDERS`; the `select_recipe` docs), and the
+fifth variant `ideogram` (`ideogram-4-6`, Magic Prompt off on a new image, Background a text row). Synchronous
+multipart, no `async` / polling: the docs describe the synchronous answer fully, the polled one not. Ideogram has no
+idempotency key, so the POST is never retried; a dropped answer says it may be billed. `is_image_safe` false is a
+refusal. Tests: section 11 of `tools/ideogram46_test.js` (99 checks), held to the field lists of the two reference
+pages; `tools/refs_layout_test.js` reads `reference_images` as a list even with one entry (`FORM_LISTS`). This is also
+the adapter item 30 asked for; Ideogram 4 / 4.5 on it is not built (their v1 / v3 endpoints differ). Not run live.

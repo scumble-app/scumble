@@ -2083,6 +2083,17 @@ Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-
   asked one, then the class closest to the asked area, none above 2K on Very low. No Background on Replicate. Schemas
   saved as `tools/refs/replicate/ideogram-ai_ideogram-4-6-precise-edit.json` and `ideogram-ai_ideogram-4-6.json`
   (read from the model pages' API tab without a token, 2026-12-10).
+- **Ideogram direct** (I4, the fifth variant, a provider of its own: `electron/main/providers/ideogram.js`, the key row
+  "Ideogram" in Settings › API providers, ideogram.ai/platform): multipart to `https://api.ideogram.ai/v2/image/`,
+  header `Api-Key`, synchronous (the request waits for its picture; `data[0].url` fetched at once). Generate:
+  `precise-edit/<model>` with `image` (the crop), `mask` (black = edit, `ideogramMask`), `reference_images` (one file
+  field per picture, unnumbered), `quality`, `seed` (held under 2^31), `num_images` 1; `context_window` left to
+  Ideogram's default, auto; checks before the request: the 6:1 shape, 50 MB a picture (`withinBytes`, JPEG for an
+  opaque one above). Generate new: `generate/<model>` with `size` "WxH" by `ideogram46.size`, `magic_prompt` off
+  (`text.fixed`), `background`, `quality`; no references (`images` there are pictures to edit). Failures:
+  `is_image_safe` false or no URL is a refusal in its own words (may still be billed), 422 the prompt's safety check,
+  402 points at ideogram.ai/platform; a fetch that gets no answer is never sent again (Ideogram takes no idempotency
+  key) and says the picture may have been billed. Built from developer.ideogram.ai's v2 reference (2026-12-10).
 - `tools/ideogram46_test.js` (in the `recipes` gate) holds every body to the saved schema
   (`tools/refs/comfyrouter/ideogram_ideogram-4-6.json`) plus what its descriptions say in words (Precise Edit and
   generate fields apart, the size grid, very_low at 2K), the inverted mask pixel for pixel, the sizes of twelve asks,
