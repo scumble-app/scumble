@@ -308,7 +308,7 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          app="dist/mac-arm64/Scumble.app"
+          app="$PWD/dist/mac-arm64/Scumble.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
           xcrun stapler validate "$app"
