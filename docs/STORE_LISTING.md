@@ -17,9 +17,9 @@ English: every language the package declares needs a complete listing of its own
 | Privacy policy URL | https://github.com/scumble-app/scumble/blob/main/docs/CODE_SIGNING_POLICY.md#privacy-policy |
 | Website | https://www.denrakeiw.com/scumble |
 | Support contact | https://github.com/scumble-app/scumble/issues |
-| Copyright | © 2026 DenRakEiw. Free software under the GNU General Public License v3.0. |
+| Copyright | © 2026 DenRakEiw. Free software under the MIT licence. |
 | Additional license terms | https://github.com/scumble-app/scumble/blob/main/LICENSE |
-| Restricted capability `runFullTrust`, the why (the field takes about 500 characters; this is 441) | Scumble is a desktop image editor (Electron, packaged with the Desktop Bridge). It connects to the user's own ComfyUI server, usually on 127.0.0.1, which an AppContainer app cannot reach; opens and saves images, PSD and ORA files anywhere on disk; runs local helper models with ONNX Runtime on DirectML; and offers a local MCP server for AI agents. No services, drivers or startup entries. Open source (GPL-3.0): github.com/scumble-app/scumble |
+| Restricted capability `runFullTrust`, the why (the field takes about 500 characters; this is 437) | Scumble is a desktop image editor (Electron, packaged with the Desktop Bridge). It connects to the user's own ComfyUI server, usually on 127.0.0.1, which an AppContainer app cannot reach; opens and saves images, PSD and ORA files anywhere on disk; runs local helper models with ONNX Runtime on DirectML; and offers a local MCP server for AI agents. No services, drivers or startup entries. Open source (MIT): github.com/scumble-app/scumble |
 | Publishing | Right after certification (the user, 2026-09-23) |
 | Notes for the testers (*Additional testing information*) | No account or sign-in is needed. Everything except generating works offline: open an image (or drag one in), select with the tools on the left, add layers, filters and text, and export. F1 opens the built-in manual. Generating (the green Generate button) needs either the user's own ComfyUI server or an API key of a provider the user pays; neither ships with the app, so without them Generate reports that no recipe is ready. This is expected. The app never charges anything itself and has no in-app purchases. |
 | Age rating (IARC) | Answer that the app lets users generate and edit images with AI models of third-party providers the user chooses and pays, from their own prompts; no user-to-user communication, no content shared by the app, no purchases in the app. The rating body decides; expect a general rating with a note on generated content. |
@@ -59,7 +59,7 @@ What it does:
 - The manual in the app (F1), searchable and offline, with a chat that answers from it.
 - A built-in MCP server, so Claude and other AI agents can drive Scumble directly.
 
-Scumble is free and open source (GPL-3.0). Your pictures, keys and settings stay on your computer; keys are
+Scumble is free and open source (MIT). Your pictures, keys and settings stay on your computer; keys are
 kept in Windows' own credential store. The app sends nothing anywhere unless you run a recipe, a prompt
 upsampling or the assistant, or download a helper model, and then only to the service you picked. One exception:
 with a Comfy Cloud key stored, a selected Comfy Cloud recipe reads Comfy Cloud's LoRA lists with that key, with no
@@ -85,7 +85,7 @@ through your own ComfyUI or the image models of the API provider you choose.
 11. The manual in the app (F1), with a chat that answers from it
 12. A built-in MCP server for Claude and other AI agents
 13. No account, no subscription: pay the provider you choose directly
-14. Free and open source under GPL-3.0
+14. Free and open source under the MIT licence
 
 ## Keywords (up to 7)
 

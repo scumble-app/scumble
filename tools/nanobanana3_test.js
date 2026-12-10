@@ -140,14 +140,37 @@ const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "m
     });
 
     await section("4. size, aspect, background, search", async () => {
+        // Google refuses image_size above 2K beside the hard mask (live 2026-12-09): the edit renders at 2K, then the
+        // upsampler takes its answer to the asked class
+        const upTo = (r, size) => r.calls.length === 2 && r.calls[0].body.response_format.image_size === "2K"
+            && r.calls[1].body.generation_config.image_config.task === "upscale" && r.calls[1].body.response_format.image_size === size
+            && r.calls[1].body.input.length === 1 && r.calls[1].body.input[0].data === png64("final") && !r.calls[1].body.input[0].annotations
+            && r.out.info.size === size && r.out.info.rendered === "2K" && r.out.info.passes === 2
+            && r.out.notes.some((n) => /repainted at 2K and that answer upscaled to/.test(n));
         const big = await run(fillReq({ cropSize: [3000, 2000] }));
-        check("Size auto on a 3000 x 2000 selection: 4K (the class that holds 6 MP)", big.call.body.response_format.image_size === "4K");
+        check("Size auto on a 3000 x 2000 selection with the mask: 2K, then the upsampler to 4K (the class that holds 6 MP)", upTo(big, "4K"), short(big.calls.map((c) => c.body.response_format)));
         const huge = await run(fillReq({ cropSize: [12000, 8000] }));
-        check("Size auto never picks 8K for an edit (4K at most)", huge.call.body.response_format.image_size === "4K");
+        check("Size auto never asks 8K for an edit (4K at most)", upTo(huge, "4K"));
         const mid = await run(fillReq({ cropSize: [2048, 1536] }));
-        check("a 2048 x 1536 selection: 2K", mid.call.body.response_format.image_size === "2K");
+        check("a 2048 x 1536 selection: 2K, one call", mid.calls.length === 1 && mid.call.body.response_format.image_size === "2K" && !mid.out.info.passes);
         const eight = await run(fillReq({ params: paramsOf(variant, { image_size: "8K" }) }));
-        check("Size 8K goes as asked", eight.call.body.response_format.image_size === "8K");
+        check("Size 8K with the mask: 2K, then the upsampler to 8K", upTo(eight, "8K"));
+        const four = await run(fillReq({ params: paramsOf(variant, { image_size: "4K" }) }));
+        check("Size 4K with the mask: 2K, then the upsampler to 4K", upTo(four, "4K"));
+        const bare = await run(fillReq({ params: paramsOf(variant, { image_size: "4K", use_mask: false }) }));
+        check("Size 4K without the mask goes in one call as asked", bare.calls.length === 1 && bare.call.body.response_format.image_size === "4K");
+        const newer = await run(textReq({ params: paramsOf(variant, { image_size: "8K" }, variant.text.settings) }));
+        check("Generate new at 8K goes in one call (no mask)", newer.calls.length === 1 && newer.call.body.response_format.image_size === "8K");
+        {
+            const f = fakeFetch(null, 400);
+            const err = await thrown(() => gemini.edit(fillReq({ cropSize: [3000, 2000] }), { fetch: f.fetch, key: KEY }));
+            check("an edit refused by Google stops there: no upscale call", !!err && /invalid argument/.test(err) && f.calls.length === 1, err);
+            const answer = { error: { code: 400, message: "Request contains an invalid argument.", status: "INVALID_ARGUMENT", details: [
+                { "@type": "type.googleapis.com/google.rpc.BadRequest", fieldViolations: [{ field: "response_format.image_size", description: "not with a mask" }] }] } };
+            const withWhy = async () => ({ ok: false, status: 400, json: async () => answer, text: async () => JSON.stringify(answer), headers: { get: () => null } });
+            const why = await thrown(() => gemini.edit(fillReq(), { fetch: withWhy, key: KEY }));
+            check("Google's field violations reach the message", !!why && /invalid argument\. \(response_format\.image_size: not with a mask\)/.test(why), why);
+        }
         const low = await thrown(() => run(fillReq({ params: paramsOf(variant, { image_size: "8k" }) })));
         check("a lower-case 8k is refused (Google rejects it)", !!low && /Size is auto, 1K, 2K, 4K or 8K/.test(low), low);
         const asp = await run(fillReq({ params: paramsOf(variant, { aspect_ratio: "16:9" }) }));
@@ -312,6 +335,62 @@ const isMask = (x) => !!(x.annotations && x.annotations[0].reference_type === "m
         check("Cloud: Generate new with a reference: the reference at images.image_1, no crop, the asked 16:9", n && n.inputs["resolution.aspect_ratio"] === "16:9" && n.inputs["images.image_1"] && !n.inputs["images.image_2"], short(n && n.inputs));
         const many = Array.from({ length: 13 }, (_, i) => pic("r" + i));
         check("Cloud: fourteen pictures fit (the crop and thirteen references), fifteen do not", cloud.layout({ ...hostReq("comfycloud"), references: many }).max === 14 && !(await thrown(() => cloud._buildGraph({ ...hostReq("comfycloud"), references: many }, cctx, "GeminiNanoBanana3"))) && /at most 14/.test(await thrown(() => cloud._buildGraph({ ...hostReq("comfycloud"), references: [...many, pic("r13")] }, cctx, "GeminiNanoBanana3")) || ""));
+    });
+
+    await section("12. fal (with the mask), Replicate, WaveSpeed, OpenRouter (2026-12-09, from their pages)", async () => {
+        const PROV = path.join(ROOT, "electron", "main", "providers");
+        /** The first request an adapter sends, then a throw: { url, body }. */
+        async function firstRequest(adapter, req, ctxOver = {}) {
+            let got = null;
+            const fetch = async (url, init = {}) => {
+                got = { url: String(url), body: typeof init.body === "string" ? JSON.parse(init.body) : init.body };
+                throw new Error("captured");
+            };
+            const err = await thrown(() => adapter[req.kind === "text" ? "generate" : "edit"](req, { fetch, key: "k-test", sleep: async () => {}, ...ctxOver }));
+            if (!got) throw new Error("no request: " + err);
+            return got;
+        }
+        const hostReq = (pid, over = {}) => {
+            const v = recipe.providers[pid];
+            const params = paramsOf(v, over.params || {});
+            delete params.model;
+            return { provider: pid, kind: v.input === "edit" ? "edit" : "fill", model: v.model, options: v.options || {}, fields: v.fields || {}, fixed: v.fixed || null, prompt: "a red door", negative: "", seed: 7, image: pic("crop"), mask: pic("mask"), references: [], width: 1024, height: 768, ...over, params };
+        };
+        check("the recipe lists the four new hosts beside Google, Comfy Cloud and Comfy Router", eq(Object.keys(recipe.providers), ["gemini", "fal", "replicate", "wavespeed", "comfycloud", "openrouter", "comfyrouter"]), short(Object.keys(recipe.providers)));
+
+        const fal = require(path.join(PROV, "fal.js"));
+        const fv = recipe.providers.fal;
+        check("fal: the mask's limits as Google direct (512 to 4 MP, 8:1)", eq(fv.limits, variant.limits));
+        const f = await firstRequest(fal, hostReq("fal"));
+        check("fal: google/nano-banana-3/edit, the crop in image_urls, the mask as mask_url, Resolution 2K, Thinking medium, Background auto",
+            /queue\.fal\.run\/google\/nano-banana-3\/edit$/.test(f.url) && f.body.image_urls.length === 1 && f.body.image_urls[0] === "data:image/png;base64," + png64("crop")
+            && typeof f.body.mask_url === "string" && f.body.resolution === "2K" && f.body.thinking_level === "medium" && f.body.background === "auto", short({ url: f.url, keys: Object.keys(f.body) }));
+        check("fal: the Send the mask row is not sent as a field", !("use_mask" in f.body));
+        const seen = [];
+        const hard = await firstRequest(fal, hostReq("fal"), { bitmap: () => ({ width: 2, height: 2, data: Buffer.from([0, 0, 0, 255, 12, 12, 12, 255, 13, 13, 13, 255, 200, 200, 200, 255]) }), fromBitmap: (b) => { seen.push([...b.data]); return pic("hard"); } });
+        check("fal: the mask goes hardened (0 and 12 black, 13 and 200 white)", hard.body.mask_url === "data:image/png;base64," + png64("hard") && eq(seen[0], [0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255]), short(seen[0]));
+        const off = await firstRequest(fal, hostReq("fal", { params: { use_mask: false } }));
+        check("fal: Send the mask off: no mask_url, the crop alone", !("mask_url" in off.body) && off.body.image_urls.length === 1 && !("use_mask" in off.body));
+        check("fal: layout without the mask has no mask slot", !fal.layout(hostReq("fal", { params: { use_mask: "off" } })).pictures.some((x) => x.role === "mask"));
+        const bad = await thrown(() => firstRequest(fal, hostReq("fal", { params: { use_mask: "maybe" } })));
+        check("fal: a Send the mask value that is no switch is refused", !!bad && /Send the mask is on or off/.test(bad), bad);
+        const ft = await firstRequest(fal, { ...hostReq("fal"), kind: "text", image: null, mask: null, model: fv.text.model, width: 2048, height: 1152, aspect: "16:9" });
+        check("fal: Generate new goes to google/nano-banana-3 with no mask and no use_mask", /queue\.fal\.run\/google\/nano-banana-3$/.test(ft.url) && !("mask_url" in ft.body) && !("use_mask" in ft.body), short({ url: ft.url, body: ft.body }));
+
+        const rep = require(path.join(PROV, "replicate.js"));
+        const r = await firstRequest(rep, hostReq("replicate"));
+        check("Replicate: models/google/nano-banana-3, the crop in image_input, Resolution 2K, Thinking high (Replicate's default)",
+            /\/v1\/models\/google\/nano-banana-3\/predictions$/.test(r.url) && r.body.input.image_input.length === 1 && r.body.input.resolution === "2K" && r.body.input.thinking_level === "high" && r.body.input.transparent_background === false, short(r));
+        check("Replicate: Thinking offers minimal and high only, Resolution up to 8K", eq(recipe.providers.replicate.settings.find((s) => s.key === "thinking_level").spec[0], ["minimal", "high"]) && eq(recipe.providers.replicate.settings.find((s) => s.key === "resolution").spec[0], ["1K", "2K", "4K", "8K"]));
+
+        const ws = recipe.providers.wavespeed;
+        check("WaveSpeed: google/nano-banana-3/edit, its text-to-image route for Generate new, lower-case 1k-8k, 14 pictures", ws.model === "google/nano-banana-3/edit" && ws.text.model === "google/nano-banana-3/text-to-image" && eq(ws.settings[0].spec[0], ["1k", "2k", "4k", "8k"]) && ws.options.max_images === 14);
+
+        const or = require(path.join(PROV, "openrouter.js"));
+        const o = await firstRequest(or, hostReq("openrouter"), { base: "https://openrouter.ai" });
+        check("OpenRouter: the Image API with google/gemini-nano-banana-3, the crop and the mask as input_references",
+            /\/api\/v1\/images$/.test(o.url) && o.body.model === "google/gemini-nano-banana-3" && o.body.input_references.length === 2, short({ url: o.url, model: o.body.model }));
+        check("OpenRouter: Resolution up to 4K (its Image API names no 8K)", eq(recipe.providers.openrouter.settings[0].spec[0], ["auto", "1K", "2K", "4K"]));
     });
 
     const failed = results.filter((x) => !x).length;

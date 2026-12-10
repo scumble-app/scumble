@@ -110,10 +110,10 @@ export function sharpenRGBA(src, w, h, r, amount = 1) {
 }
 
 /**
- * Dodge and burn (PLAN_0_1_31 §4 step 9): the tone curve of GIMP's Dodge / Burn tool (`gimp_gegl_dodgeburn` in
- * app/gegl/gimp-gegl-loops.cc, the same on 2.10 and 3.x; GPL-3.0 like this project) as a 256-entry table on the sRGB
- * values: `range` "shadows", "midtones" or "highlights", `exposure` 0..1, `burn` false for dodge. GIMP's third is the
- * literal 0.333333; its float result is clamped here, where GIMP's 8-bit layers clamp it on the write.
+ * Dodge and burn (PLAN_0_1_31 §4 step 9): a tone curve as a 256-entry table on the sRGB values, the same curve shapes
+ * GIMP's Dodge / Burn tool shows: a power curve for the midtones, a linear lift for the highlights, a screen-like
+ * lift (or a cut and stretch for burn) for the shadows, each moved by a third of the exposure. `range` "shadows",
+ * "midtones" or "highlights", `exposure` 0..1, `burn` false for dodge; the result is clamped to 0..255.
  */
 export function toneLUT(range, exposure, burn = false) {
     const e = Math.max(0, Math.min(1, +exposure || 0)) * (burn ? -1 : 1);

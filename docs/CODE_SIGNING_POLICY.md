@@ -46,8 +46,8 @@ What the MSIX build has to get right (built on 2026-09-23 and checked without an
 - **To be tested, not assumed:** the single-instance named pipe, the plugin folder, and every
   path under `%APPDATA%` (the keys through safeStorage, the autosave, the local file mirror)
   under a packaged app's path redirection.
-- **The licence is not an obstacle.** GPL-3.0 apps are in the Store (VLC, Krita); the
-  publisher supplies their own licence terms, and the source is public either way.
+- **The licence is not an obstacle.** Open-source apps are in the Store under GPL-3.0 and MIT
+  alike; the publisher supplies their own licence terms, and the source is public either way.
 
 ## Roles
 
@@ -126,5 +126,5 @@ its `Scumble.exe`).
 
 ## Licence
 
-Scumble is free software under the [GPL-3.0](../LICENSE). It contains no proprietary
+Scumble is free software under the [MIT licence](../LICENSE) (up to 0.1.62: GPL-3.0). It contains no proprietary
 component; the dependencies are MIT, Apache-2.0, BSD or OFL licensed.

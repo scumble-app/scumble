@@ -32,8 +32,30 @@ function jsonError(j, key) {
     if (!j || typeof j !== "object") return "";
     const msg = (j.error && (j.error.message || j.error)) || j.detail || j.message || j.status;
     if (!msg) return "";
-    const raw = typeof msg === "string" ? msg : JSON.stringify(msg, (k, v) => (k === "input" ? undefined : v));
+    let raw = typeof msg === "string" ? msg : JSON.stringify(msg, (k, v) => (k === "input" ? undefined : v));
+    // Google's 400 says only "Request contains an invalid argument." in `message`; which field and why is in
+    // error.details[] (google.rpc.BadRequest fieldViolations, ErrorInfo reason / metadata)
+    const why = typeof msg === "string" ? detailsOf(j.error && j.error.details) : "";
+    if (why) raw = `${raw} (${why})`;
     return scrub(raw, key).slice(0, 500);
+}
+
+/** The readable part of a Google error's details[]: each field violation, else an ErrorInfo's reason. */
+function detailsOf(details) {
+    if (!Array.isArray(details)) return "";
+    const out = [];
+    for (const d of details) {
+        if (!d || typeof d !== "object") continue;
+        for (const v of Array.isArray(d.fieldViolations) ? d.fieldViolations : []) {
+            if (v && (v.field || v.description)) out.push([v.field, v.description].filter(Boolean).join(": "));
+        }
+        if (!(d.fieldViolations && d.fieldViolations.length) && typeof d.reason === "string") {
+            const meta = d.metadata && typeof d.metadata === "object" ? Object.entries(d.metadata).map(([k, v]) => `${k}=${v}`).join(", ") : "";
+            out.push(meta ? `${d.reason}: ${meta}` : d.reason);
+        }
+        if (typeof d.detail === "string" && d.detail) out.push(d.detail);
+    }
+    return out.join("; ");
 }
 
 async function readError(r, key) {

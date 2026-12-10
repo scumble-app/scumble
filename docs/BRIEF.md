@@ -109,6 +109,14 @@ GPL like everywhere else. Money, if any, comes from affiliate links (RunPod, API
 sponsoring and paid services around the app, never from a closed edition. Only
 MIT/Apache/BSD/OFL dependencies. Not legal advice.
 
+**Licence, changed 2026-12-09: MIT** from the release after 0.1.62 (the user: "ja, stell auf MIT um"). The user is
+the only author (every commit, no outside pull request in this repo or the node's), so no one else had to agree;
+every dependency is MIT, ISC, BSD, Apache, BlueOak, Python-2.0 or OFL. The .abr reader, written after GIMP's and
+abrupng's GPL readers, was rewritten from Adobe's spec and the MIT reader jlai/brush-viewer by an agent that did not
+see the old file; the dodge / burn curve and the colour balance weights are short formulas, kept. Released versions
+up to 0.1.62 stay GPL-3.0. The ComfyUI node Inpaint Canvas stays GPL-3.0 (its Python imports ComfyUI); the MIT
+editor code built into it is compatible. MIT is an OSI licence, so SignPath Foundation signing is still open.
+
 ## 4. Architecture sketch
 
 ```
@@ -212,7 +220,7 @@ work order and ships as a release of its own.
 **Phase 5, release (1 week):** auto-update through GitHub Releases (landed 2026-09-09:
 `electron/main/updater.js`, Settings > Updates, Help > Check for updates, the build
 workflow `.github/workflows/build.yml` publishes a draft release on a `v*` tag), licence
-GPL-3.0 and the repo public (2026-09-09), first releases unsigned (SmartScreen shows the
+GPL-3.0 (MIT since 2026-12-09) and the repo public (2026-09-09), first releases unsigned (SmartScreen shows the
 "unknown publisher" screen once per download). Code signing: apply at the SignPath
 Foundation (free for OSS; needs the public repo, CI builds, a code signing policy page and
 some visible use), fallback Certum Open Source (about 70 EUR the first year). Azure

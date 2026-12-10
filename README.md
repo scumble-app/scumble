@@ -17,7 +17,7 @@
   <a href="https://github.com/scumble-app/scumble"><img alt="Star Scumble on GitHub" src="https://img.shields.io/github/stars/scumble-app/scumble?style=social"></a>
   <a href="https://github.com/scumble-app/scumble/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/scumble-app/scumble?label=download"></a>
   <a href="https://apps.microsoft.com/detail/9NDBTNNMXF2R"><img alt="Get it from the Microsoft Store" src="https://img.shields.io/badge/Microsoft%20Store-get%20it-0078d4"></a>
-  <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
 </p>
 
 <p align="center">
@@ -45,7 +45,7 @@ Scumble is a desktop image editor built around AI models. Select part of a pictu
 canvas, say what should be there, and the answer comes back as a layer of its own, colour-matched to what surrounds
 it, that you can mask, blend, filter and export like any other. It renders on your own ComfyUI (on your machine or a
 remote one), on Comfy Cloud, or through the API keys you may already have for FLUX, GPT Image, Nano Banana, Seedream
-and more: a key alone is enough, no ComfyUI needed. It is free software (GPL-3.0), runs on Windows today, and is
+and more: a key alone is enough, no ComfyUI needed. It is free software (MIT), runs on Windows today, and is
 young (0.1.x), so expect rough edges and keep backups of your pictures.
 
 ## Five things it does well
@@ -455,9 +455,10 @@ if you work inside ComfyUI, you get the same canvas there.
 
 ## Licence
 
-GPL-3.0, the same licence as the Inpaint Canvas node and ComfyUI. See `LICENSE`. Free to use, modify and
-redistribute; modified versions must be published under the same licence. Bundled fonts are OFL / Apache licensed,
-see `renderer/editor/fonts/licenses`; the FLUX 3 Image Klein recipe carries Black Forest Labs' prompt upsampler guides
+MIT, see `LICENSE`. Free to use, modify and redistribute, also in closed or commercial work, as long as the
+copyright notice and the licence text stay with it. Versions up to 0.1.62 were released under the GPL-3.0 and stay
+under it; the ComfyUI node Inpaint Canvas stays GPL-3.0, like ComfyUI. Bundled fonts are OFL / Apache licensed,
+see `renderer/editor/fonts/licenses`; three.js in the glb plugin is MIT, see `plugins/glb/vendor/LICENSE`; the FLUX 3 Image Klein recipe carries Black Forest Labs' prompt upsampler guides
 (Apache-2.0), see `recipes/licenses`. Film names in the grain presets and the film pack are trademarks of their
 owners; the looks are Scumble's own approximations, not licensed products. The *get a key* links of ToAPIs and
 WaveSpeedAI carry the author's referral code.

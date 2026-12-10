@@ -2,6 +2,24 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## 0.1.63 - 2026-12-09
+
+- **Scumble is MIT licensed from this version on.** You may use, change and pass it on, also in closed or commercial
+  work, as long as the copyright notice and the licence text go with it. Versions up to 0.1.62 were released under
+  the GPL-3.0 and stay under it; the ComfyUI node Inpaint Canvas stays GPL-3.0, like ComfyUI.
+- The reader for Photoshop brush files (.abr) is written anew, from Adobe's published file format and a
+  MIT-licensed reader as references; it reads the same tips with the same names, sizes and spacing as before.
+- **Nano Banana 3 with the mask at 4K and 8K.** Google refuses a size above 2K beside the mask ("Request contains an
+  invalid argument"), which hit every large selection on *Size* auto. Such an edit is now repainted at 2K and the answer
+  goes through Nano Banana 3's own upscaler to the size you asked for: two calls, both billed (about $0.11 more for
+  4K, $0.34 for 8K at Google's prices); the status line says so. Without the mask, and on Generate new, the size goes
+  in one call as before.
+- **Nano Banana 3 on fal.ai, Replicate, WaveSpeedAI and OpenRouter.** On fal.ai your selection goes as a real mask, as
+  on Google's own API (*Send the mask* turns it off), with Resolution 1K to 8K, Thinking and Background. Replicate
+  (1K to 8K, Thinking minimal or high, a transparent background) and WaveSpeedAI (1k to 8k, Background) edit the whole
+  crop, and your selection decides what lands; OpenRouter does the same up to 4K. None of these routes has run yet.
+- When Google refuses a request, the message now also says which field it refused and why, where Google names it.
+
 ## 0.1.62 - 2026-12-08
 
 - **Nano Banana 3** on your Google AI Studio key (the paid tier). It takes your selection as a real mask and repaints

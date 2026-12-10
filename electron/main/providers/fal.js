@@ -125,13 +125,13 @@ function inputFor(req) {
     } else {
         input[f.image || "image_url"] = dataUri(req.image);
     }
-    if (req.mask && req.kind !== "edit" && f.mask !== false) input[f.mask || "mask_url"] = dataUri(req.mask);
+    if (maskSent(req)) input[f.mask || "mask_url"] = dataUri(req.mask);
     // recipe settings are passed through by name; the recipe decides which exist for the model. On an edit route an
     // "auto" size or aspect follows the first picture, so with references the asked one written above stays
     // (Seedream's "auto_2K" Size row)
     const auto = (v) => typeof v === "string" && (/^auto/i.test(v) || v === "match_input_image");
     for (const [k, v] of Object.entries(p)) {
-        if (k === "random_seed" || k === "model" || v === "" || v == null) continue;
+        if (k === "random_seed" || k === "model" || k === "use_mask" || v === "" || v == null) continue;
         if (withRefs && (k === "image_size" || k === "aspect_ratio") && input[k] !== undefined && auto(v)) continue;
         input[k] = v;
     }
@@ -161,13 +161,24 @@ function inputFor(req) {
 }
 
 /**
+ * Whether a fill sends its mask: there is one, the route takes one, and a variant's *Send the mask* row (`use_mask`,
+ * Nano Banana 3) is not off. Without it the crop is edited whole and the stitch keeps the selection.
+ */
+function maskSent(req) {
+    const f = req.fields || {};
+    if (!req.mask || !req.mask.length || req.kind === "edit" || f.mask === false) return false;
+    const v = (req.params || {}).use_mask;
+    return v === "" || v == null ? true : flux3.switchOf(v, "Send the mask");
+}
+
+/**
  * Where inputFor puts each picture of a fill or an edit: the crop and the references in one list, the mask on its own.
  * `max` is the variant's options.max_images (the pictures in the list); a route without the list sends no reference.
  */
 function layout(req) {
     const f = req.fields || {}, o = req.options || {};
     const max = +o.max_images > 0 ? +o.max_images : null;
-    const own = req.mask && req.kind !== "edit" && f.mask !== false ? [["mask", f.mask || "mask_url"]] : [];
+    const own = maskSent(req) ? [["mask", f.mask || "mask_url"]] : [];
     if (req.kind === "relight") {
         return layoutOf({ seq: [["crop", f.image || "image_url"]], own, max, drops: "Relight takes the picture alone: reference images are left out." });
     }
@@ -367,6 +378,9 @@ module.exports = {
     async edit(req, ctx) {
         const model = modelOf(req);
         req = await fitPictures(req, ctx, model);
+        // a hard mask (Nano Banana 3's mask_url: a binary PNG, white > 127 repainted): the stitch's feathered mask in
+        // black and white, white from 13 / 255 up as Google direct and FLUX 3.1 send it
+        if (req.options && req.options.hard_mask && maskSent(req)) req = { ...req, mask: flux3.hardMaskPng(req.mask, ctx) };
         const input = inputFor(req);
         const out = await queued(model, input, ctx, EDIT_WAIT_MS);
         const img = (out.images && out.images[0]) || out.image;

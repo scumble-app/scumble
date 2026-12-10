@@ -1,10 +1,10 @@
 {
   "name": "scumble",
   "productName": "Scumble",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "description": "Desktop editor for AI inpainting: layers, selection by text, retouch, filters, rendered through your own ComfyUI or API providers.",
   "author": "DenRakEiw",
-  "license": "GPL-3.0",
+  "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",

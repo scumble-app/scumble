@@ -915,7 +915,7 @@ function buildMenu() {
                     { label: "Check for updates...", click: () => { updater.check({ manual: true }); send("menu", "settings-updates"); } },
                     { type: "separator" },
                 ]),
-                { label: `Scumble ${app.getVersion()} · Electron ${process.versions.electron} · GPL-3.0`, enabled: false },
+                { label: `Scumble ${app.getVersion()} · Electron ${process.versions.electron} · MIT`, enabled: false },
             ],
         },
     ];

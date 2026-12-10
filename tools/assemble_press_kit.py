@@ -26,7 +26,7 @@ PROJECT OVERVIEW
 Name:          Scumble
 Type:          Open-Source Desktop Image Editor for AI Inpainting & Retouching
 Developer:     Dennis Schoeneberg
-License:       GNU General Public License v3.0 (GPL-3.0)
+License:       MIT
 Price:         100% Free & Open Source (No subscriptions, No cloud lock-in)
 Platforms:     Windows 10/11 (Microsoft Store, Installer, Portable ZIP, winget)
                Linux (x64)

@@ -4,7 +4,7 @@
   "name": "Nano Banana 3",
   "family": "Google",
   "refs": { "name": "image {n}" },
-  "description": "Google's image model of December 2026: edits with a real mask (only the selection is repainted), 1K to 8K, transparent backgrounds, a Thinking setting. Key: Google AI Studio (paid tier; the only route with the real mask). Also on Comfy Cloud. Also on Comfy Router. Adapters written from Google's docs, the node's source and the Router's schema (2026-12-08), not run against the live API yet.",
+  "description": "Google's image model of December 2026: edits with a real mask (only the selection is repainted), 1K to 8K, transparent backgrounds, a Thinking setting. Key: Google AI Studio (paid tier; with fal.ai the routes that take the real mask). Also on fal.ai (with the mask), Replicate, WaveSpeedAI, Comfy Cloud and Comfy Router. Also on OpenRouter. Adapters written from Google's docs, the node's source and the Router's schema (2026-12-08), not run against the live API yet.",
   "default": "gemini",
   "providers": {
     "gemini": {
@@ -86,6 +86,107 @@
       },
       "note": "Edit of the crop with Google's hard mask: the crop goes as the base image and the selection as a black and white mask, so the model repaints only the white area and keeps the rest. Then the Original and the reference layers (image 2 ..), thirteen pictures beside the mask, fourteen without it. The crop goes out between 512 x 512 and about 4 MP (the mask's own limits). Size auto picks the class that holds the selection at its own size (1K about 1 MP, 2K about 4 MP, 4K about 16 MP); 8K (about 67 MP) only when you pick it, and 4K and 8K can take several minutes. Background transparent gives a PNG with real transparency. Thinking cannot be turned off and is billed at every level; medium is Google's default. Google Search lets the model look things up before it draws. There is no seed. Runs through Google's Interactions API with store off, so Google keeps no copy of the request. Written from Google's docs (2026-12-08), not run against the live API yet."
     },
+    "fal": {
+      "model": "google/nano-banana-3/edit",
+      "input": "fill",
+      "fields": { "images": "image_urls", "mask": "mask_url" },
+      "options": { "sizing": "none", "hard_mask": true },
+      "limits": { "max": 5760, "step": 32, "min": 512, "pixels": 4194304, "minPixels": 262144, "ratio": 8 },
+      "settings": [
+        {
+          "index": 1,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": ["BOOLEAN", { "default": true }]
+        },
+        {
+          "index": 2,
+          "key": "resolution",
+          "label": "Resolution",
+          "spec": [["1K", "2K", "4K", "8K"], { "default": "2K" }]
+        },
+        {
+          "index": 3,
+          "key": "thinking_level",
+          "label": "Thinking",
+          "spec": [["minimal", "medium", "high"], { "default": "medium" }]
+        },
+        {
+          "index": 4,
+          "key": "background",
+          "label": "Background",
+          "spec": [["auto", "opaque", "transparent"], { "default": "auto" }]
+        }
+      ],
+      "note": "fal's hosted Nano Banana 3 with the selection as mask_url (a binary PNG, hardened from the stitch's mask). Google's own API takes 2K at most beside the mask (live 2026-12-09); whether fal lifts that for 4K and 8K is not known: if a run with the mask is refused there, set Resolution to 2K or turn Send the mask off. Not run against the live API yet (written from fal's docs, 2026-12-09).",
+      "text": {
+        "model": "google/nano-banana-3",
+        "refs": {
+          "model": "google/nano-banana-3/edit",
+          "options": {
+            "aspect_ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
+          }
+        }
+      }
+    },
+    "replicate": {
+      "model": "google/nano-banana-3",
+      "input": "edit",
+      "fields": { "images": "image_input" },
+      "options": { "max_images": 14 },
+      "fixed": { "output_format": "png", "aspect_ratio": "match_input_image" },
+      "settings": [
+        {
+          "index": 1,
+          "key": "resolution",
+          "label": "Resolution",
+          "spec": [["1K", "2K", "4K", "8K"], { "default": "2K" }]
+        },
+        {
+          "index": 2,
+          "key": "thinking_level",
+          "label": "Thinking",
+          "spec": [["minimal", "high"], { "default": "high" }]
+        },
+        {
+          "index": 3,
+          "key": "transparent_background",
+          "label": "Transparent background",
+          "spec": ["BOOLEAN", { "default": false }]
+        }
+      ],
+      "note": "Instruction edit of the crop plus the reference layers, no mask input: the stitch keeps the selection. Replicate's Thinking has minimal and high only. Not run against the live API yet (written from Replicate's model page, 2026-12-09).",
+      "text": {
+        "refs": {}
+      }
+    },
+    "wavespeed": {
+      "model": "google/nano-banana-3/edit",
+      "input": "edit",
+      "options": {
+        "max_images": 14,
+        "aspect_ratios": ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"]
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "resolution",
+          "label": "Resolution",
+          "spec": [["1k", "2k", "4k", "8k"], { "default": "2k" }]
+        },
+        {
+          "index": 2,
+          "key": "background",
+          "label": "Background",
+          "spec": [["auto", "opaque", "transparent"], { "default": "auto" }]
+        }
+      ],
+      "note": "Instruction edit of the crop plus the reference layers, no mask input: the stitch keeps the selection. WaveSpeed sends the aspect preset closest to the crop and offers no Thinking setting; $0.05 (1k) to $0.40 (8k) per picture by its page of 2026-12-09. Not run against the live API yet (written from the provider's docs, 2026-12-09).",
+      "text": {
+        "model": "google/nano-banana-3/text-to-image",
+        "refs": { "model": "google/nano-banana-3/edit" }
+      }
+    },
     "comfycloud": {
       "model": "Gemini Nano Banana 3",
       "input": "edit",
@@ -123,6 +224,29 @@
         "refs": {}
       },
       "note": "Runs the Partner Node on Comfy Cloud (paid plan, credits). Instruction edit of the crop plus the Original and the reference layers (fourteen pictures in all), no mask input: the stitch keeps the selection. Generate new takes up to fourteen reference images. Size 1K to 8K; on auto the answer keeps the crop's shape from 2K up, at 1K (and for a new image) the nearest preset goes. Background transparent asks for real transparency. The node's price badge: 1K about $0.048, 2K $0.072, 4K $0.16, 8K $0.49 per picture, Thinking medium about $0.011 and high $0.018 more. Written from the node's source (ComfyUI, 2026-12-08), not run against the live API yet."
+    },
+    "openrouter": {
+      "model": "google/gemini-nano-banana-3",
+      "input": "fill",
+      "options": {
+        "accepts": ["resolution", "aspect_ratio", "n"],
+        "ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"],
+        "tiers": { "1K": 1024, "2K": 2048, "4K": 4096 },
+        "max_images": 14
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "resolution",
+          "label": "Resolution",
+          "spec": [["auto", "1K", "2K", "4K"], { "default": "auto" }]
+        }
+      ],
+      "text": {
+        "sizes": [1024, 2048, 4096],
+        "refs": {}
+      },
+      "note": "Runs on OpenRouter (one key for many models); the adapter has run against the live API with GPT Image 2.5, this model not yet (listed on OpenRouter 2026-12-08, served by Google Vertex and AI Studio; its Image API names 1K to 4K, no 8K). The pictures go inline in the request to OpenRouter, which passes them to Google. No mask input on OpenRouter: the mask goes along as a second picture and the prompt says what it means; the stitch keeps the selection anyway. An edit sends no aspect, so the host keeps the crop's shape (not verified); an answer of another shape is centre-cropped. Resolution auto takes the smallest tier that covers the crop. No Thinking setting: OpenRouter lists reasoning for the model, and how it maps to Google's thinking level is not documented."
     },
     "comfyrouter": {
       "model": "vertexai/gemini-nano-banana-pro-3",

@@ -1,319 +1,592 @@
-/**
- * Brush tips from Photoshop .abr files.
- *
- * Adobe never published the brush format. This reader follows GIMP's `gimpbrush-load.c` and
- * scurest/abrupng (both GPL-3.0, like this node), which are the reverse-engineered readers
- * everyone else builds on:
- *   https://gitlab.gnome.org/GNOME/gimp/-/blob/master/app/core/gimpbrush-load.c
- *   https://github.com/scurest/abrupng
- * The names, spacings and diameters of version 6 / 10 files come from the `desc` block, an
- * Action Descriptor in the structure the Photoshop File Formats Specification documents for
- * PSD ("Descriptor structure"); neither GIMP nor abrupng reads it, both name the tips by index.
- *
- * Two shapes exist. Versions 1 and 2 are a flat list of brushes; versions 6 and 10 are a
- * container of `8BIM` blocks: `samp` holds the sampled bitmaps (each entry starts with the
- * brush's UUID), `desc` the presets that reference them by that UUID (several presets may
- * share one bitmap), `patt` the patterns. Only *sampled* brushes carry a bitmap; the round
- * "computed" brushes are parameters, which the editor already has as its own round tip, so
- * they are skipped and counted.
- *
- * A tip is 8-bit coverage, row major, read straight through the way GIMP reads it: the
- * stored value *is* the alpha, high means paint. Checked on 2026-09-12 against Photoshop
- * 2026's own packs (Default Brushes 6.2, Legacy Brushes 10.2, Converted Legacy Tool Presets
- * 10.2) and a 377 MB third-party 6.2 pack: every `samp` entry's UUID is referenced by the
- * `desc` block and the descriptor parser consumes the block to its last byte.
- */
+// Reader for Photoshop brush files (.abr): the sampled (bitmap) tips, with
+// what the presets say about them.
+//
+// Format sources:
+// - Adobe's "Photoshop File Formats Specification"
+//   (https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/): the
+//   Descriptor structure (Action Descriptors, used by the "desc" block), the
+//   Virtual Memory Array List (the bitmap container of a "samp" entry) and the
+//   PackBits run-length compression.
+// - brush-viewer by Jason Lai (https://github.com/jlai/brush-viewer, MIT), as a
+//   reference for the block layout of versions 6 and 10.
+// - The bytes of real files, for everything the two leave open (the flat list
+//   of versions 1 and 2, the names, the preset fields used here).
+//
+// Layout in short (all numbers big-endian):
+// - u16 version, u16 subversion (versions 1 and 2: the brush count).
+// - Versions 1 and 2: a flat list of records, each a type (1 computed,
+//   2 sampled) and a body length, then the body.
+// - Versions 6 and 10: "8BIM" blocks, each a four-letter key and a u32 length,
+//   padded to 4 bytes. "samp" holds one entry per bitmap (a u32 length, a
+//   Pascal string UUID, the bitmap), "desc" one descriptor whose "Brsh" list
+//   holds the presets; a preset names its bitmap by that UUID.
 
-/** Big-endian reader over an ArrayBuffer. */
+const MAX_PIXELS = 64 * 1024 * 1024;
+const END_TEXT = "the file ends in the middle of a brush";
+
+function endError() {
+    return new Error(END_TEXT);
+}
+
+// ---------------------------------------------------------------------------
+// Byte access. Every read checks the limit it is given and throws END_TEXT
+// past it.
+
 class Reader {
-    constructor(buffer, pos = 0) {
-        this.view = new DataView(buffer);
-        this.bytes = new Uint8Array(buffer);
+    constructor(bytes, pos, end) {
+        this.b = bytes;
         this.pos = pos;
+        this.end = end;
     }
-    get length() { return this.bytes.length; }
-    need(n) { if (this.pos + n > this.bytes.length) throw new Error("the file ends in the middle of a brush"); }
-    u8() { this.need(1); return this.bytes[this.pos++]; }
-    i8() { const v = this.u8(); return v > 127 ? v - 256 : v; }
-    u16() { this.need(2); const v = this.view.getUint16(this.pos, false); this.pos += 2; return v; }
-    u32() { this.need(4); const v = this.view.getUint32(this.pos, false); this.pos += 4; return v; }
-    i32() { this.need(4); const v = this.view.getInt32(this.pos, false); this.pos += 4; return v; }
-    f64() { this.need(8); const v = this.view.getFloat64(this.pos, false); this.pos += 8; return v; }
-    tag() { this.need(4); let s = ""; for (let i = 0; i < 4; i++) s += String.fromCharCode(this.bytes[this.pos + i]); this.pos += 4; return s; }
-    skip(n) { this.pos += n; if (this.pos > this.bytes.length) throw new Error("the file ends in the middle of a brush"); }
-    raw(n) { this.need(n); const v = this.bytes.subarray(this.pos, this.pos + n); this.pos += n; return v; }
-    /** A Pascal string: one length byte, then the characters. */
-    pstr() { const n = this.u8(); const b = this.raw(n); let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(b[i]); return s; }
-    /** A UCS-2 string with a 32-bit character count, the terminating null dropped. */
-    ustr() { const n = this.u32(); this.need(n * 2); let s = ""; for (let i = 0; i < n; i++) { const c = this.view.getUint16(this.pos, false); this.pos += 2; if (c) s += String.fromCharCode(c); } return s; }
-    /** A descriptor key: a 32-bit length, zero meaning a four-character id. */
-    key() { const n = this.u32(); if (n === 0) return this.tag(); const b = this.raw(n); let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(b[i]); return s; }
+
+    need(n) {
+        if (n < 0 || this.pos + n > this.end) throw endError();
+    }
+
+    u8() {
+        this.need(1);
+        return this.b[this.pos++];
+    }
+
+    u16() {
+        this.need(2);
+        const b = this.b, p = this.pos;
+        this.pos = p + 2;
+        return (b[p] << 8) | b[p + 1];
+    }
+
+    u32() {
+        this.need(4);
+        const b = this.b, p = this.pos;
+        this.pos = p + 4;
+        return b[p] * 0x1000000 + ((b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]);
+    }
+
+    i32() {
+        const v = this.u32();
+        return v >= 0x80000000 ? v - 0x100000000 : v;
+    }
+
+    f64() {
+        this.need(8);
+        const b = this.b, p = this.pos;
+        this.pos = p + 8;
+        return new DataView(b.buffer, b.byteOffset + p, 8).getFloat64(0, false);
+    }
+
+    skip(n) {
+        this.need(n);
+        this.pos += n;
+    }
+
+    latin1(n) {
+        this.need(n);
+        let s = "";
+        for (let i = 0; i < n; i++) s += String.fromCharCode(this.b[this.pos + i]);
+        this.pos += n;
+        return s;
+    }
+
+    // u32 count of UTF-16 code units, then the units.
+    unicode() {
+        const n = this.u32();
+        this.need(n * 2);
+        const b = this.b;
+        let s = "";
+        for (let i = 0, p = this.pos; i < n; i++, p += 2) s += String.fromCharCode((b[p] << 8) | b[p + 1]);
+        this.pos += n * 2;
+        return s;
+    }
 }
 
-/**
- * PackBits, one run of rows: `height` big-endian row lengths first, then that many bytes of
- * encoded data. A negative count repeats the next byte, a positive one copies literals, and
- * -128 is a no-op.
- */
-function readRle(r, height, size) {
-    let len = 0;
-    for (let i = 0; i < height; i++) len += r.u16();
-    const out = new Uint8Array(size);
-    let o = 0, read = 0;
-    while (read < len && o < size) {
-        const n = r.i8();
-        read++;
-        if (n === -128) continue;
-        if (n < 0) {
-            const count = 1 - n;
-            const b = r.u8();
-            read++;
-            for (let i = 0; i < count && o < size; i++) out[o++] = b;
+function pad4(n) {
+    return n + ((4 - (n % 4)) % 4);
+}
+
+// ---------------------------------------------------------------------------
+// Bitmaps.
+
+function checkSize(w, h) {
+    if (!(w > 0) || !(h > 0) || w * h > MAX_PIXELS) {
+        throw new Error("brush bitmap out of range (" + w + " x " + h + ")");
+    }
+}
+
+// Decode one channel into 8-bit coverage. The reader stands on the first data
+// byte; `end` is where the channel's data stops. A 16-bit sample keeps its high
+// byte (the first one, big-endian).
+function decodeBitmap(bytes, pos, end, w, h, depth, compression) {
+    checkSize(w, h);
+    const step = depth === 16 ? 2 : 1;
+    const out = new Uint8Array(w * h);
+    if (compression === 0) {
+        const n = w * h * step;
+        if (pos + n > end) throw endError();
+        if (step === 1) {
+            out.set(bytes.subarray(pos, pos + n));
         } else {
-            const count = n + 1;
-            const chunk = r.raw(count);
-            read += count;
-            for (let i = 0; i < count && o < size; i++) out[o++] = chunk[i];
+            for (let i = 0, s = pos; i < out.length; i++, s += 2) out[i] = bytes[s];
         }
+        return out;
+    }
+    // PackBits: a u16 byte count per row, then the rows. A count byte c in
+    // 0..127 copies the next c + 1 bytes, 129..255 (-127..-1) repeats the
+    // next byte 257 - c times, 128 does nothing. A run that overshoots its
+    // row is cut at the row's end; a row table that points past the data
+    // means the file is cut short.
+    if (pos + h * 2 > end) throw endError();
+    let src = pos + h * 2;
+    const rowBytes = w * step;
+    for (let y = 0; y < h; y++) {
+        const rowEnd = src + ((bytes[pos + 2 * y] << 8) | bytes[pos + 2 * y + 1]);
+        if (rowEnd > end) throw endError();
+        const base = y * w;
+        let x = 0; // byte index inside the decoded row
+        let s = src;
+        while (s < rowEnd && x < rowBytes) {
+            const c = bytes[s++];
+            if (c === 128) continue;
+            const literal = c < 128;
+            if (!literal && s >= rowEnd) break;
+            let n = literal ? Math.min(c + 1, rowEnd - s) : 257 - c;
+            n = Math.min(n, rowBytes - x);
+            if (step === 1) {
+                if (literal) out.set(bytes.subarray(s, s + n), base + x);
+                else out.fill(bytes[s], base + x, base + x + n);
+            } else {
+                // 16 bits: keep the high byte, the one at an even index.
+                for (let k = x & 1; k < n; k += 2) out[base + ((x + k) >> 1)] = literal ? bytes[s + k] : bytes[s];
+            }
+            s += literal ? c + 1 : 1;
+            x += n;
+        }
+        src = rowEnd;
     }
     return out;
 }
 
-function bitmap(r, width, height, depth, compressed) {
-    const size = width * height * (depth >> 3);
-    if (!size || size > 64 * 1024 * 1024) throw new Error(`brush bitmap out of range (${width} x ${height})`);
-    return compressed ? readRle(r, height, size) : r.raw(size).slice();
+// A bitmap header: rectangle (top, left, bottom, right as i32), u16 depth,
+// u8 compression; the data runs to `end`. Returns null for a tip this reader
+// leaves out (see below).
+function readImage(r, end) {
+    const top = r.i32(), left = r.i32(), bottom = r.i32(), right = r.i32();
+    const depth = r.u16();
+    const compression = r.u8();
+    const w = right - left, h = bottom - top;
+    // Only 8-bit tips are read. 16-bit tips (Photoshop stores them as 0..32768,
+    // so their high byte would give at most half coverage) are left out without
+    // a warning, as the reader this one replaces did.
+    if (depth !== 8) return null;
+    const data = decodeBitmap(r.b, r.pos, end, w, h, depth, compression);
+    return { width: w, height: h, data };
 }
 
-/** Versions 1 and 2: a count in the header, then that many brushes, each length prefixed. */
-function readV1(r, version, count) {
-    const out = [];
-    let computed = 0;
-    let pos = r.pos;
-    for (let i = 0; i < count; i++) {
-        r.pos = pos;
-        if (r.pos + 2 > r.length) break;
-        const len = r.u16();
-        pos = r.pos + len;
-        try {
-            const type = r.u16();
-            if (type !== 2) { if (type === 1) computed++; continue; }   // 1 = computed (a round tip), no bitmap
-            r.u32();                           // misc
-            const spacing = r.u16();
-            let name = "";
-            if (version === 2) name = r.ustr();   // the name, a UCS-2 string
-            r.u8();                            // antialiasing
-            const top = r.u16(), left = r.u16(), bottom = r.u16(), right = r.u16();
-            r.skip(16);                        // the same bounds again as 32-bit values
-            const depth = r.u16();
-            if (depth !== 8) continue;
-            const compressed = r.u8() !== 0;
-            const width = right - left, height = bottom - top;
-            if (width <= 0 || height <= 0) continue;
-            out.push({ width, height, spacing: spacing / 100, name, uuid: "", data: bitmap(r, width, height, depth, compressed) });
-        } catch (_) {
-            break;                             // a broken brush ends the file for us
+// ---------------------------------------------------------------------------
+// Versions 1 and 2.
+
+function readFlat(bytes, version, count, result) {
+    const r = new Reader(bytes, 4, bytes.length);
+    for (let i = 0; i < count && r.pos < bytes.length; i++) {
+        // A record starts with u16 type (1 or 2) and u32 body length. The
+        // reader this one replaces also took a u16 length first and the u16
+        // type after it, counted in that length (its test file is written so).
+        // The two cannot be confused: such a length is never 1 or 2.
+        let type, bodyEnd;
+        const first = r.u16();
+        if (first === 1 || first === 2) {
+            type = first;
+            const len = r.u32();
+            bodyEnd = r.pos + len;
+        } else {
+            bodyEnd = r.pos + first;
+            type = r.u16();
         }
+        if (bodyEnd > bytes.length) throw endError();
+        if (type === 1) {
+            result.computed++;
+        } else if (type === 2) {
+            const b = new Reader(bytes, r.pos, bodyEnd);
+            b.skip(4); // misc
+            const spacing = b.u16();
+            const name = version === 2 ? cleanName(b.unicode()) : "";
+            b.skip(1); // anti-aliasing
+            b.skip(8); // the bounds again, as u16
+            const img = readImage(b, bodyEnd);
+            if (img) result.brushes.push({
+                width: img.width,
+                height: img.height,
+                data: img.data,
+                spacing: spacing / 100,
+                name,
+                uuid: "",
+            });
+        }
+        r.pos = bodyEnd;
     }
-    return { brushes: out, computed, presets: out.length + computed };
 }
 
-/** The next multiple of four, in plain arithmetic (no int32 truncation). */
-const pad4 = (n) => n + ((4 - (n % 4)) % 4);
+// ---------------------------------------------------------------------------
+// Versions 6 and 10: the "samp" block.
 
-/** The 8BIM blocks of a version 6 / 10 file: key -> [start, length]. Blocks are padded to four bytes. */
-function blocks(r) {
-    const out = new Map();
-    while (r.pos + 12 <= r.length) {
-        r.tag();                               // the signature, normally 8BIM
-        const key = r.tag();
-        const len = r.u32();
-        if (!out.has(key)) out.set(key, [r.pos, len]);
-        // plain arithmetic: `& ~3` truncates to int32, so a huge len from the file wrapped back and looped forever
-        if (len > r.length - r.pos) break;
-        r.pos = pad4(r.pos + len);
-    }
-    return out;
-}
-
-/** The sampled brushes of the `samp` block: the UUID (a Pascal string), a version-dependent header, the bounds and the bitmap. */
-function sampled(r, end, subversion) {
-    const out = [];
-    let pos = r.pos;
-    while (pos < end) {
-        r.pos = pos;
-        if (r.pos + 4 > end) break;
-        const len = r.u32();
-        pos = len > end - r.pos ? end : pad4(r.pos + len);   // padded to four bytes; never back (the int32 wrap)
-        try {
-            const start = r.pos;
-            const uuid = r.pstr();
-            r.pos = start + (subversion === 1 ? 47 : 301);
-            const top = r.u32(), left = r.u32(), bottom = r.u32(), right = r.u32();
-            const depth = r.u16();
-            if (depth !== 8) continue;
-            const compressed = r.u8() !== 0;
-            const width = right - left, height = bottom - top;
-            if (width <= 0 || height <= 0 || width > 16384 || height > 16384) continue;
-            out.push({ width, height, spacing: 0, name: "", uuid, data: bitmap(r, width, height, depth, compressed) });
-        } catch (_) {
+function readSampEntry(bytes, pos, end, subversion) {
+    const r = new Reader(bytes, pos, end);
+    const uuid = r.latin1(r.u8());
+    let img = null;
+    let found = false;
+    if (subversion === 1) {
+        r.skip(10);
+        img = readImage(r, end);
+    } else {
+        const after = r.pos;
+        // Two u16, then a Virtual Memory Array List: u32 version, u32 length,
+        // the rectangle, u32 channel count, the channels. Each channel is
+        // u32 written flag, then (when set) u32 length and the array: u32
+        // depth, rectangle, u16 depth, u8 compression, data. The first
+        // written channel is the tip.
+        r.skip(4 + 4 + 4 + 16);
+        const channels = r.u32();
+        for (let c = 0; c < channels && r.pos + 4 <= end; c++) {
+            if (r.u32() === 0) continue;
+            const len = r.u32();
+            if (len === 0) continue;
+            const chanEnd = Math.min(r.pos + len, end);
+            r.skip(4);
+            img = readImage(r, chanEnd);
+            found = true;
             break;
         }
-    }
-    return out;
-}
-
-/** One value of an Action Descriptor, by its four-character type. Throws on a type this reader does not know. */
-function descItem(r) {
-    const t = r.tag();
-    switch (t) {
-        case "Objc": case "GlbO": return descriptor(r);
-        case "VlLs": { const n = r.u32(); const a = []; for (let i = 0; i < n; i++) a.push(descItem(r)); return a; }
-        case "doub": return r.f64();
-        case "UntF": { const unit = r.tag(); return { unit, value: r.f64() }; }
-        case "TEXT": return r.ustr();
-        case "enum": return { type: r.key(), value: r.key() };
-        case "long": return r.i32();
-        case "comp": { const hi = r.i32(), lo = r.u32(); return hi * 4294967296 + lo; }
-        case "bool": return !!r.u8();
-        case "type": case "GlbC": return { name: r.ustr(), cls: r.key() };
-        case "alis": case "tdta": { const n = r.u32(); r.skip(n); return { bytes: n }; }
-        case "obj ": {
-            const n = r.u32();
-            for (let i = 0; i < n; i++) {
-                const kind = r.tag();
-                if (kind === "prop") { r.ustr(); r.key(); r.key(); }
-                else if (kind === "Clss") { r.ustr(); r.key(); }
-                else if (kind === "Enmr") { r.ustr(); r.key(); r.key(); r.key(); }
-                else if (kind === "rele" || kind === "indx" || kind === "Idnt") { r.ustr(); r.key(); r.u32(); }
-                else if (kind === "name") { r.ustr(); r.key(); r.ustr(); }
-                else throw new Error(`descriptor reference ${kind}`);
-            }
-            return { reference: n };
+        if (!found) {
+            // No channel list to walk: the tip sits where Photoshop puts it,
+            // after 55 empty channel slots.
+            r.pos = after + 264;
+            img = readImage(r, end);
         }
-        case "ObAr": { const n = r.u32(); r.ustr(); r.key(); const m = r.u32(); const out = { _count: n }; for (let i = 0; i < m; i++) { const k = r.key(); out[k] = descItem(r); } return out; }
-        default: throw new Error(`descriptor type "${t}" at ${r.pos - 4}`);
+    }
+    if (!img) return null;
+    return {
+        width: img.width,
+        height: img.height,
+        data: img.data,
+        spacing: 0,
+        name: "",
+        uuid,
+    };
+}
+
+function readSamp(bytes, start, end, subversion, out) {
+    let p = start;
+    while (p + 4 <= end) {
+        const len = new Reader(bytes, p, end).u32();
+        const entryEnd = p + 4 + len;
+        if (entryEnd > end) throw endError();
+        const tip = readSampEntry(bytes, p + 4, entryEnd, subversion);
+        if (tip) out.push(tip);
+        p += 4 + pad4(len);
     }
 }
 
-/** An Action Descriptor: a name, a class id, then key / value items. */
-function descriptor(r) {
-    r.ustr();                                  // the class name, usually empty
-    const cls = r.key();
+// ---------------------------------------------------------------------------
+// Descriptors (Adobe's "Descriptor structure").
+
+// A class or key id: u32 length, then that many bytes, or 4 bytes when it is 0.
+function readId(r) {
     const n = r.u32();
-    const out = { _class: cls };
-    for (let i = 0; i < n; i++) { const k = r.key(); out[k] = descItem(r); }
-    return out;
+    return r.latin1(n === 0 ? 4 : n);
 }
 
-/** "$$$/Presets/Brushes/Spatter14pixels=Spatter 14 pixels" -> "Spatter 14 pixels". */
-function presetName(v) {
-    const s = String(v || "");
-    const i = s.indexOf("=");
-    return (i >= 0 && s.startsWith("$$$/") ? s.slice(i + 1) : s).trim();
+function readDescriptor(r) {
+    const d = { name: r.unicode(), classId: readId(r), items: Object.create(null) };
+    const n = r.u32();
+    for (let i = 0; i < n; i++) {
+        const key = readId(r);
+        d.items[key] = readValue(r);
+    }
+    return d;
 }
 
-/**
- * The presets of the `desc` block, keyed by the UUID of the sampled bitmap they use. A
- * computed preset (no `sampledData`) is only counted. Returns null when the block is missing
- * or the descriptor cannot be read, in which case the tips keep their index names.
- */
-function readDesc(buffer, block, warnings) {
-    if (!block) return null;
-    try {
-        const r = new Reader(buffer, block[0]);
-        const version = r.u32();
-        if (version !== 16) throw new Error(`descriptor version ${version}`);
-        const top = descriptor(r);
-        const list = Array.isArray(top.Brsh) ? top.Brsh : [];
-        const byUuid = new Map();
-        let computed = 0;
-        const num = (v) => (v && typeof v === "object" && "value" in v ? +v.value : (typeof v === "number" ? v : NaN));
-        const entryOf = (b, name) => ({ name, spacing: num(b.Spcn), diameter: num(b.Dmtr), angle: num(b.Angl), roundness: num(b.Rndn), flipX: !!b.flipX, flipY: !!b.flipY });
-        const secondary = [];   // dual-brush tips and the like: named after their preset, registered after the primaries
-        const collect = (v, name, depth) => {
-            if (!v || typeof v !== "object" || depth > 6) return;
-            if (Array.isArray(v)) { for (const x of v) collect(x, name, depth + 1); return; }
-            if (typeof v.sampledData === "string") secondary.push([v.sampledData, entryOf(v, name)]);
-            for (const k of Object.keys(v)) if (k !== "Brsh" || depth > 0) collect(v[k], name, depth + 1);   // the preset's own Brsh is the primary; a dualBrush holds its tip under Brsh too
-        };
-        for (const p of list) {
-            const b = p && p.Brsh;
-            if (!b || typeof b !== "object") continue;
-            const name = presetName(p["Nm  "]);
-            const uuid = typeof b.sampledData === "string" ? b.sampledData : "";
-            if (!uuid) computed++;
-            else if (!byUuid.has(uuid)) byUuid.set(uuid, entryOf(b, name));
-            else byUuid.get(uuid).others = (byUuid.get(uuid).others || 0) + 1;
-            collect(p, name ? `${name} (dual)` : "", 0);
+function readReference(r) {
+    const n = r.u32();
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+        const kind = r.latin1(4);
+        switch (kind) {
+            case "prop":
+                parts.push({ kind, name: r.unicode(), classId: readId(r), keyId: readId(r) });
+                break;
+            case "Clss":
+                parts.push({ kind, name: r.unicode(), classId: readId(r) });
+                break;
+            case "Enmr":
+                parts.push({ kind, name: r.unicode(), classId: readId(r), typeId: readId(r), value: readId(r) });
+                break;
+            case "rele":
+                parts.push({ kind, name: r.unicode(), classId: readId(r), offset: r.i32() });
+                break;
+            case "Idnt":
+            case "indx":
+                parts.push({ kind, value: r.u32() });
+                break;
+            case "name":
+                parts.push({ kind, name: r.unicode(), classId: readId(r), value: r.unicode() });
+                break;
+            default:
+                throw new Error("descriptor reference " + kind);
         }
-        for (const [uuid, entry] of secondary) if (!byUuid.has(uuid)) byUuid.set(uuid, entry);
-        if (r.pos !== block[0] + block[1]) warnings.push(`the desc block was read to byte ${r.pos - block[0]} of ${block[1]}`);
-        return { byUuid, presets: list.length, computed };
-    } catch (err) {
-        warnings.push(`desc block not read: ${err.message || err}`);
-        return null;
+    }
+    return parts;
+}
+
+function readValue(r) {
+    const at = r.pos;
+    const type = r.latin1(4);
+    switch (type) {
+        case "Objc":
+        case "GlbO":
+            return readDescriptor(r);
+        case "VlLs": {
+            const n = r.u32();
+            const list = [];
+            for (let i = 0; i < n; i++) list.push(readValue(r));
+            return list;
+        }
+        case "obj ":
+            return readReference(r);
+        case "doub":
+            return r.f64();
+        case "UntF":
+            return { unit: r.latin1(4), value: r.f64() };
+        case "UnFl": {
+            const unit = r.latin1(4);
+            const n = r.u32();
+            const values = [];
+            for (let i = 0; i < n; i++) values.push(r.f64());
+            return { unit, values };
+        }
+        case "TEXT":
+            return r.unicode();
+        case "enum":
+            return { typeId: readId(r), value: readId(r) };
+        case "long":
+            return r.i32();
+        case "comp": {
+            const hi = r.i32();
+            return hi * 0x100000000 + r.u32();
+        }
+        case "bool":
+            return r.u8() !== 0;
+        case "type":
+        case "GlbC":
+            return { name: r.unicode(), classId: readId(r) };
+        case "alis":
+        case "tdta":
+        case "Pth ": {
+            const n = r.u32();
+            r.skip(n);
+            return null;
+        }
+        default:
+            throw new Error('descriptor type "' + type + '" at ' + at);
     }
 }
 
-/** Versions 6 and 10: the `samp` block's bitmaps, named and spaced from the `desc` block. */
-function readV6(buffer, r, subversion, warnings) {
-    const map = blocks(r);
-    const samp = map.get("samp");
-    if (!samp) throw new Error("no sampled brushes in this file (it may hold only computed tips)");
-    r.pos = samp[0];
-    const brushes = sampled(r, Math.min(r.length, samp[0] + samp[1]), subversion);
-    const desc = readDesc(buffer, map.get("desc"), warnings);
-    let computed = 0, presets = brushes.length;
-    if (desc) {
-        computed = desc.computed;
-        presets = desc.presets;
-        let unmatched = 0;
-        for (const b of brushes) {
-            const p = desc.byUuid.get(b.uuid);
-            if (!p) { unmatched++; continue; }
-            b.name = p.name;
-            if (p.spacing > 0) b.spacing = p.spacing / 100;
-            b.diameter = p.diameter; b.angle = p.angle; b.roundness = p.roundness; b.flipX = p.flipX; b.flipY = p.flipY;
-            if (p.others) b.presets = p.others + 1;
-        }
-        if (unmatched) warnings.push(`${unmatched} bitmap${unmatched === 1 ? "" : "s"} not referenced by any preset`);
+// ---------------------------------------------------------------------------
+// Versions 6 and 10: the "desc" block and its presets.
+
+// Preset names are often resource strings ("$$$/Presets/Brushes/X=Name");
+// the part after the first "=" is the name shown. Trailing NULs go.
+function cleanName(s) {
+    let t = typeof s === "string" ? s : "";
+    if (t.startsWith("$$$/")) {
+        const eq = t.indexOf("=");
+        if (eq >= 0) t = t.slice(eq + 1);
     }
-    return { brushes, computed, presets };
+    return t.replace(/\u0000+$/, "");
 }
 
+function unitValue(v) {
+    if (typeof v === "number") return v;
+    if (v && typeof v.value === "number") return v.value;
+    return undefined;
+}
+
+// What a sampled-brush descriptor says about its tip.
+function brushFields(brush) {
+    const it = brush.items;
+    const f = {};
+    const diameter = unitValue(it.Dmtr), angle = unitValue(it.Angl), roundness = unitValue(it.Rndn);
+    const spacing = unitValue(it.Spcn);
+    if (diameter !== undefined) f.diameter = diameter;
+    if (angle !== undefined) f.angle = angle;
+    if (roundness !== undefined) f.roundness = roundness;
+    f.flipX = it.flipX === true;
+    f.flipY = it.flipY === true;
+    f.spacing = spacing !== undefined && spacing > 0 ? spacing / 100 : 0;
+    return f;
+}
+
+// The UUID a tip descriptor names its bitmap by, or null.
+function sampledId(brush) {
+    const id = brush.items.sampledData;
+    return typeof id === "string" ? cleanName(id) : null;
+}
+
+function isDescriptor(v) {
+    return v && typeof v === "object" && v.items !== undefined;
+}
+
+// Read the presets: { count, computed, uses: [{ uuid, name, dual, fields }] }.
+function readPresets(bytes, start, end) {
+    const r = new Reader(bytes, start, end);
+    const version = r.u32();
+    if (version !== 16) throw new Error("descriptor version " + version);
+    const root = readDescriptor(r);
+    const list = Array.isArray(root.items.Brsh) ? root.items.Brsh : [];
+    const res = { count: list.length, computed: 0, uses: [], readTo: r.pos - start };
+    for (const preset of list) {
+        if (!isDescriptor(preset)) continue;
+        const name = cleanName(preset.items["Nm  "]);
+        const brush = preset.items.Brsh;
+        if (isDescriptor(brush)) {
+            // A tip without a bitmap (computed, and the newer parametric
+            // kinds) is counted and skipped.
+            const uuid = sampledId(brush);
+            if (uuid === null) res.computed++;
+            else res.uses.push({ uuid, name, dual: false, fields: brushFields(brush) });
+        }
+        const dual = preset.items.dualBrush;
+        if (isDescriptor(dual)) {
+            const db = dual.items.Brsh;
+            const uuid = isDescriptor(db) ? sampledId(db) : null;
+            if (dual.items.useDualBrush === true && uuid !== null) {
+                res.uses.push({ uuid, name, dual: true, fields: brushFields(db) });
+            }
+        }
+    }
+    return res;
+}
+
+// Name each tip after the first preset that uses it as its own tip, or else
+// after the first preset that uses it as a dual brush.
+function applyPresets(tips, presets) {
+    const byUuid = new Map();
+    for (const t of tips) if (!byUuid.has(t.uuid)) byUuid.set(t.uuid, t);
+    const main = new Map(), dual = new Map(), count = new Map();
+    for (const u of presets.uses) {
+        if (!byUuid.has(u.uuid)) continue;
+        if (!u.dual) {
+            if (!main.has(u.uuid)) main.set(u.uuid, u);
+            count.set(u.uuid, (count.get(u.uuid) || 0) + 1);
+        } else if (!dual.has(u.uuid)) {
+            dual.set(u.uuid, u);
+        }
+    }
+    let unused = 0;
+    for (const t of tips) {
+        const m = main.get(t.uuid);
+        const u = m || dual.get(t.uuid);
+        if (!u) {
+            unused++;
+            continue;
+        }
+        t.name = m ? u.name : u.name + " (dual)";
+        Object.assign(t, u.fields);
+        const n = count.get(t.uuid) || 0;
+        if (n > 1) t.presets = n;
+    }
+    return unused;
+}
+
+function readBlocks(bytes, subversion, result) {
+    const tips = [];
+    const descs = [];
+    let sawSamp = false;
+    let p = 4;
+    while (p + 12 <= bytes.length) {
+        const r = new Reader(bytes, p, bytes.length);
+        if (r.latin1(4) !== "8BIM") break;
+        const key = r.latin1(4);
+        const len = r.u32();
+        const start = p + 12;
+        const end = Math.min(start + len, bytes.length);
+        if (key === "samp") {
+            sawSamp = true;
+            if (start + len > bytes.length) throw endError();
+            readSamp(bytes, start, end, subversion, tips);
+        } else if (key === "desc") {
+            descs.push([start, end, len]);
+        }
+        p = start + pad4(len);
+    }
+    if (!sawSamp) throw new Error("no sampled brushes in this file (it may hold only computed tips)");
+
+    for (const [start, end, len] of descs) {
+        let presets;
+        try {
+            presets = readPresets(bytes, start, end);
+        } catch (e) {
+            result.warnings.push("desc block not read: " + (e && e.message ? e.message : String(e)));
+            continue;
+        }
+        if (presets.readTo < len) result.warnings.push("the desc block was read to byte " + presets.readTo + " of " + len);
+        result.presets += presets.count;
+        result.computed += presets.computed;
+        const n = applyPresets(tips, presets);
+        if (n > 0) result.warnings.push(`${n} bitmap${n === 1 ? "" : "s"} not referenced by any preset`);
+    }
+    result.brushes = tips;
+}
+
+// ---------------------------------------------------------------------------
+
 /**
- * Every sampled tip in an .abr file, as `{ width, height, spacing, name, uuid, data }` with
- * `data` an 8-bit coverage map and `spacing` a fraction of the tip's size (0 when the file has
- * none). `computed` counts the parametric round tips that were skipped, `presets` the entries
- * the file lists, `warnings` what could not be read. Throws when the version is one we cannot
- * read or the file holds no bitmap at all.
+ * Read a Photoshop brush file.
+ *
+ * @param {ArrayBuffer} buffer the whole .abr file
+ * @returns {{version: number, subversion: number, brushes: Array<object>,
+ *   computed: number, presets: number, warnings: string[]}} the sampled tips
+ *   in file order (each with width, height, data as 8-bit coverage, spacing,
+ *   name, uuid, and for versions 6 and 10 what its preset says), the number of
+ *   computed (round) tips skipped, the number of presets the file lists, and
+ *   warnings about parts that could not be used.
+ * @throws {Error} for an unknown version, a file cut short, a bitmap of an
+ *   implausible size, or a file without any bitmap tip.
  */
 export function readAbr(buffer) {
-    const r = new Reader(buffer);
-    const version = r.u16();
-    const second = r.u16();
-    const warnings = [];
-    let res;
-    if (version === 1 || version === 2) res = readV1(r, version, second);
-    else if ((version === 6 || version === 10) && (second === 1 || second === 2)) res = readV6(buffer, r, second, warnings);
-    else throw new Error(`.abr version ${version}.${second} is not one this reader knows (1, 2, 6 and 10 are)`);
-    if (!res.brushes.length) throw new Error(res.computed ? `only computed (round) tips in this file, ${res.computed} of them; the editor's own round dab covers those` : "no bitmap tips in this file");
-    return { version, subversion: second, brushes: res.brushes, computed: res.computed, presets: res.presets, warnings };
+    const bytes = new Uint8Array(buffer);
+    const head = new Reader(bytes, 0, bytes.length);
+    const version = head.u16();
+    const sub = head.u16();
+    const result = { version, subversion: sub, brushes: [], computed: 0, presets: 0, warnings: [] };
+    if (version === 1 || version === 2) {
+        result.presets = sub;
+        readFlat(bytes, version, sub, result);
+    } else if ((version === 6 || version === 10) && (sub === 1 || sub === 2)) {
+        readBlocks(bytes, sub, result);
+    } else {
+        throw new Error(".abr version " + version + "." + sub + " is not one this reader knows (1, 2, 6 and 10 are)");
+    }
+    if (result.brushes.length === 0) {
+        throw new Error(result.computed > 0
+            ? "only computed (round) tips in this file, " + result.computed + " of them; the editor's own round dab covers those"
+            : "no bitmap tips in this file");
+    }
+    return result;
 }
 
 /**
- * A tip as a canvas: black pixels whose alpha is the coverage, which is what the paint path
- * stamps and tints. `make` builds the canvas, so both hosts can pass their own helper.
+ * Draw a tip into a canvas: black, with the tip's coverage as alpha.
+ *
+ * @param {{width: number, height: number, data: Uint8Array}} tip a tip from readAbr
+ * @param {(w: number, h: number) => (HTMLCanvasElement|OffscreenCanvas)} make
+ *   returns a canvas of the given size
+ * @returns {HTMLCanvasElement|OffscreenCanvas} the canvas from `make`
  */
 export function tipCanvas(tip, make) {
-    const c = make(tip.width, tip.height);
-    const ctx = c.getContext("2d");
+    const canvas = make(tip.width, tip.height);
+    const ctx = canvas.getContext("2d");
     const img = ctx.createImageData(tip.width, tip.height);
-    const d = img.data;
-    for (let i = 0, j = 0; i < tip.data.length; i++, j += 4) {
-        d[j] = 0; d[j + 1] = 0; d[j + 2] = 0; d[j + 3] = tip.data[i];
-    }
+    const px = img.data, src = tip.data;
+    for (let i = 0, j = 3; i < src.length; i++, j += 4) px[j] = src[i];
     ctx.putImageData(img, 0, 0);
-    return c;
+    return canvas;
 }
