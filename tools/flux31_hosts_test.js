@@ -441,10 +441,158 @@ async function openRouter() {
     });
 }
 
+// ---- 3. WaveSpeedAI ---------------------------------------------------------------------------------------------------
+
+const wavespeed = require(path.join(PROV, "wavespeed.js"));
+const WKEY = "ws-" + "0123456789abcdef".repeat(4);   // a stand-in key
+// black-forest-labs/flux-3.1-image/edit and /text-to-image (WaveSpeed's model pages, read 2026-12-10)
+const WS_PRESETS = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"];
+const WS_EDIT = ["prompt", "images", "mask_image", "bounding_boxes", "aspect_ratio", "resolution", "mode", "output_format"];
+const WS_TEXT = ["prompt", "bounding_boxes", "aspect_ratio", "resolution", "mode", "output_format"];
+/** Problems of a WaveSpeed input against the route's documented fields. */
+function wsProblems(model, input) {
+    const edit = model === "black-forest-labs/flux-3.1-image/edit";
+    const out = [];
+    for (const k of Object.keys(input)) if (!(edit ? WS_EDIT : WS_TEXT).includes(k)) out.push(`unknown field ${k}`);
+    if (!String(input.prompt || "").trim()) out.push("no prompt");
+    if ("aspect_ratio" in input && !WS_PRESETS.includes(input.aspect_ratio)) out.push(`aspect_ratio ${input.aspect_ratio}`);
+    if ("aspect_ratio" in input && "mask_image" in input) out.push("aspect_ratio beside a mask");
+    if ("resolution" in input && !["1k", "2k", "4k"].includes(input.resolution)) out.push(`resolution ${input.resolution}`);
+    if ("mode" in input && !["quality", "fast"].includes(input.mode)) out.push(`mode ${input.mode}`);
+    if ("output_format" in input && !["jpeg", "png"].includes(input.output_format)) out.push(`output_format ${input.output_format}`);
+    if (edit && !(Array.isArray(input.images) && input.images.length >= 1)) out.push("no images");
+    if (edit && (input.images || []).length > ("mask_image" in input ? 9 : 10)) out.push(`${input.images.length} images`);
+    for (const b of input.bounding_boxes || []) {
+        const ks = Object.keys(b).filter((k) => !["id", "description", "box", "source_image", "source_box"].includes(k));
+        if (ks.length) out.push(`box ${b.id}: ${ks.join(", ")}`);
+        if (!edit && !b.box) out.push(`box ${b.id}: no box on a new image`);
+        if (("source_image" in b) !== ("source_box" in b)) out.push(`box ${b.id}: source_image and source_box go together`);
+        for (const r of [b.box, b.source_box].filter(Boolean)) if (!eq(keysOf(r), ["x_max", "x_min", "y_max", "y_min"]) || Object.values(r).some((v) => !(v >= 0 && v <= 1))) out.push(`box ${b.id}: ${short(r)}`);
+    }
+    return out;
+}
+function fakeWaveSpeed() {
+    const calls = [], submits = [], files = new Map(), strays = [];
+    async function fetch(url, init = {}) {
+        const method = String(init.method || "GET").toUpperCase();
+        calls.push(`${method} ${url}`);
+        const u = new URL(String(url));
+        if (u.origin === "https://api.wavespeed.ai" && u.pathname === "/api/v3/media/uploads" && method === "POST") {
+            const name = JSON.parse(init.body).filename;
+            return json(200, { code: 200, data: { download_url: `https://cdn.ws.test/${name}`, upload: { url: `https://up.ws.test/${name}`, method: "PUT" } } });
+        }
+        if (u.origin === "https://up.ws.test" && method === "PUT") {
+            files.set(`https://cdn.ws.test${u.pathname}`, Buffer.from(init.body));
+            return new Response("", { status: 200 });
+        }
+        if (u.origin === "https://api.wavespeed.ai" && /^\/api\/v3\/black-forest-labs\//.test(u.pathname) && method === "POST") {
+            submits.push({ model: u.pathname.replace(/^\/api\/v3\//, ""), input: JSON.parse(init.body) });
+            return json(200, { code: 200, data: { id: "p1", status: "created", urls: { get: "https://api.wavespeed.ai/api/v3/predictions/p1/result" } } });
+        }
+        if (u.origin === "https://api.wavespeed.ai" && u.pathname === "/api/v3/predictions/p1/result") return json(200, { code: 200, data: { id: "p1", status: "completed", outputs: ["https://cdn.ws.test/out.png"], timings: { inference: 900 } } });
+        if (String(url) === "https://cdn.ws.test/out.png") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+        strays.push(`${method} ${url}`);
+        return json(404, { message: "not played" });
+    }
+    return { fetch, calls, submits, files, strays };
+}
+async function runWaveSpeed(req) {
+    const s = fakeWaveSpeed();
+    const ctx = { key: WKEY, fetch: s.fetch, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, resizePng, log: () => {}, sleep: async () => {} };
+    let out = null, err = null;
+    try { out = await (req.kind === "text" ? wavespeed.generate(req, ctx) : wavespeed.edit(req, ctx)); } catch (e) { err = String((e && e.message) || e); ERRORS.push(err); }
+    const sub = s.submits[0] || {};
+    const input = sub.input || {};
+    const file = (u) => s.files.get(u) || null;
+    return { s, out, err, model: sub.model, input, file, images: (input.images || []).map(file) };
+}
+
+async function waveSpeed() {
+    const V = R.providers.wavespeed;
+    const e = (extra) => editReq(V, "wavespeed", { cropSize: [W, H], ...extra });
+    const t = (extra) => textReq(V, "wavespeed", { model: V.text.model, ...extra });
+    await section("3a. WaveSpeedAI: the variant", async () => {
+        check("a wavespeed variant on black-forest-labs/flux-3.1-image/edit, after bfl and before openrouter", V && V.model === "black-forest-labs/flux-3.1-image/edit" && V.input === "edit" && R.providerIds.indexOf("wavespeed") > 0 && R.providerIds.indexOf("wavespeed") < R.providerIds.indexOf("openrouter"), short(V && { model: V.model, ids: R.providerIds }));
+        const o = V.options;
+        check("options: sizing flux31, WaveSpeed's 14 presets, 10 pictures, 256 px to 4 MP, the accepted keys alone, boxes in WaveSpeed's shape; the crop held to 4 MP",
+            o.sizing === "flux31" && eq(o.aspect_ratios, WS_PRESETS) && o.max_images === 10 && o.min_side === 256 && o.max_pixels === 4000000 && eq(o.accepts, ["aspect_ratio", "resolution", "mode", "output_format", "bounding_boxes"]) && o.accepts.every((k) => WS_EDIT.includes(k)) && o.boxes === "flux3" && o.box_field === "wavespeed" && V.limits.pixels === 4000000, short(o));
+        check("rows: Mode (quality) and Send the mask (on); no Safety, Grounding or prompt expansion (the route names none)", eq(V.settings.map((s) => [s.key, s.spec[1].default]), [["mode", "quality"], ["use_mask", true]]) && eq(V.text.settings.map((s) => s.key), ["mode"]), short(V.settings.map((s) => s.key)));
+        check("Generate new: the text-to-image route, the reference layers to the edit route, sizes 1024 / 2048 / 4096", V.text.model === "black-forest-labs/flux-3.1-image/text-to-image" && V.text.refs.model === V.model && eq(V.text.sizes, [1024, 2048, 4096]), short(V.text));
+        check("the note opens as WaveSpeed's do and says it has not run live", /^Runs on WaveSpeedAI; written from WaveSpeed's docs and model pages \(2026-12-10\), not run against the live API yet\./.test(V.note), V.note.slice(0, 140));
+        check("the description says Also on WaveSpeedAI", /Also on WaveSpeedAI\./.test(R.description));
+    });
+    await section("3b. WaveSpeedAI: an edit with the mask", async () => {
+        let x = await runWaveSpeed(e({ references: [REF[0]] }));
+        check("the crop, the reference and the mask uploaded, one submit to black-forest-labs/flux-3.1-image/edit, every call one the fake plays", !x.err && x.model === "black-forest-labs/flux-3.1-image/edit" && x.s.files.size === 3 && !x.s.strays.length, x.err || short(x.s.calls));
+        check("the input: prompt, images, mask_image, resolution, mode, output_format and nothing else (no aspect_ratio beside the mask, no seed)", eq(keysOf(x.input), ["images", "mask_image", "mode", "output_format", "prompt", "resolution"]), short(keysOf(x.input)));
+        check("images: the crop's URL, then the reference's", x.images.length === 2 && tagOf(x.images[0]) === "CROP" && tagOf(x.images[1]) === "REF0", short(x.input.images));
+        const bad = notHard(x.file(x.input.mask_image));
+        check("mask_image: black and white, white where the stitch repaints, at the crop's size, every pixel", bad === null, bad);
+        check("resolution 1k, mode quality, png; info fit stretch, the mask named", x.input.resolution === "1k" && x.input.mode === "quality" && x.input.output_format === "png" && x.out.info.fit === "stretch" && x.out.info.mask === "mask_image" && x.out.seed === undefined, short({ ...x.input, images: undefined, mask_image: undefined, info: x.out && x.out.info }));
+        check("the input holds against the route's fields", !wsProblems(x.model, x.input).length, short(wsProblems(x.model, x.input)));
+        x = await runWaveSpeed(e({ cropSize: [4096, 3072] }));
+        const y = await runWaveSpeed(e({ cropSize: [2048, 1536] }));
+        const z = await runWaveSpeed(e({ cropSize: ["huge", 3] }));
+        check("the tier follows the selection's own size (a 4096 x 3072 selection held to a 4 MP crop asks for 4k, 2048 x 1536 for 2k); a size that is no number falls back to the crop's", x.input.resolution === "4k" && y.input.resolution === "2k" && z.input.resolution === "1k", short([x.input.resolution, y.input.resolution, z.input.resolution]));
+        x = await runWaveSpeed(e({ references: [tagPng(3000, 3000, "BIG")] }));
+        const big = x.images[1] ? sizeOf(x.images[1]) : null;
+        check("a 9 MP reference layer is scaled to 4 MP before its upload", !x.err && big && big[0] * big[1] <= 4000000 && tagOf(x.images[1]) === "BIG", x.err || short(big));
+        x = await runWaveSpeed(e({ references: REF.slice(0, 8) }));
+        check("the crop and eight references go beside the mask (nine pictures)", !x.err && x.images.length === 9 && "mask_image" in x.input && !wsProblems(x.model, x.input).length, x.err || String(x.images.length));
+        x = await runWaveSpeed(e({ references: REF.slice(0, 9) }));
+        check("nine references beside the mask are refused before any upload, naming the switch", /takes at most 9 pictures with the mask; this run has 10: .*turn Send the mask off/.test(x.err || "") && !x.s.calls.length, x.err);
+        const lay = refsLib.checkLayout(wavespeed.layout(e({ references: [REF[0]] })), e({ references: [REF[0]] }));
+        check("layout: images[0] the crop, images[1] the reference, the mask in mask_image, nine at most", eq(lay.pictures.map((p) => [p.role, p.field, p.n]), [["crop", "images[0]", 1], ["reference", "images[1]", 2], ["mask", "mask_image", null]]) && lay.max === 9, short(lay));
+        x = await runWaveSpeed(e({ prompt: "   " }));
+        check("a blank prompt is refused before any upload", /needs a prompt/.test(x.err || "") && !x.s.calls.length, x.err);
+    });
+    await section("3c. WaveSpeedAI: the switches", async () => {
+        const off = { ...defaults(V.settings), use_mask: false };
+        let x = await runWaveSpeed(e({ params: off, references: REF.slice(0, 9) }));
+        check("Send the mask off: no mask_image, ten pictures, still no aspect_ratio (the route follows image 1)", !x.err && !("mask_image" in x.input) && x.images.length === 10 && !("aspect_ratio" in x.input) && !wsProblems(x.model, x.input).length, x.err || short(keysOf(x.input)));
+        check("... and the layout's cap is ten again", wavespeed.layout(e({ params: off })).max === 10);
+        x = await runWaveSpeed(e({ params: { ...defaults(V.settings), mode: "fast" } }));
+        check("Mode fast", !x.err && x.input.mode === "fast", x.err || x.input.mode);
+        x = await runWaveSpeed(e({ params: { ...defaults(V.settings), mode: "turbo" } }));
+        check("an unknown mode is refused before the submit", /Mode is quality or fast, not "turbo"/.test(x.err || "") && !x.s.submits.length, x.err);
+        x = await runWaveSpeed(e({ params: { ...defaults(V.settings), use_mask: "maybe" } }));
+        check("a Send the mask that is no switch is refused before any upload", /Send the mask is on or off/.test(x.err || "") && !x.s.calls.length, x.err);
+    });
+    await section("3d. WaveSpeedAI: boxes and Generate new", async () => {
+        const base = e({ references: [REF[0]] });
+        const req = withBoxes(base, wavespeed.layout(base));
+        let x = await runWaveSpeed(req);
+        const bb = x.input.bounding_boxes || [];
+        const xy = (l, tp, r, b) => ({ x_min: l, y_min: tp, x_max: r, y_max: b });
+        check("the boxes go as bounding_boxes in WaveSpeed's shape: a new object box alone, a kept one source_image 1 with its box twice",
+            !x.err && bb.length === 5 && eq(bb[0], { id: "cat_1", description: "a ginger cat", box: xy(0.1, 0.4, 0.5, 0.9) }) && eq(bb[1], { id: "door_1", description: "the door", box: xy(0, 0, 0.2, 0.5), source_image: 1, source_box: xy(0, 0, 0.2, 0.5) }), x.err || short(bb.slice(0, 2)));
+        check("a moved one its new box beside the old, a removed one source alone (no box), one from a reference source_image 2",
+            eq(bb[2], { id: "lamp_1", description: "the lamp", box: xy(0.7, 0.1, 0.9, 0.3), source_image: 1, source_box: xy(0.4, 0.1, 0.6, 0.3) }) && eq(bb[3], { id: "bin_1", description: "a bin", source_image: 1, source_box: xy(0.6, 0.6, 0.8, 0.9) })
+            && eq(bb[4], { id: "vase_1", description: "the vase", box: xy(0.3, 0.6, 0.4, 0.8), source_image: 2, source_box: xy(0.2, 0.2, 0.8, 0.8) }) && !wsProblems(x.model, x.input).length, short(bb.slice(2)));
+        check("the prompt keeps the caption without the rows", x.input.prompt.startsWith("make the door red") && !x.input.prompt.includes("[{"), x.input.prompt.slice(0, 200));
+        x = await runWaveSpeed(t());
+        check("a new image: black-forest-labs/flux-3.1-image/text-to-image with prompt, the nearest preset 16:9, 1k, mode, png and nothing else",
+            !x.err && x.model === "black-forest-labs/flux-3.1-image/text-to-image" && eq(keysOf(x.input), ["aspect_ratio", "mode", "output_format", "prompt", "resolution"]) && x.input.aspect_ratio === "16:9" && x.input.resolution === "1k" && !wsProblems(x.model, x.input).length, x.err || short(x.input));
+        x = await runWaveSpeed(t({ width: 4096, height: 1024, aspect: "4:1" }));
+        check("a 4:1 new image gets the nearest of WaveSpeed's presets (21:9) and 2k by its area", !x.err && x.input.aspect_ratio === "21:9" && x.input.resolution === "2k", x.err || short(x.input));
+        x = await runWaveSpeed(t({ model: V.text.refs.model, references: [REF[0], REF[1]], width: 2048, height: 2048, mask: MASK }));
+        check("a new image with two reference layers: the edit route, images [ref, ref], 1:1, 2k, no mask", !x.err && x.model === V.model && x.images.map(tagOf).join() === "REF0,REF1" && x.input.aspect_ratio === "1:1" && x.input.resolution === "2k" && !("mask_image" in x.input) && !wsProblems(x.model, x.input).length, x.err || short(keysOf(x.input)));
+        const tb = withBoxes(t(), wavespeed.textLayout(t()), [BX[0]]);
+        x = await runWaveSpeed(tb);
+        check("a new image's box goes as { id, description, box }", !x.err && eq(x.input.bounding_boxes, [{ id: "cat_1", description: "a ginger cat", box: xy(0.1, 0.4, 0.5, 0.9) }]) && !wsProblems(x.model, x.input).length, x.err || short(x.input.bounding_boxes));
+    });
+    await section("3e. FLUX 3 Image on WaveSpeed is unchanged", async () => {
+        const V3 = loadRecipe("flux3").providers.wavespeed;
+        const x = await runWaveSpeed(editReq(V3, "wavespeed", { cropAspect: "4:3", params: defaults(V3.settings) }));
+        check("black-forest-labs/flux-3/image-edit: no mask, mode or boxes field, the crop's preset 4:3", !x.err && x.model === "black-forest-labs/flux-3/image-edit" && eq(keysOf(x.input), ["aspect_ratio", "enable_prompt_expansion", "images", "output_format", "prompt", "resolution"]) && x.input.aspect_ratio === "4:3", x.err || short(keysOf(x.input)));
+    });
+}
+
 async function main() {
     await comfyRouter();
     await openRouter();
-    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY)), `${ERRORS.length} errors`);
+    await waveSpeed();
+    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");

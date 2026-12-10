@@ -118,3 +118,9 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   preset aspect (the endpoint lists no `match_first_image`, and `auto` follows the prompt, not image 1), so the crop is
   widened to the 15 presets as on FLUX 3's OpenRouter variant. The Mode -> quality mapping is an assumption in the
   note. `tools/openrouter_test.js` lists `flux3_1` and lets the Mode and Send the mask rows stand outside `accepts`.
+- **F4 WaveSpeedAI.** As planned: `wavespeed.js` `sizing: "flux31"` (`mask31`, the mask uploaded to `mask_image`,
+  nine beside it), `boxes.js` `rowsWaveSpeed31` behind `options.box_field: "wavespeed"`. **Differs from the plan:**
+  the crop is not scaled down in the adapter; the variant's `limits.pixels` (4 MP, as FLUX 3's WaveSpeed variant) has
+  the stitch send it at 4 MP or less, with its mask at the same size, and the tier is picked from the selection's own
+  size (`req.cropSize`, which Nano Banana 3 brought), so a 4k answer comes from a 4 MP crop. No Safety row (the route
+  documents none, so the plan's Safety-everywhere default does not apply here).

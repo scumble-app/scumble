@@ -1893,6 +1893,18 @@ and Grounding (off) only where it does. None of them ran live. Tested in plain N
   an edit. One difference to BFL's body: the Router's `BFLFlux31BoundingBox` types `tgt_bbox` as an array, not
   nullable, so a Remove box goes without `tgt_bbox` instead of `tgt_bbox: null` (`routerBoxes`; read as the same, not
   run live). The answer is `result.sample` as for FLUX 3.
+- **WaveSpeedAI** (`wavespeed`, `black-forest-labs/flux-3.1-image/edit`, Generate new on `.../text-to-image`, reference
+  layers of a new image to the edit route): `options.sizing: "flux31"` in `wavespeed.js`. An edit uploads the crop and
+  the references into `images` (256 px to 4 MP each: `limits.pixels` 4 MP holds the crop, `fitPictures` scales a
+  reference) and the black-and-white mask into `mask_image` while *Send the mask* is on (nine pictures beside it, ten
+  without); no `aspect_ratio` on an edit (the route follows image 1 and takes none beside a mask; `info.fit`
+  "stretch"). `resolution` is the tier of the selection's own size in the document (`req.cropSize`, checked; else the
+  crop's), so a large selection asks for 4k although its crop goes at 4 MP. A text run sends the nearest of the 14
+  presets (no 9:21) and the tier by the asked size. `mode` by name; the route documents no seed, safety tolerance,
+  grounding or prompt expansion, so none of them go (the `accepts` list). The boxes go as `bounding_boxes` in
+  WaveSpeed's own shape (`options.box_field: "wavespeed"`, `boxes.js` `rowsWaveSpeed31`): `{ id, description, box:
+  { x_min, y_min, x_max, y_max } }` in 0..1, `source_image` (1-based in `images`, the crop 1) with `source_box` for a
+  kept, moved or referenced object, a removal as a source without `box`.
 - **OpenRouter** (`openrouter`, `black-forest-labs/flux-3-1-image`, one host: Black Forest Labs): `POST /api/v1/images`
   with `resolution` (1K / 2K / 4K by the crop's area, of the endpoint's six tiers), `aspect_ratio`, `quality`,
   `output_format` png, `n` 1, `input_references` (the crop, then the references) and the passthrough
