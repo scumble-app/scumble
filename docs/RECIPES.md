@@ -1878,6 +1878,59 @@ for the body). What differs from FLUX 3 Image:
 Tested in plain Node by `tools/flux31_test.js` (run by the `recipes` gate). Not run live: Generate new, Send the mask
 off, references beside the mask, the boxes.
 
+**On the other hosts (item 81, 2026-12-10; `docs/PLAN_FLUX31_HOSTS.md`).** New variants after `bfl`, which stays the
+default; each keeps the *Send the mask* row where the host takes a mask (on, the mask black and white as on BFL,
+`hardMaskPng`, nine pictures beside it, ten without), the Mode row, Safety tolerance 0 to 4 (2) where the host takes it
+and Grounding (off) only where it does. None of them ran live. Tested in plain Node by `tools/flux31_hosts_test.js`
+(run by the `recipes` gate).
+
+- **Comfy Router** (`comfyrouter`, `bfl/flux-3.1-image`): the Router takes BFL's own 3.1 schema
+  (`tools/refs/comfyrouter/bfl_flux-3.1-image.json`), so `comfyrouter.js`'s `bfl` dialect sends `flux3.body` for it as
+  for FLUX 3 (`FLUX3_MODELS`), the pictures checked by `flux3.js` and only their total by the Router's 64 MB. The
+  options and rows are BFL's variant's (`schema: "flux31"`): the mask, `bounding_boxes` in BFL's shape, Mode,
+  Grounding, Safety, png. The Router requires `resolution` and refuses `auto` / `match_first_image` there with a 400
+  (BFL prices them at 16 MP); Scumble always sends a tier (1k / 2k / 4k), and `aspect_ratio: "match_first_image"` on
+  an edit. One difference to BFL's body: the Router's `BFLFlux31BoundingBox` types `tgt_bbox` as an array, not
+  nullable, so a Remove box goes without `tgt_bbox` instead of `tgt_bbox: null` (`routerBoxes`; read as the same, not
+  run live). The answer is `result.sample` as for FLUX 3.
+- **WaveSpeedAI** (`wavespeed`, `black-forest-labs/flux-3.1-image/edit`, Generate new on `.../text-to-image`, reference
+  layers of a new image to the edit route): `options.sizing: "flux31"` in `wavespeed.js`. An edit uploads the crop and
+  the references into `images` (256 px to 4 MP each: `limits.pixels` 4 MP holds the crop, `fitPictures` scales a
+  reference) and the black-and-white mask into `mask_image` while *Send the mask* is on (nine pictures beside it, ten
+  without); no `aspect_ratio` on an edit (the route follows image 1 and takes none beside a mask; `info.fit`
+  "stretch"). `resolution` is the tier of the selection's own size in the document (`req.cropSize`, checked; else the
+  crop's), so a large selection asks for 4k although its crop goes at 4 MP. A text run sends the nearest of the 14
+  presets (no 9:21) and the tier by the asked size. `mode` by name; the route documents no seed, safety tolerance,
+  grounding or prompt expansion, so none of them go (the `accepts` list). The boxes go as `bounding_boxes` in
+  WaveSpeed's own shape (`options.box_field: "wavespeed"`, `boxes.js` `rowsWaveSpeed31`): `{ id, description, box:
+  { x_min, y_min, x_max, y_max } }` in 0..1, `source_image` (1-based in `images`, the crop 1) with `source_box` for a
+  kept, moved or referenced object, a removal as a source without `box`.
+- **OpenRouter** (`openrouter`, `black-forest-labs/flux-3-1-image`, one host: Black Forest Labs): `POST /api/v1/images`
+  with `resolution` (1K / 2K / 4K by the crop's area, of the endpoint's six tiers), `aspect_ratio`, `quality`,
+  `output_format` png, `n` 1, `input_references` (the crop, then the references) and the passthrough
+  `provider.options["black-forest-labs"]` with `safety_tolerance`, `grounding` (off / auto / force), `mask` and
+  `bounding_boxes` (the endpoint's `allowed_passthrough_parameters`). The mask is plain base64 of the black-and-white
+  mask (BFL's field takes a URL or base64), on an edit while *Send the mask* is on, and is no picture of
+  `input_references` (the layout names it `provider.options.black-forest-labs.mask`); nine pictures beside it
+  (`options.max_with_mask`), ten without. The boxes are BFL's own rows (`options.box_field: "bfl"`, with `tgt_bbox:
+  null` for a removal, as on BFL's API). OpenRouter's aspect list has no `match_first_image`, and 3.1's `auto` picks
+  the shape from the prompt, so an edit always sends a preset (`options.edit_aspect: "preset"`): the crop is widened
+  to one of the 15 (`limits.aspects`) and the answer is stretched onto it (`info.fit`). Mode goes as `quality`
+  (`options.quality_from`: quality = high, fast = low), read from the price list's low / high names: an assumption.
+  No seed.
+- **Oxen.ai** (`oxen`, `flux-3-1-image`, its request_schema saved in `tools/refs/oxen/flux-3-1-image.json`):
+  `options.sizing: "flux31"` in `oxen.js`. An edit goes to `/images/edit` with `input_image` (data URLs, the crop
+  first; BFL's 256 px to 16 MP, a larger crop refused) and the black-and-white mask as `mask` (a PNG data URL; the
+  schema's `x-mask` says white is the area to edit) while *Send the mask* is on (nine pictures beside it, ten
+  without), `aspect_ratio: "match_first_image"` on every edit (the schema locks it to that beside a mask; `info.fit`
+  "stretch"), `resolution` the smallest of Oxen's tiers 1MP / 2MP / 4MP / 8MP / 12MP / 16MP (a megapixel 1024 x 1024,
+  15 % slack) that holds the crop, `mode`, `safety_tolerance` 0 to 4, `grounding` off / auto / force, `output_format`
+  png, the prompt as written. A text run goes to `/images/generate` with the nearest of the 15 presets and the tier
+  of the asked size; with reference layers to `/images/edit`, as every Oxen variant (the model list names
+  `/images/generate` for the model; neither route ran live with pictures). Not sent: `lock_unmasked` (the schema marks
+  it hub-only). The boxes stay in the prompt (the schema's `x-bounding-boxes` format "flux"), as on FLUX 3's Oxen
+  variant.
+
 ### Nano Banana 3
 
 `recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant

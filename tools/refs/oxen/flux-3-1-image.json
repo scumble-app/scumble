@@ -1,0 +1,219 @@
+{
+  "id": "flux-3-1-image",
+  "endpoint": "/images/generate",
+  "pricing": {
+    "cost_per_image": 0.039,
+    "cost_per_image_grid": {
+      "fast": {
+        "12MP": 0.1157,
+        "16MP": 0.143,
+        "1MP": 0.0195,
+        "2MP": 0.0312,
+        "4MP": 0.052,
+        "8MP": 0.0858
+      },
+      "quality": {
+        "12MP": 0.2639,
+        "16MP": 0.364,
+        "1MP": 0.039,
+        "2MP": 0.0546,
+        "4MP": 0.078,
+        "8MP": 0.169
+      }
+    },
+    "method": "per_image"
+  },
+  "request_schema": {
+    "basic": [
+      "input_image",
+      "mask",
+      "lock_unmasked",
+      "mode"
+    ],
+    "properties": {
+      "aspect_ratio": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "match_first_image",
+          "21:9",
+          "2:1",
+          "16:9",
+          "3:2",
+          "7:5",
+          "4:3",
+          "5:4",
+          "1:1",
+          "4:5",
+          "3:4",
+          "5:7",
+          "2:3",
+          "9:16",
+          "1:2",
+          "9:21"
+        ],
+        "title": "Aspect Ratio",
+        "type": "string",
+        "x-enum-labels": {
+          "auto": "Auto",
+          "match_first_image": "Match Image 1"
+        },
+        "x-lock": {
+          "value": "match_first_image",
+          "when": {
+            "mask": {
+              "set": true
+            }
+          }
+        },
+        "x-order": 4
+      },
+      "grounding": {
+        "default": "off",
+        "description": "Look up real places, products and events before generating, so they come out right. Auto lets the model decide when to look.",
+        "enum": [
+          "off",
+          "auto",
+          "force"
+        ],
+        "title": "Grounding",
+        "type": "string",
+        "x-enum-labels": {
+          "auto": "Auto",
+          "force": "Always",
+          "off": "Off"
+        },
+        "x-order": 6
+      },
+      "input_image": {
+        "description": "Input images to edit or use as reference. Reference them in the prompt as @Image1, @Image2, etc.",
+        "items": {
+          "format": "uri",
+          "type": "string"
+        },
+        "maxItems": 10,
+        "nullable": true,
+        "title": "Reference Images",
+        "type": "array",
+        "x-order": 1
+      },
+      "lock_unmasked": {
+        "default": true,
+        "description": "Only modify the pixels within the masked region.",
+        "title": "Keep the rest unchanged",
+        "type": "boolean",
+        "x-depends-on": {
+          "mask": {
+            "set": true
+          }
+        },
+        "x-hub-only": true,
+        "x-order": 2.5
+      },
+      "mask": {
+        "description": "Paint the part of Image 1 to change.",
+        "format": "uri",
+        "title": "Mask",
+        "type": "string",
+        "x-mask": {
+          "aspectRatioField": "aspect_ratio",
+          "editArea": "white",
+          "imageField": "input_image"
+        },
+        "x-order": 2
+      },
+      "mode": {
+        "default": "quality",
+        "description": "Fast renders quick drafts at a lower price. Quality adds detail and sharper text.",
+        "enum": [
+          "fast",
+          "quality"
+        ],
+        "title": "Mode",
+        "type": "string",
+        "x-enum-labels": {
+          "fast": "Fast",
+          "quality": "Quality"
+        },
+        "x-order": 3
+      },
+      "output_format": {
+        "default": "jpeg",
+        "enum": [
+          "jpeg",
+          "png"
+        ],
+        "title": "Output Format",
+        "type": "string",
+        "x-enum-labels": {
+          "jpeg": "JPEG",
+          "png": "PNG"
+        },
+        "x-order": 7
+      },
+      "prompt": {
+        "description": "Prompt for the generated image. Use @Image1, @Image2, etc. to reference the input images.",
+        "title": "Prompt",
+        "type": "string",
+        "x-bounding-boxes": {
+          "aspectRatioField": "aspect_ratio",
+          "format": "flux",
+          "imageField": "input_image"
+        },
+        "x-media-references": {
+          "groups": [
+            {
+              "field": "input_image",
+              "pattern": "image {n}"
+            }
+          ]
+        },
+        "x-order": 0
+      },
+      "resolution": {
+        "default": "1MP",
+        "enum": [
+          "1MP",
+          "2MP",
+          "4MP",
+          "8MP",
+          "12MP",
+          "16MP"
+        ],
+        "title": "Resolution",
+        "type": "string",
+        "x-enum-labels": {
+          "12MP": "12 MP",
+          "16MP": "16 MP (4K)",
+          "1MP": "1 MP",
+          "2MP": "2 MP",
+          "4MP": "4 MP",
+          "8MP": "8 MP"
+        },
+        "x-next-to": "aspect_ratio",
+        "x-order": 5
+      },
+      "safety_tolerance": {
+        "default": 2,
+        "description": "Safety filter strictness, 0 is strictest.",
+        "enum": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "renderType": "button-group",
+        "title": "Safety Tolerance",
+        "type": "integer",
+        "x-hidden": true,
+        "x-order": 8
+      }
+    },
+    "required": [
+      "prompt"
+    ],
+    "title": "Input",
+    "type": "object"
+  }
+}

@@ -317,7 +317,7 @@ const VARIANTS = {
     seedream_5_lite: "byteplus/seedream-5-0-260128", seedream_5_pro: "byteplus/seedream-5-0-pro-260628", seedream_5_5: "byteplus/seedream-5-5-261028",
     qwen_image_edit: "qwen/qwen-image-3.0", magnific_precision: "freepik/ai-image-upscaler-precision-v2",
     krea_2: "krea/krea-2-large", krea_3: "krea/krea-3", grok_imagine: "xai/grok-imagine-image-2.0", ideogram_4: "ideogram/ideogram-v4",
-    ideogram_4_5: "ideogram/ideogram-4-5", ideogram_4_6: "ideogram/ideogram-4-6", flux3: "bfl/flux-3-image",
+    ideogram_4_5: "ideogram/ideogram-4-5", ideogram_4_6: "ideogram/ideogram-4-6", flux3: "bfl/flux-3-image", flux3_1: "bfl/flux-3.1-image",
 };
 // the recipes whose default the Router is (the user, 2026-12-10, Ideogram 4.6: "comfy router oder cloud"): the Router
 // first in the list, the default in the file, and no "Also on Comfy Router" in the description
@@ -1211,7 +1211,8 @@ async function main() {
             const prov = v.model.split("/")[0];
             if (["xai", "ideogram", "krea"].includes(prov) && v.model !== "krea/krea-3") { if (l.drops !== "this model takes no reference images for a new image" || l.pictures.length) shapes.push(`${r.id}: ${short(l)}`); continue; }
             const want = +(v.options || {}).max_images > 0 ? +v.options.max_images : 1;
-            if (l.drops || refsLib.countOf(l) !== 2 || l.max !== want || l.max !== router.layout(editReq(v)).max) shapes.push(`${r.id}: ${short(l)}`);
+            // the edit's cap without its mask (FLUX 3.1 takes nine pictures beside the mask, ten without; a new image has none)
+            if (l.drops || refsLib.countOf(l) !== 2 || l.max !== want || l.max !== router.layout(editReq(v, { params: { ...defaults(v), use_mask: false } })).max) shapes.push(`${r.id}: ${short(l)}`);
             if (!!v.text.refs === !!l.drops) shapes.push(`${r.id}: text.refs ${JSON.stringify(v.text.refs)} against the layout's ${l.drops ? "drop" : "pictures"}`);
         }
         check("each shipped variant's text layout: 2 references numbered 1 and 2 without a crop, the edit's max_images as the cap, text.refs where it takes them; the drop on Grok, Ideogram and Krea 2", !shapes.length, shapes.join(" | "));

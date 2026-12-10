@@ -106,7 +106,7 @@ const ASPECTS = [...flux3.FLUX3_ASPECTS, "match_first_image", "auto"];
 
 (async () => {
     console.log("\n--- 1. recipes/flux3_1.json ---");
-    check("one variant, bfl, the default, an edit route, named FLUX 3.1 Image of Black Forest Labs", eq(RECIPE.providerIds, ["bfl"]) && RECIPE.default === "bfl" && V.input === "edit" && RECIPE.name === "FLUX 3.1 Image" && RECIPE.family === "Black Forest Labs", short({ ids: RECIPE.providerIds, input: V.input, name: RECIPE.name }));
+    check("bfl first and the default (the other hosts follow it, tools/flux31_hosts_test.js), an edit route, named FLUX 3.1 Image of Black Forest Labs", RECIPE.providerIds[0] === "bfl" && RECIPE.default === "bfl" && V.input === "edit" && RECIPE.name === "FLUX 3.1 Image" && RECIPE.family === "Black Forest Labs", short({ ids: RECIPE.providerIds, input: V.input, name: RECIPE.name }));
     check("the endpoint flux-3.1-image, schema flux31: FLUX 3 for the routing (host, poll, info), 3.1 for the body",
         V.model === "flux-3.1-image" && V.options.schema === "flux31" && flux3.isFlux3({ options: V.options }, V.model) && flux3.isFlux31({ options: V.options }, V.model), short(V.options));
     check("by the endpoint alone: flux-3.1-image is 3.1, flux-3-image and flux-3.10 are not; options.schema flux3 wins over the name",

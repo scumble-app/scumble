@@ -52,6 +52,16 @@
 //   prompt        "as_written": the prompt goes as the user wrote it, no instruction around it (the box rows stay at its end)
 //   min_side, max_pixels   each picture's size (BFL's 256 px and 16 MP; Oxen states none): a reference layer or the
 //                 Original outside them is scaled into them (ctx.resizePng), the crop is refused
+// FLUX 3.1 Image's (flux-3-1-image, its request_schema of 2026-12-10; docs/PLAN_FLUX31_HOSTS.md F6):
+//   sizing        "flux31": on an edit (input "edit") the selection's mask goes as `mask`, a data URL, black and white
+//                 (flux3.js hardMaskPng; the schema's x-mask editArea "white") while the *Send the mask* row (`use_mask`)
+//                 is on, nine pictures beside it and ten without; `aspect_ratio` "match_first_image" on every edit (the
+//                 schema locks it to that beside a mask; info.fit "stretch"), on a text run the nearest of `ratios`;
+//                 `resolution` the smallest of Oxen's MP tiers (1MP .. 16MP, a megapixel 1024 x 1024, 15 % slack) that
+//                 holds the crop or the asked size; `mode` quality / fast, `grounding` off / auto / force (a switch reads
+//                 on = auto), safety_tolerance 0 to 4, `output_format` png. The schema's `lock_unmasked` is hub-only
+//                 (x-hub-only) and never sent. The boxes stay in the prompt (`boxes: "flux3"`, the schema's
+//                 x-bounding-boxes format "flux").
 // The seed reported is the one sent: none (null) where `accepts` has no seed.
 //
 // The host is https://hub.oxen.ai, never a URL from a recipe; settings.oxen.base may name a loopback mock for the tests,
@@ -213,6 +223,33 @@ function optionsOf(req) {
 /** How many pictures the model takes (crop, mask picture and references): max_images, 16 without it, 1 with `single`. */
 const capOf = (o) => (o.single ? 1 : (+o.max_images > 0 ? +o.max_images : 16));
 
+/** FLUX 3.1: the pictures beside the mask (the crop included). */
+const FLUX31_WITH_MASK = 9;
+/** FLUX 3.1's resolution tiers on Oxen, in megapixels of 1024 x 1024. */
+const FLUX31_TIERS = [1, 2, 4, 8, 12, 16];
+/** FLUX 3.1's grounding as its schema takes it: off / auto / force; a switch reads on = auto. */
+function grounding31(v, model) {
+    const s = String(v).trim().toLowerCase();
+    if (["off", "auto", "force"].includes(s)) return s;
+    if (v === true || /^(true|1|yes|on)$/.test(s)) return "auto";
+    if (v === false || /^(false|0|no)$/.test(s)) return "off";
+    throw new Error(`Oxen.ai ${model}: Grounding is auto, force or off, not "${String(v).slice(0, 40)}". Nothing was sent.`);
+}
+
+/**
+ * FLUX 3.1 (`sizing: "flux31"`): whether an edit sends the selection's mask as `mask`, while the *Send the mask* row
+ * (`use_mask`) is not off; never on a text run or an upscale. Throws on a row that is no switch.
+ */
+function mask31(req) {
+    const o = req.options || {};
+    if (o.sizing !== "flux31" || req.kind === "text" || req.kind === "upscale" || !req.mask || !req.mask.length) return false;
+    const v = (req.params || {}).use_mask;
+    return v === "" || v == null ? true : flux3.switchOf(v, "Send the mask", { options: { schema: "flux31" } });
+}
+
+/** The pictures a run may carry: capOf, FLUX 3.1's nine while its mask goes. */
+const capFor = (req, o) => (mask31(req) ? Math.min(capOf(o), FLUX31_WITH_MASK) : capOf(o));
+
 /**
  * The pictures of an edit, fill or upscale run, in order: the crop, the mask (a fill without `o.mask` only), the
  * references; and the mask that goes as `mask` (a fill with `o.mask`). A new image's pictures are its references
@@ -236,15 +273,18 @@ async function picturesFor(req, o, ctx, model) {
             throw new Error(`Oxen.ai ${model}: the run has no mask.`);
         }
     }
+    // FLUX 3.1: the mask beside the pictures, black and white
+    const m31 = mask31(req);
+    if (m31) mask = { what: "mask", bytes: Buffer.from(flux3.hardMaskPng(req.mask, ctx)), mime: "image/png", jpeg: false };
     const refs = upscale ? [] : (req.references || []);
     refs.forEach((r, i) => pics.push({ what: `reference ${i + 1}`, bytes: Buffer.from(r), mime: "image/png", jpeg: true }));
-    const max = upscale ? 1 : capOf(o);
+    const max = upscale ? 1 : capFor(req, o);
     if (pics.length > max && text) {
         throw new Error(`Oxen.ai ${model} takes at most ${max} reference picture${max === 1 ? "" : "s"} for a new image; this run has ${pics.length}: hide reference layers.`);
     }
     if (pics.length > max) {
         const parts = ["the crop", ...(pics.some((p) => p.what === "mask") ? ["the mask"] : []), `${refs.length} reference${refs.length === 1 ? "" : "s"}`];
-        throw new Error(`Oxen.ai ${model} takes at most ${max} picture${max === 1 ? "" : "s"}; this run has ${pics.length} (${parts.join(", ")}): turn Original off or hide reference layers.`);
+        throw new Error(`Oxen.ai ${model} takes at most ${max} picture${max === 1 ? "" : "s"}${m31 ? " with the mask" : ""}; this run has ${pics.length} (${parts.join(", ")}): turn Original off or hide reference layers${m31 ? ", or turn Send the mask off" : ""}.`);
     }
     // min_side / max_pixels (FLUX 3): references scaled into them, the crop refused; OpenRouter's rules, the same list
     await openrouter.sizeRules(pics, o, ctx, model, "Oxen.ai");
@@ -291,12 +331,12 @@ function fieldAt(o) {
 function layout(req) {
     const o = req.options || {};
     const at = fieldAt(o);
-    const maskUrl = req.kind === "fill" && (o.mask === "white" || o.mask === "alpha");
+    const maskUrl = (req.kind === "fill" && (o.mask === "white" || o.mask === "alpha")) || mask31(req);
     const first = req.kind === "fill" && !maskUrl ? [["crop", at(0)], ["mask", at(1)]] : [["crop", at(0)]];
     return layoutOf({
         seq: [...first, ...refRoles(req).map(([role, i]) => [role, at(first.length + i), i])],
         own: maskUrl ? [["mask", "mask"]] : [],
-        max: capOf(o),
+        max: capFor(req, o),
     });
 }
 
@@ -383,7 +423,7 @@ function bodyFor(req, pics = [], mask = null) {
         const field = o.image_field || "input_image";
         body[field] = o.single || upscale ? pics[0].url : pics.map((x) => x.url);
     }
-    if (mask && o.mask) body.mask = mask;
+    if (mask && (o.mask || o.sizing === "flux31")) body.mask = mask;
     for (const [k, v] of Object.entries(p)) {
         if (!accepts.has(k) || k === "random_seed" || v === "" || v == null) continue;
         if (String(v).toLowerCase() === "auto" && !keepAuto.has(k)) continue;
@@ -403,6 +443,25 @@ function bodyFor(req, pics = [], mask = null) {
         const shape = flux3Shape(req, o);
         if (accepts.has(tierKey) && body[tierKey] == null) body[tierKey] = shape.resolution;
         if (accepts.has("aspect_ratio") && body.aspect_ratio == null) body.aspect_ratio = shape.aspect;
+    }
+    if (o.sizing === "flux31") {
+        const model = String(req.model || "");
+        if (body.safety_tolerance !== undefined) {
+            const s = flux3.safetyOf(body.safety_tolerance);
+            if (s == null) delete body.safety_tolerance;
+            else body.safety_tolerance = s;
+        }
+        if (body.grounding !== undefined) body.grounding = grounding31(body.grounding, model);
+        if (body.mode !== undefined && !["quality", "fast"].includes(String(body.mode))) throw new Error(`Oxen.ai ${model}: Mode is quality or fast, not "${String(body.mode).slice(0, 40)}". Nothing was sent.`);
+        // an edit keeps image 1's shape (the schema locks it beside a mask); a text run the nearest preset
+        if (accepts.has("aspect_ratio")) body.aspect_ratio = text ? flux3Shape(req, o).aspect : "match_first_image";
+        // the smallest megapixel tier that holds the crop or the asked size (15 % slack), else 16MP
+        if (accepts.has(tierKey) && body[tierKey] == null) {
+            const mp = (w * h) / (1024 * 1024);
+            const hit = FLUX31_TIERS.find((t) => mp <= t * 1.15);
+            body[tierKey] = `${hit || FLUX31_TIERS[FLUX31_TIERS.length - 1]}MP`;
+        }
+        if (accepts.has("output_format")) body.output_format = "png";
     }
     if (accepts.has(tierKey) && body[tierKey] == null) {
         const tier = tierFor(w, h, o.tiers, o.tier_unit);
@@ -589,7 +648,7 @@ async function run(req, ctx) {
             factor: o.factor_key && body[o.factor_key] != null ? body[o.factor_key] : null,
             answer: got.answer,
             // sizing "flux3": an edit sent at a preset comes back in its shape, which the stitch stretches onto the crop
-            ...(!text && (o.sizing === "flux3" || o.edit_aspect === "preset_or_auto") && body.aspect_ratio && body.aspect_ratio !== "auto" ? { fit: "stretch" } : {}),
+            ...(!text && (o.sizing === "flux3" || o.sizing === "flux31" || o.edit_aspect === "preset_or_auto") && body.aspect_ratio && body.aspect_ratio !== "auto" ? { fit: "stretch" } : {}),
         },
     };
 }

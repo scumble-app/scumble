@@ -98,4 +98,36 @@ Then close item 81 with the release; the CHANGELOG line names the hosts and says
 
 ## 5. As built
 
-Nothing yet.
+F1, F2, F4 and F6 built 2026-12-10 by a background agent on the section 4 defaults (F3, F5 and F7 by the main loop).
+The variants stand after `bfl` in the hosts' usual order (`wavespeed`, `openrouter`, `comfyrouter`, `oxen`; fal,
+Replicate and Comfy Cloud go where they stand in the other recipes). The test of all four is
+`tools/flux31_hosts_test.js` (the `recipes` gate).
+
+- **F1 Comfy Router.** As planned: `comfyrouter.js` `FLUX3_MODELS` (`flux-3-image`, `flux-3.1-image`) send
+  `flux3.body` and read `result.sample` for both; the variant's options and rows are BFL's. **Differs from the plan:**
+  the Router's `BFLFlux31BoundingBox` types `tgt_bbox` (and `bbox`, `src_bbox`) as arrays, not nullable, and the
+  Router validates before it forwards, so a Remove box's `tgt_bbox: null` (BFL's docs) would likely answer 422 there:
+  `routerBoxes` leaves null fields out of each box (a Remove box goes with `from` and `src_bbox` only; that BFL reads it
+  as a removal is an assumption, not run live). The comfyrouter gates list `flux3_1`; the text-layout check compares
+  against the edit's cap without the mask (nine beside the mask, ten for a new image).
+- **F2 OpenRouter.** As planned, in `openrouter.js`: a passthrough key may be built from the request instead of a row
+  (`BUILT`: `mask`, `bounding_boxes`; `builtOf`), `grounding` joins the checked passthrough rows, `max_with_mask`,
+  `quality_from` and `edit_aspect: "preset"` are new options; `boxes.js` takes `options.box_field` ("bfl" here, the
+  default for `schema: "flux31"`). **Differs from the plan:** the mask goes as plain base64, not a data URI (BFL's
+  field says "an http(s) URL or a base64 string", and OpenRouter forwards the passthrough unread); every edit sends a
+  preset aspect (the endpoint lists no `match_first_image`, and `auto` follows the prompt, not image 1), so the crop is
+  widened to the 15 presets as on FLUX 3's OpenRouter variant. The Mode -> quality mapping is an assumption in the
+  note. `tools/openrouter_test.js` lists `flux3_1` and lets the Mode and Send the mask rows stand outside `accepts`.
+- **F4 WaveSpeedAI.** As planned: `wavespeed.js` `sizing: "flux31"` (`mask31`, the mask uploaded to `mask_image`,
+  nine beside it), `boxes.js` `rowsWaveSpeed31` behind `options.box_field: "wavespeed"`. **Differs from the plan:**
+  the crop is not scaled down in the adapter; the variant's `limits.pixels` (4 MP, as FLUX 3's WaveSpeed variant) has
+  the stitch send it at 4 MP or less, with its mask at the same size, and the tier is picked from the selection's own
+  size (`req.cropSize`, which Nano Banana 3 brought), so a 4k answer comes from a 4 MP crop. No Safety row (the route
+  documents none, so the plan's Safety-everywhere default does not apply here).
+- **F6 Oxen.ai.** As planned: `oxen.js` `sizing: "flux31"` (`mask31`, the mask as a data URL in `mask`, `grounding31`,
+  the MP tier, `match_first_image` on every edit, png), `tools/refs/oxen/flux-3-1-image.json` from the model list of
+  2026-12-10. Edits go to `/images/edit` and a bare text run to `/images/generate`, as on every Oxen variant, although
+  the model list names `/images/generate` for the model (FLUX 3's variant does the same; neither ran live with
+  pictures). The MP tiers count a megapixel as 1024 x 1024 (as BFL's "1k" tier is 1024 x 1024) with the 15 % slack of
+  `flux3.js`; that Oxen means the same megapixel is an assumption. `tools/oxen_test.js` / `.py` list `flux3_1`, the note
+  date 2026-12-10, and let the Send the mask row stand outside `accepts`.

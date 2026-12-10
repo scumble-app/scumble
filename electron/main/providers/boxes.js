@@ -433,9 +433,23 @@ function applyBoxes(req, lay) {
     const bare = rows.filter((r, i) => boxes[i].kind === "new" && !r.desc).map((r) => r.id);
     const notes = bare.length ? [`${bare.length === 1 ? "Box" : "Boxes"} ${bare.join(", ")} went without a description: the model guesses what goes there.`] : [];
     // FLUX 3.1 takes the rows in a field of its own (bounding_boxes); the prompt keeps the caption's sentences
-    if (req.options && req.options.schema === "flux31") return { prompt, rows, notes, params: null, field: rowsFlux31(rows) };
+    const field = boxFieldOf(req);
+    if (field === "bfl") return { prompt, rows, notes, params: null, field: rowsFlux31(rows) };
+    if (field === "wavespeed") return { prompt, rows, notes, params: null, field: rowsWaveSpeed31(rows) };
     return { prompt: `${prompt} ${JSON.stringify(rows)}`, rows, notes, params: null };
 }
+
+/**
+ * The field shape a FLUX 3.1 variant takes its boxes in (item 81): `options.box_field` ("bfl": BFL's own, OpenRouter's
+ * passthrough; "wavespeed": WaveSpeedAI's), else "bfl" for `options.schema: "flux31"` (BFL, Comfy Router), else null
+ * (the rows go into the prompt, FLUX 3's way).
+ */
+function boxFieldOf(req) {
+    const o = (req && req.options) || {};
+    if (BOX_FIELDS.has(o.box_field)) return o.box_field;
+    return o.schema === "flux31" ? "bfl" : null;
+}
+const BOX_FIELDS = new Set(["bfl", "wavespeed"]);
 
 /**
  * FLUX 3.1's `bounding_boxes` from the FLUX 3 rows (docs.bfl.ml/flux_3_1/flux31_image_bounding_boxes, read 2026-12-04):
@@ -455,4 +469,28 @@ function rowsFlux31(rows) {
     });
 }
 
-module.exports = { SCHEMAS, KINDS, BOX_ID, DESC_MAX, schemaOf, checkBoxes, grid, frameName, pictureName, rowsFlux3, instructionFlux3, captionFlux3, captionIdeogram4, captionMing, whereWords, wayWords, applyBoxes, rowsFlux31, FLUX31_MAX_BOXES, namesReferences, _descOf: descOf };
+/**
+ * FLUX 3.1's `bounding_boxes` in WaveSpeedAI's shape (black-forest-labs/flux-3.1-image/edit and text-to-image, read
+ * 2026-12-10): { id, description, box: { x_min, y_min, x_max, y_max }, source_image (1-based in `images`), source_box },
+ * the boxes in 0..1 of the picture; a source without `box` asks for a removal; a new object or a new image's box has
+ * `box` alone; at most 32. The FLUX 3 rows' `ref_image_k` is `images[k]`, so source_image k + 1.
+ */
+function rowsWaveSpeed31(rows) {
+    if (rows.length > FLUX31_MAX_BOXES) throw new Error(`FLUX 3.1 Image takes at most ${FLUX31_MAX_BOXES} boxes; this run has ${rows.length}: nothing was sent.`);
+    const xy = (g) => ({ x_min: g[1] / 1000, y_min: g[0] / 1000, x_max: g[3] / 1000, y_max: g[2] / 1000 });
+    return rows.map((r) => {
+        const out = { id: r.id };
+        if (r.desc) out.description = r.desc;
+        if ("bbox" in r) { out.box = xy(r.bbox); return out; }
+        if (r.tgt_bbox != null) out.box = xy(r.tgt_bbox);
+        if (r.from != null) {
+            const k = /^ref_image_([0-9]+)$/.exec(String(r.from));
+            if (!k) throw new Error(`Box ${r.id}: its source picture ${String(r.from)} has no place in the request: nothing was sent.`);
+            out.source_image = Number(k[1]) + 1;
+            out.source_box = xy(r.src_bbox);
+        }
+        return out;
+    });
+}
+
+module.exports = { SCHEMAS, KINDS, BOX_ID, DESC_MAX, schemaOf, checkBoxes, grid, frameName, pictureName, rowsFlux3, instructionFlux3, captionFlux3, captionIdeogram4, captionMing, whereWords, wayWords, applyBoxes, rowsFlux31, rowsWaveSpeed31, boxFieldOf, FLUX31_MAX_BOXES, namesReferences, _descOf: descOf };

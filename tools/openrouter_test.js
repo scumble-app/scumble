@@ -675,8 +675,8 @@ async function main() {
         let list;
         try { list = await recipes.list(RECIPES); } finally { fs.rmSync(empty, { recursive: true, force: true }); }
         const served = list.filter((r) => r.providers && r.providers.openrouter);
-        const want = ["flux2_flex", "flux2_max", "flux2_pro", "flux3", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_3", "nano_banana_pro", "recraft_v4", "seedream_5_5", "seedream_5_lite", "seedream_5_pro"];
-        check("twenty-one shipped recipes carry an openrouter variant, all of them builtin", eq(served.map((r) => r.id).sort(), want) && served.every((r) => r.source === "builtin"), served.map((r) => r.id).join(", "));
+        const want = ["flux2_flex", "flux2_max", "flux2_pro", "flux3", "flux3_1", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_3", "nano_banana_pro", "recraft_v4", "seedream_5_5", "seedream_5_lite", "seedream_5_pro"];
+        check("twenty-two shipped recipes carry an openrouter variant, all of them builtin", eq(served.map((r) => r.id).sort(), want) && served.every((r) => r.source === "builtin"), served.map((r) => r.id).join(", "));
         const qwen = list.filter((r) => r.providers && r.providers.openrouter && /qwen/i.test(String(r.providers.openrouter.model || "")));
         check("no recipe has an openrouter variant with a Qwen model (Alibaba, the only host, has a datacentre in China)", qwen.length === 0, qwen.map((r) => r.id).join(", "));
         const bad = [];
@@ -697,7 +697,9 @@ async function main() {
             else if (v.text && v.text.model !== v.model) bad.push(r.id + ": the text model " + v.text.model + " is not the edit model " + v.model);
             // a row may also go as a passthrough to the host (FLUX 3's safety_tolerance, B3)
             const passed = Object.values(o.passthrough || {}).flat();
-            for (const st of v.settings || []) if (!accepts.includes(st.key) && !passed.includes(st.key)) bad.push(r.id + ": the setting " + st.key + " is neither in accepts nor a passthrough");
+            // FLUX 3.1 (item 81): the Mode row goes as quality (quality_from), the Send the mask row decides the passthrough's mask
+            const rowsElse = [...(o.quality_from && accepts.includes("quality") ? ["mode"] : []), ...(passed.includes("mask") ? ["use_mask"] : [])];
+            for (const st of v.settings || []) if (!accepts.includes(st.key) && !passed.includes(st.key) && !rowsElse.includes(st.key)) bad.push(r.id + ": the setting " + st.key + " is neither in accepts nor a passthrough");
             if (!Array.isArray(o.ratios) || !o.ratios.length || o.ratios.includes("auto")) bad.push(r.id + ": ratios " + JSON.stringify(o.ratios));
             if (!(typeof o.max_images === "number" && o.max_images > 0)) bad.push(r.id + ": max_images " + JSON.stringify(o.max_images));
             if (accepts.includes("resolution")) {
@@ -725,7 +727,7 @@ async function main() {
                 if (extra.length) bad.push(r.id + " edit: keys outside accepts: " + extra.join(","));
                 // an edit sends no aspect unless the variant asks for its preset (FLUX 3: edit_aspect, B3)
                 // ("preset_or_none", Krea K3 Edit: only a preset that fits the crop goes)
-                if (b && o.edit_aspect !== "preset_or_none" && ("aspect_ratio" in b) !== (o.edit_aspect === "preset_or_auto")) bad.push(r.id + " edit: aspect_ratio " + b.aspect_ratio);
+                if (b && o.edit_aspect !== "preset_or_none" && ("aspect_ratio" in b) !== (o.edit_aspect === "preset_or_auto" || o.edit_aspect === "preset")) bad.push(r.id + " edit: aspect_ratio " + b.aspect_ratio);
                 if (b && accepts.includes("resolution") && !b.resolution) bad.push(r.id + " edit: no resolution");
                 if (b && refsOf(b).length !== (req.kind === "fill" ? 2 : 1)) bad.push(r.id + " edit: " + refsOf(b).length + " pictures");
                 if (b && b.model !== v.model) bad.push(r.id + " edit: model " + b.model);

@@ -43,6 +43,17 @@
 // `options.min_side` / `max_pixels` (256 px, 4 MP): a reference layer or the Original outside them is scaled into them
 // (ctx.resizePng), the crop is refused, before the first upload.
 //
+// FLUX 3.1 Image (black-forest-labs/flux-3.1-image/edit and text-to-image, read 2026-12-10; docs/PLAN_FLUX31_HOSTS.md
+// F4): `options.sizing: "flux31"`. An edit sends `images` (the crop first, 256 px to 4 MP each: `limits.pixels` holds the
+// crop, fitPictures the references), the selection's mask as `mask_image` (uploaded, black and white: flux3.js
+// hardMaskPng; white = repaint, at image 1's size) while the *Send the mask* row (`use_mask`) is on, nine pictures beside
+// it and ten without, and no `aspect_ratio` (the route follows image 1, and refuses one beside a mask; info.fit
+// "stretch"); `resolution` is the tier of the selection's own size in the document (`req.cropSize`, before the crop was
+// held to 4 MP), so a large selection still asks for 4k. A text run sends the nearest of the 14 presets and the tier by
+// the asked size. `mode` (quality / fast) goes by name; the route names no seed, safety tolerance, grounding or prompt
+// expansion. The boxes go as `bounding_boxes` in WaveSpeed's own shape (boxes.js rowsWaveSpeed31, `options.box_field:
+// "wavespeed"`, put on req.boundingBoxes by index.js). A blank prompt is refused (the prompt is required).
+//
 // Split into layers (kind "layers", Seedream 5.5's `options.layers.model`, bytedance/seedream-v5.5/layer-decomposition;
 // its llms.txt and model page, read 2026-11-11): { image (one URL, uploaded), prompt?, resolution 1k / 1.5k / 2k (the
 // page's default 1k; no auto: Scumble's Auto picks by the picture's area), max_images (the base and the layers, 2 to
@@ -124,6 +135,25 @@ function maskBeside(req) {
     return req.kind !== "text" && req.kind !== "edit" && !!f.images && typeof f.mask === "string" && !!f.mask && !!(req.mask && req.mask.length);
 }
 
+/**
+ * FLUX 3.1 (`sizing: "flux31"`): whether an edit sends the selection's mask as `mask_image`, while the *Send the mask*
+ * row (`use_mask`) is not off; never on a text run. Throws on a row that is no switch.
+ */
+function mask31(req) {
+    const o = req.options || {};
+    if (o.sizing !== "flux31" || req.kind === "text" || !req.mask || !req.mask.length) return false;
+    const v = (req.params || {}).use_mask;
+    return v === "" || v == null ? true : flux3.switchOf(v, "Send the mask", { options: { schema: "flux31" } });
+}
+/** FLUX 3.1: the pictures beside the mask (the crop included). */
+const FLUX31_WITH_MASK = 9;
+
+/** FLUX 3.1: the size an edit's tier is picked by: the selection's own (`cropSize`, checked), else the crop as sent. */
+function tierSize(req) {
+    const c = Array.isArray(req.cropSize) && req.cropSize.length === 2 ? req.cropSize.map(Number) : null;
+    return c && c.every((v) => Number.isFinite(v) && v >= 1 && v <= 1e6) ? c : [req.width, req.height];
+}
+
 /** The variant's allowlist for this run (`text_accepts` on a text run when it has one, else `accepts`), or null. */
 function acceptsOf(req) {
     const o = req.options || {};
@@ -178,7 +208,10 @@ async function inputFor(req, ctx, info = {}) {
     } else if (!fill) {
         // index.js refuses a run past the cap first (refs.checkPictures); this keeps a direct call from uploading one
         const lay = layout(req), n = countOf(lay);
-        if (lay.max != null && n > lay.max) throw new Error(`WaveSpeed ${String(req.model || "")} takes at most ${lay.max} picture${lay.max === 1 ? "" : "s"}; this run has ${n}: hide reference layers or turn Original off.`);
+        if (lay.max != null && n > lay.max) {
+            const withMask = mask31(req);
+            throw new Error(`WaveSpeed ${String(req.model || "")} takes at most ${lay.max} picture${lay.max === 1 ? "" : "s"}${withMask ? " with the mask" : ""}; this run has ${n}: hide reference layers or turn Original off${withMask ? ", or turn Send the mask off" : ""}.`);
+        }
         const urls = [await upload(ctx, req.image, `scumble-${stamp}-crop.png`)];
         for (let i = 0; i < req.references.length; i++) urls.push(await upload(ctx, req.references[i], `scumble-${stamp}-ref${i + 1}.png`));
         input[f.images || "images"] = urls;
@@ -187,6 +220,13 @@ async function inputFor(req, ctx, info = {}) {
         if (maskBeside(req)) {
             input[f.mask] = await upload(ctx, req.mask, `scumble-${stamp}-mask.png`);
             pictures.add(f.mask);
+        }
+        // FLUX 3.1: the mask beside the image list, black and white
+        if (mask31(req)) {
+            const key = f.mask || "mask_image";
+            input[key] = await upload(ctx, flux3.hardMaskPng(req.mask, ctx), `scumble-${stamp}-mask.png`);
+            pictures.add(key);
+            info.mask = "mask_image";
         }
     } else {
         const who = `WaveSpeed ${String(req.model || "")}`;
@@ -234,9 +274,26 @@ async function inputFor(req, ctx, info = {}) {
         // an edit sent at a preset comes back in its shape, which the stitch stretches onto the crop
         if (req.kind !== "text" && input.aspect_ratio) info.fit = "stretch";
     }
+    if (o.sizing === "flux31") {
+        // FLUX 3.1: a text run the nearest preset and the tier of the asked size; an edit no aspect (image 1's shape) and
+        // the tier of the selection's own size
+        if (req.kind === "text") {
+            const shape = flux3Shape(req);
+            if (input.resolution == null) input.resolution = shape.resolution;
+            if (input.aspect_ratio == null) input.aspect_ratio = shape.aspect;
+        } else {
+            delete input.aspect_ratio;
+            if (input.resolution == null) { const [tw, th] = tierSize(req); input.resolution = flux3Shape({ ...req, width: tw, height: th }).resolution; }
+            info.fit = "stretch";
+        }
+        if (input.mode != null && !["quality", "fast"].includes(String(input.mode))) throw new Error(`WaveSpeed ${String(req.model || "")}: Mode is quality or fast, not "${String(input.mode).slice(0, 40)}". Nothing was sent.`);
+        if (Array.isArray(req.boundingBoxes) && req.boundingBoxes.length) input.bounding_boxes = req.boundingBoxes;
+        info.resolution = input.resolution;
+        info.aspect_ratio = input.aspect_ratio || null;
+    }
     // a fill answers at the crop's size: no aspect preset (Ideogram 4.5's edit refuses one beside a mask), nor beside a
     // mask that goes with an image list (the route picks the shape from the crop, which limits.aspects made a preset's)
-    if (!fill && !pictures.has(f.mask) && o.sizing !== "flux3" && Array.isArray(o.aspect_ratios) && o.aspect_ratios.length && input.aspect_ratio == null) input.aspect_ratio = closestAspect(req.width, req.height, o.aspect_ratios);
+    if (!fill && !pictures.has(f.mask) && o.sizing !== "flux3" && o.sizing !== "flux31" && Array.isArray(o.aspect_ratios) && o.aspect_ratios.length && input.aspect_ratio == null) input.aspect_ratio = closestAspect(req.width, req.height, o.aspect_ratios);
     if (req.kind === "text") {
         // a value the text route does not take becomes the one the variant names for it (a new image gets the edit's
         // Settings rows, host.providerParams)
@@ -270,8 +327,9 @@ function layout(req) {
     const max = +o.max_images > 0 ? +o.max_images : null;
     if (req.kind === "edit" || f.images) {
         const F = f.images || "images";
-        const own = maskBeside(req) ? [["mask", f.mask]] : [];
-        return layoutOf({ seq: [["crop", `${F}[0]`], ...refRoles(req).map(([role, i]) => [role, `${F}[${i + 1}]`, i])], own, max });
+        const m31 = mask31(req);
+        const own = maskBeside(req) ? [["mask", f.mask]] : m31 ? [["mask", f.mask || "mask_image"]] : [];
+        return layoutOf({ seq: [["crop", `${F}[0]`], ...refRoles(req).map(([role, i]) => [role, `${F}[${i + 1}]`, i])], own, max: m31 && max != null ? Math.min(max, FLUX31_WITH_MASK) : max });
     }
     const mask = req.mask ? [["mask", f.mask || "mask_image"]] : [];
     if (f.references) {
@@ -307,7 +365,7 @@ module.exports = {
         const model = String(req.model || "").replace(/^\/+|\/+$/g, "");
         if (!model) throw new Error("WaveSpeed recipe has no model id.");
         // FLUX 3's schema takes no blank prompt (minLength 1): refused before the first upload
-        if ((req.options || {}).sizing === "flux3" && !String(req.prompt || "").trim()) throw new Error(`WaveSpeed ${model} needs a prompt: say what to make or change.`);
+        if (["flux3", "flux31"].includes((req.options || {}).sizing) && !String(req.prompt || "").trim()) throw new Error(`WaveSpeed ${model} needs a prompt: say what to make or change.`);
         req = await fitPictures(req, ctx, model);
         const sent = {};
         const input = await inputFor(req, ctx, sent);

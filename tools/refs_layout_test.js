@@ -1552,7 +1552,8 @@ async function main() {
                 let editMax;
                 // FLUX 3.1 (flux3.js maskGoes) and Nano Banana 3 (gemini.js interactionsLayout): an edit's mask costs a
                 // picture (FLUX 9 with it, 10 without; Nano Banana 3 13 and 14); a text run sends none
-                const maskless = name === "flux3_1/bfl" || name === "nano_banana_3/gemini";
+                // (the same on FLUX 3.1's other hosts that take the mask: Comfy Router, OpenRouter's passthrough)
+                const maskless = name.startsWith("flux3_1/") || name === "nano_banana_3/gemini";
                 try { editMax = p.layout(maskless ? { ...e0, mask: null } : { ...e0 }).max; } catch (err) { editMax = `threw: ${err.message}`; }
                 if (editMax !== own) bad.push(`the text route's max is ${own}, the edit layout's ${editMax}`);
             }

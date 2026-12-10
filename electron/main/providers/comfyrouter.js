@@ -28,7 +28,11 @@
 //   bfl/*        FLUX.2: prompt, input_image .. input_image_9 (base64), width, height; FLUX.1 Fill: image, mask
 //                (base64, white = repaint) -> result.sample (a URL on Comfy storage). FLUX 3 Image (bfl/flux-3-image):
 //                BFL's own body (flux3.js: prompt, images [base64], aspect_ratio, resolution, safety_tolerance,
-//                grounding; no seed), the box rows in the prompt as on BFL's API -> result.sample, result.prompt
+//                grounding; no seed), the box rows in the prompt as on BFL's API -> result.sample, result.prompt.
+//                FLUX 3.1 Image (bfl/flux-3.1-image, item 81): BFL's 3.1 body the same way (flux3.js's 3.1 branch: the
+//                mask black and white beside at most nine pictures, bounding_boxes, mode, grounding auto / force / off,
+//                output_format png; tools/refs/comfyrouter/bfl_flux-3.1-image.json). The Router requires `resolution`
+//                and refuses "auto" / "match_first_image" there with a 400; flux3.js always sends a tier (1k / 2k / 4k)
 //   byteplus/*   Seedream: prompt, image [data URLs], size "WxH", watermark false, response_format b64_json
 //                -> data[0].b64_json
 //   qwen/*       Qwen Image 3.0: input.messages[0].content [{ image }, .., { text }], parameters { size "W*H" ..}
@@ -65,8 +69,17 @@ const ark = require("./ark");
 const flux3 = require("./flux3");
 const ideogram46 = require("./ideogram46");
 
-/** The FLUX 3 Image model part on the Router (bfl/flux-3-image): flux3.js builds its body and reads its shape. */
-const FLUX3_MODEL = "flux-3-image";
+/** The FLUX 3 and 3.1 Image model parts on the Router (bfl/flux-3-image, bfl/flux-3.1-image): flux3.js builds their body and reads their shape. */
+const FLUX3_MODELS = new Set(["flux-3-image", "flux-3.1-image"]);
+/**
+ * FLUX 3.1's bounding_boxes as the Router's schema takes them: its BFLFlux31BoundingBox types bbox, src_bbox and
+ * tgt_bbox as arrays, not nullable, and the Router validates before it forwards; a removed object's `tgt_bbox: null`
+ * (BFL's own docs) is left out instead, read as the same (no target; not run live). Other fields stay as flux3.js built them.
+ */
+function routerBoxes(body) {
+    if (body && Array.isArray(body.bounding_boxes)) body.bounding_boxes = body.bounding_boxes.map((b) => Object.fromEntries(Object.entries(b).filter(([, v]) => v !== null)));
+    return body;
+}
 /** The Krea 3 model part on the Router (krea/krea-3), the one Krea model with an input picture, and its upload route. */
 const KREA3 = "krea-3";
 const KREA_ASSETS = "/proxy/krea/assets";
@@ -532,9 +545,10 @@ const DIALECTS = {
 
     bfl: {
         body(req, o, pics, model, ctx) {
-            // FLUX 3 Image: the Router takes BFL's own schema (tools/refs/comfyrouter/bfl_flux-3-image.json), so the body
-            // is the one bfl.js sends, pictures and their rules included (a promise; run() awaits every body)
-            if (model === FLUX3_MODEL) return flux3.body(req, `bfl/${model}`, ctx);
+            // FLUX 3 and 3.1 Image: the Router takes BFL's own schemas (tools/refs/comfyrouter/bfl_flux-3-image.json,
+            // bfl_flux-3.1-image.json), so the body is the one bfl.js sends, pictures, the 3.1 mask and its rules
+            // included (a promise; run() awaits every body)
+            if (FLUX3_MODELS.has(model)) return flux3.body(req, `bfl/${model}`, ctx).then(routerBoxes);
             const p = req.params || {};
             const body = { prompt: String(req.prompt || ""), output_format: "png" };
             if (req.seed != null && !p.random_seed) body.seed = req.seed >>> 0;
@@ -556,7 +570,7 @@ const DIALECTS = {
             return body;
         },
         layout(req, o, model) {
-            if (model === FLUX3_MODEL) return req.kind === "text" ? flux3.textLayout(req) : flux3.layout(req);
+            if (FLUX3_MODELS.has(model)) return req.kind === "text" ? flux3.textLayout(req) : flux3.layout(req);
             if (model === "flux-pro-1.0-fill") {
                 if (req.kind === "text") return layoutOf({ drops: "FLUX.1 Fill takes no reference images" });
                 return layoutOf({ seq: [["crop", "image"]], own: req.mask && req.mask.length ? [["mask", "mask"]] : [], max: picturesMax(o), drops: "FLUX.1 Fill takes no reference images" });
@@ -568,7 +582,7 @@ const DIALECTS = {
             if (!r.sample) return { refused: j.status || null };
             // FLUX 3 is sent no seed: one the answer names is reported, else none (null, not the editor's); its shape
             // goes to the stitch (fit "stretch" when a preset went) and the prompt as the model expanded it to the log
-            if (splitModel(String(req.model || ""))[1] === FLUX3_MODEL) {
+            if (FLUX3_MODELS.has(splitModel(String(req.model || ""))[1])) {
                 const seed = r.seed != null && Number.isFinite(Number(r.seed)) ? Number(r.seed) : null;
                 return { url: r.sample, seed, info: { ...flux3.infoOf(req), expanded_prompt: typeof r.prompt === "string" ? r.prompt : null, duration: r.duration != null ? Number(r.duration) : null } };
             }
@@ -1033,9 +1047,9 @@ async function run(req, ctx, kind) {
     if (kind === "text" && req.references.length && textLayoutOf(d, req, o, model).drops) req = { ...req, references: [], original: 0 };
     if (kind === "text" && !String(req.prompt || "").trim()) throw new Error(`Comfy Router ${modelId}: a new image needs a prompt.`);
     if (kind !== "text" && !req.image) throw new Error(`Comfy Router ${modelId}: no picture to ${kind === "upscale" ? "upscale" : "edit"}.`);
-    // FLUX 3 Image builds and checks its own pictures (flux3.js: scaled into 16 MP, JPEG past 20 MB of base64); the
+    // FLUX 3 and 3.1 Image build and check their own pictures (flux3.js: scaled into 16 MP, JPEG past 20 MB of base64); the
     // Router's rules for the raw layers would refuse what it sends, so only the total of what goes is checked here
-    const ownPictures = prov === "bfl" && model === FLUX3_MODEL;
+    const ownPictures = prov === "bfl" && FLUX3_MODELS.has(model);
     const pics = kind === "upscale" || ownPictures ? [] : await picturesFor(req, o, ctx, modelId);
     if (kind === "upscale" && req.image.length > PICTURE_BYTES_MAX) throw new Error(`Comfy Router ${modelId}: the picture is ${(req.image.length / 1024 / 1024).toFixed(1)} MB, more than the 25 MB the Router takes; upscale a smaller selection.`);
     const body = await d.body(req, o, pics, model, ctx);

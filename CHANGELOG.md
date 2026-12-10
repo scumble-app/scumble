@@ -10,6 +10,11 @@ the section for its version; `docs/` and the commit history hold the technical d
   beside it; the answer comes back at the crop's size. Generate new makes the picture at
   the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
   Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
+- **FLUX 3.1 Image on Comfy Router, OpenRouter, WaveSpeedAI and Oxen.ai**, beside Black Forest Labs' own API. Each
+  sends the selection's mask in black and white where the host takes one (*Send the mask*, on by default; nine pictures
+  beside it, ten without), the Mode row, the boxes (as a field on Comfy Router, OpenRouter and WaveSpeedAI, in the
+  prompt on Oxen.ai), and Safety tolerance and Grounding where the host takes them. WaveSpeedAI asks for the size tier
+  of the selection's own size, so a large selection still comes back at 4K from a 4 MP crop. Not run yet.
 - **Ideogram 4.6 Dev on your own ComfyUI** (0.48 or newer), two recipes from Comfy's templates: *Ideogram 4.6 Dev*
   makes new pictures with Generate new, *Ideogram 4.6 Dev Edit* renders the crop again from an instruction with up to
   three more pictures (named image 2 to 4 in the prompt) and puts back every pixel the edit did not change. A *Magic
