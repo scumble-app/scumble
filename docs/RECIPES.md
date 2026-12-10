@@ -1893,6 +1893,19 @@ and Grounding (off) only where it does. None of them ran live. Tested in plain N
   an edit. One difference to BFL's body: the Router's `BFLFlux31BoundingBox` types `tgt_bbox` as an array, not
   nullable, so a Remove box goes without `tgt_bbox` instead of `tgt_bbox: null` (`routerBoxes`; read as the same, not
   run live). The answer is `result.sample` as for FLUX 3.
+- **OpenRouter** (`openrouter`, `black-forest-labs/flux-3-1-image`, one host: Black Forest Labs): `POST /api/v1/images`
+  with `resolution` (1K / 2K / 4K by the crop's area, of the endpoint's six tiers), `aspect_ratio`, `quality`,
+  `output_format` png, `n` 1, `input_references` (the crop, then the references) and the passthrough
+  `provider.options["black-forest-labs"]` with `safety_tolerance`, `grounding` (off / auto / force), `mask` and
+  `bounding_boxes` (the endpoint's `allowed_passthrough_parameters`). The mask is plain base64 of the black-and-white
+  mask (BFL's field takes a URL or base64), on an edit while *Send the mask* is on, and is no picture of
+  `input_references` (the layout names it `provider.options.black-forest-labs.mask`); nine pictures beside it
+  (`options.max_with_mask`), ten without. The boxes are BFL's own rows (`options.box_field: "bfl"`, with `tgt_bbox:
+  null` for a removal, as on BFL's API). OpenRouter's aspect list has no `match_first_image`, and 3.1's `auto` picks
+  the shape from the prompt, so an edit always sends a preset (`options.edit_aspect: "preset"`): the crop is widened
+  to one of the 15 (`limits.aspects`) and the answer is stretched onto it (`info.fit`). Mode goes as `quality`
+  (`options.quality_from`: quality = high, fast = low), read from the price list's low / high names: an assumption.
+  No seed.
 
 ### Nano Banana 3
 

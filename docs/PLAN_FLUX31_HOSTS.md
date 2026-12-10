@@ -110,3 +110,11 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   `routerBoxes` leaves null fields out of each box (a Remove box goes with `from` and `src_bbox` only; that BFL reads it
   as a removal is an assumption, not run live). The comfyrouter gates list `flux3_1`; the text-layout check compares
   against the edit's cap without the mask (nine beside the mask, ten for a new image).
+- **F2 OpenRouter.** As planned, in `openrouter.js`: a passthrough key may be built from the request instead of a row
+  (`BUILT`: `mask`, `bounding_boxes`; `builtOf`), `grounding` joins the checked passthrough rows, `max_with_mask`,
+  `quality_from` and `edit_aspect: "preset"` are new options; `boxes.js` takes `options.box_field` ("bfl" here, the
+  default for `schema: "flux31"`). **Differs from the plan:** the mask goes as plain base64, not a data URI (BFL's
+  field says "an http(s) URL or a base64 string", and OpenRouter forwards the passthrough unread); every edit sends a
+  preset aspect (the endpoint lists no `match_first_image`, and `auto` follows the prompt, not image 1), so the crop is
+  widened to the 15 presets as on FLUX 3's OpenRouter variant. The Mode -> quality mapping is an assumption in the
+  note. `tools/openrouter_test.js` lists `flux3_1` and lets the Mode and Send the mask rows stand outside `accepts`.

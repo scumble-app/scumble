@@ -4,7 +4,7 @@
   "name": "FLUX 3.1 Image",
   "family": "Black Forest Labs",
   "refs": { "name": "image {n}" },
-  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02. Also on Comfy Router.",
+  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02. Also on OpenRouter. Also on Comfy Router.",
   "default": "bfl",
   "providers": {
     "bfl": {
@@ -43,6 +43,81 @@
         }
       ],
       "note": "Edit of the crop with its mask: the crop is image 1, the mask says where to repaint, then the Original and the reference layers (image 2 ..), nine pictures at most with the mask, ten without it, each at least 256 px a side. The answer takes the crop's shape (match_first_image); the size is a tier picked from the crop (1k about 1 MP, 2k about 4 MP, 4k about 16 MP). Mode fast is quicker, quality is the full model. There is no seed, so two runs differ, and the model expands the prompt itself. Grounding lets it search the web and images for the prompt before it renders (auto: when it thinks it helps, force: always, off: never). The Boxes switch under the prompt sends the document's boxes in FLUX 3.1's own bounding_boxes field, and the prompt names each as <id>. Grounding is off by default, as the API's. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02.",
+      "text": {
+        "sizes": [1024, 2048, 4096],
+        "refs": {},
+        "settings": [
+          {
+            "index": 1,
+            "key": "mode",
+            "label": "Mode",
+            "spec": [["quality", "fast"], { "default": "quality" }]
+          },
+          {
+            "index": 2,
+            "key": "safety_tolerance",
+            "label": "Safety tolerance",
+            "spec": ["INT", { "default": 2, "min": 0, "max": 4 }]
+          },
+          {
+            "index": 3,
+            "key": "grounding",
+            "label": "Grounding (web and image search)",
+            "spec": [["off", "auto", "force"], { "default": "off" }]
+          }
+        ]
+      }
+    },
+    "openrouter": {
+      "model": "black-forest-labs/flux-3-1-image",
+      "input": "edit",
+      "fixed": { "output_format": "png" },
+      "options": {
+        "accepts": ["resolution", "aspect_ratio", "quality", "output_format", "n"],
+        "ratios": ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21"],
+        "tiers": { "1K": 1024, "2K": 2048, "4K": 4096 },
+        "tier_unit": "area",
+        "max_images": 10,
+        "max_with_mask": 9,
+        "prompt": "as_written",
+        "edit_aspect": "preset",
+        "quality_from": { "quality": "high", "fast": "low" },
+        "passthrough": { "black-forest-labs": ["safety_tolerance", "grounding", "mask", "bounding_boxes"] },
+        "min_side": 256,
+        "max_pixels": 16777216,
+        "boxes": "flux3",
+        "box_field": "bfl"
+      },
+      "limits": {
+        "aspects": ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21"]
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "mode",
+          "label": "Mode",
+          "spec": [["quality", "fast"], { "default": "quality" }]
+        },
+        {
+          "index": 2,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": ["BOOLEAN", { "default": true }]
+        },
+        {
+          "index": 3,
+          "key": "safety_tolerance",
+          "label": "Safety tolerance",
+          "spec": ["INT", { "default": 2, "min": 0, "max": 4 }]
+        },
+        {
+          "index": 4,
+          "key": "grounding",
+          "label": "Grounding (web and image search)",
+          "spec": [["off", "auto", "force"], { "default": "off" }]
+        }
+      ],
+      "note": "Runs on OpenRouter (one key for many models); the adapter has run against the live API with GPT Image 2.5, this model not yet (written from OpenRouter's endpoint list for black-forest-labs/flux-3-1-image, 2026-12-10; not run against the live API yet). The pictures go inline in the request to OpenRouter, which passes them to Black Forest Labs, its only host. Edit of the crop with its mask: the crop is image 1, then the Original and the reference layers (image 2 ..), nine pictures at most with the mask, ten without it, each 256 px a side to 16.8 MP (a smaller or larger reference layer is scaled). The mask (black and white) goes in Black Forest Labs' own mask field through OpenRouter's passthrough, not as a picture, and says where to repaint. OpenRouter's list has no match_first_image, so the crop is widened to one of the model's 15 aspect presets and sent as that shape; the size is a tier picked from the crop's area (1K about 1 MP, 2K about 4 MP, 4K about 16 MP). Mode goes as OpenRouter's quality: fast as low, quality as high (read from OpenRouter's price list, which names low and high; an assumption, not confirmed by a run). The prompt goes as written. There is no seed, so two runs differ. Grounding lets the model search the web and images for the prompt before it renders (auto: when it thinks it helps, force: always, off: never); off by default. The Boxes switch under the prompt sends the document's boxes in FLUX 3.1's own bounding_boxes field (through the passthrough), and the prompt names each as <id>. Price per picture (2026-12-10): low $0.0075 at 1K to $0.055 at 4K, high $0.015 to $0.14.",
       "text": {
         "sizes": [1024, 2048, 4096],
         "refs": {},

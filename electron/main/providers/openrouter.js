@@ -39,6 +39,20 @@
 //               GPT Image 2.6's OpenAI endpoint takes this way; thinking_mode, fast / high, Krea K3 Edit's)
 //   min_side, max_pixels   each picture's size: a reference layer outside is scaled into them (ctx.resizePng), the
 //               crop is refused
+// FLUX 3.1 Image's options (docs/PLAN_FLUX31_HOSTS.md F2; black-forest-labs/flux-3-1-image's endpoint list, read
+// 2026-12-10: `allowed_passthrough_parameters` safety_tolerance, grounding, version, bounding_boxes, mask):
+//   passthrough "mask"    the selection's mask goes as provider.options[<slug>].mask: plain base64 (BFL's field takes
+//               "an http(s) URL or a base64 string"), black and white (flux3.js hardMaskPng), on an edit while the
+//               *Send the mask* row (`use_mask`) is not off; never a picture of input_references
+//   passthrough "bounding_boxes"   the document's boxes in BFL's 3.1 shape (`box_field: "bfl"`, boxes.js rowsFlux31,
+//               set on req.boundingBoxes by index.js); the prompt keeps the caption's sentences
+//   passthrough "grounding"   the Grounding row: off / auto / force (a switch from an agent: on = auto)
+//   max_with_mask   the picture cap while the mask goes (FLUX 3.1: nine, the crop included)
+//   quality_from   { <mode value>: <quality value> }: the Mode row (`mode`) sent as OpenRouter's `quality` (FLUX 3.1:
+//               quality -> "high", fast -> "low"; OpenRouter's prices name low and high, read as BFL's two modes)
+//   edit_aspect "preset": an edit always sends a preset (the one the crop was widened to, `limits.aspects`, else the
+//               nearest) and info.fit "stretch": FLUX 3.1's "auto" picks the shape from the prompt, and OpenRouter's
+//               list has no match_first_image
 // The seed reported is the one sent: none (null) where `accepts` has no seed.
 // Settings rows pass through by key when `accepts` has the key; "auto", empty values and random_seed are not
 // sent. `fixed` (output_format "png" for FLUX) passes the same way.
@@ -56,6 +70,7 @@
 
 const { sleep: realSleep, closestAspect, editAspect, seedOf, fetchImage } = require("./util");
 const { layoutOf, refRoles, instruction } = require("./refs");
+const flux3 = require("./flux3");         // FLUX 3.1's mask (hardMaskPng) and its switch rows
 const ark = require("./ark");             // _layerPostInit: a split's one request outlasts undici's 300 s
 const split = require("./layersplit");   // a split's ask and its answer's order (kind "layers")
 
@@ -82,7 +97,18 @@ const PASSTHROUGH = {
     // Krea 3's planning effort (K3 Edit's endpoint lists it in allowed_passthrough_parameters, read 2026-11-09; its price
     // list names a high-thinking surcharge and no ultra)
     thinking_mode: (v) => { const s = String(v == null ? "" : v).toLowerCase(); return ["fast", "high"].includes(s) ? s : undefined; },
+    // FLUX 3.1's grounding (black-forest-labs/flux-3-1-image lists it): off / auto / force; a switch reads on = auto
+    grounding: (v) => {
+        if (v === "" || v == null) return undefined;
+        const s = String(v).trim().toLowerCase();
+        if (["off", "auto", "force"].includes(s)) return s;
+        if (v === true || /^(true|1|yes|on)$/.test(s)) return "auto";
+        if (v === false || /^(false|0|no)$/.test(s)) return "off";
+        throw new Error(`OpenRouter: Grounding is auto, force or off, not "${String(v).slice(0, 40)}". Nothing was sent.`);
+    },
 };
+/** Passthrough keys whose value is built from the request, not a settings row (FLUX 3.1: the mask and the boxes). */
+const BUILT = new Set(["mask", "bounding_boxes"]);
 /** tier_unit "area": a size up to this much over a tier's area still takes it. */
 const AREA_SLACK = 1.15;
 
@@ -247,12 +273,13 @@ async function picturesFor(req, o, ctx, model) {
     const pics = text ? [] : [{ what: split ? "picture" : "crop", bytes: Buffer.from(req.image), mime: "image/png", jpeg: true }];
     if (req.kind === "fill" && req.mask) pics.push({ what: "mask", bytes: Buffer.from(req.mask), mime: "image/png", jpeg: false });
     req.references.forEach((r, i) => pics.push({ what: `reference ${i + 1}`, bytes: Buffer.from(r), mime: "image/png", jpeg: true }));
-    const max = +o.max_images > 0 ? +o.max_images : 16;
+    const max = capOf(req, o);
     if (pics.length > max) {
         // index.js refuses first (refs.checkPictures, in the same words for a text run); this stays the safety net
         if (text) throw new Error(`OpenRouter ${model} takes at most ${max} reference picture${max === 1 ? "" : "s"} for a new image; this run has ${pics.length}: hide reference layers.`);
         const parts = [`the crop`, ...(pics.some((p) => p.what === "mask") ? ["the mask"] : []), `${req.references.length} reference${req.references.length === 1 ? "" : "s"}`];
-        throw new Error(`OpenRouter ${model} takes at most ${max} picture${max === 1 ? "" : "s"}; this run has ${pics.length} (${parts.join(", ")}): turn Original off or hide reference layers.`);
+        const withMask = maskGoes(req);
+        throw new Error(`OpenRouter ${model} takes at most ${max} picture${max === 1 ? "" : "s"}${withMask ? " with the mask" : ""}; this run has ${pics.length} (${parts.join(", ")}): turn Original off or hide reference layers${withMask ? ", or turn Send the mask off" : ""}.`);
     }
     await sizeRules(pics, o, ctx, model);
     if (+o.max_ratio > 0) {
@@ -317,12 +344,38 @@ async function sizeRules(pics, o, ctx, model, label = "OpenRouter") {
     }
 }
 
+/** The slug whose passthrough lists the mask (FLUX 3.1: "black-forest-labs"), or null. */
+function maskSlug(o) {
+    const pt = o && o.passthrough && typeof o.passthrough === "object" && !Array.isArray(o.passthrough) ? o.passthrough : {};
+    const hit = Object.entries(pt).find(([slug, keys]) => /^[a-z0-9][a-z0-9-]*$/.test(slug) && Array.isArray(keys) && keys.includes("mask"));
+    return hit ? hit[0] : null;
+}
+
+/**
+ * Whether an edit sends its mask in the passthrough (FLUX 3.1): the variant's passthrough lists "mask", the run has one
+ * (never a text run), and the *Send the mask* row is not off. Throws on a row that is no switch.
+ */
+function maskGoes(req) {
+    const o = req.options || {};
+    if (req.kind === "text" || !req.mask || !req.mask.length || !maskSlug(o)) return false;
+    const v = (req.params || {}).use_mask;
+    return v === "" || v == null ? true : flux3.switchOf(v, "Send the mask", req);
+}
+
+/** The pictures a run may carry: max_images (16 without), `max_with_mask` while the mask goes in the passthrough. */
+function capOf(req, o) {
+    const max = +o.max_images > 0 ? +o.max_images : 16;
+    return maskGoes(req) && +o.max_with_mask > 0 ? Math.min(max, +o.max_with_mask) : max;
+}
+
 /** Where picturesFor above puts each picture: input_references holds the crop, the mask (a fill), the references. */
 function layout(req) {
     const o = req.options || {};
     const at = (k) => `input_references[${k}]`;
     const first = req.kind === "fill" && req.mask ? [["crop", at(0)], ["mask", at(1)]] : [["crop", at(0)]];
-    return layoutOf({ seq: [...first, ...refRoles(req).map(([role, i]) => [role, at(first.length + i), i])], max: +o.max_images > 0 ? +o.max_images : 16 });
+    // FLUX 3.1: the mask in the host's passthrough, a field of its own (no picture number)
+    const own = maskGoes(req) ? [["mask", `provider.options.${maskSlug(o)}.mask`]] : [];
+    return layoutOf({ seq: [...first, ...refRoles(req).map(([role, i]) => [role, at(first.length + i), i])], own, max: capOf(req, o) });
 }
 
 /**
@@ -358,8 +411,16 @@ function tierByArea(w, h, tiers) {
     return rows[rows.length - 1][0];
 }
 
-/** Whether an edit sends the preset its crop was widened to (`options.edit_aspect`): "preset_or_auto" or "preset_or_none". */
-const presetEdit = (o) => o.edit_aspect === "preset_or_auto" || o.edit_aspect === "preset_or_none";
+/** Whether an edit sends the preset its crop was widened to (`options.edit_aspect`): "preset_or_auto", "preset_or_none" or "preset". */
+const presetEdit = (o) => o.edit_aspect === "preset_or_auto" || o.edit_aspect === "preset_or_none" || o.edit_aspect === "preset";
+
+/** edit_aspect "preset": the preset the crop was widened to when it is within reach, else the nearest; never "auto". */
+function presetOf(req, o) {
+    const a = editAspect(req, o).aspect;
+    if (a !== "auto") return a;
+    const ratios = Array.isArray(o.ratios) ? o.ratios.filter((r) => r && r !== "auto") : [];
+    return ratios.length ? closestAspect(Math.max(1, +req.width || 1024), Math.max(1, +req.height || 1024), ratios) : null;
+}
 
 /** The aspect_ratio of a text run: the asked one when it is a preset, else the closest preset. */
 function aspectFor(req, o) {
@@ -380,8 +441,19 @@ function promptFor(req, lay) {
     return instruction(req, lay || (req.kind === "text" ? module.exports.textLayout(req) : module.exports.layout(req)), req.prompt);
 }
 
-/** The JSON body of one request; `pics` are the pictures of the run (a text run's references, if any), `ignore` the hosts left out. */
-function bodyFor(req, pics, ignore) {
+/**
+ * The passthrough values built from the request (FLUX 3.1), or {}: `mask` (plain base64 of the black-and-white mask)
+ * when maskGoes, `bounding_boxes` when index.js put the boxes' field rows on the request. `ctx` decodes the mask.
+ */
+function builtOf(req, ctx) {
+    const out = {};
+    if (maskGoes(req)) out.mask = Buffer.from(flux3.hardMaskPng(req.mask, ctx)).toString("base64");
+    if (Array.isArray(req.boundingBoxes) && req.boundingBoxes.length) out.bounding_boxes = req.boundingBoxes;
+    return out;
+}
+
+/** The JSON body of one request; `pics` are the pictures of the run (a text run's references, if any), `ignore` the hosts left out, `built` builtOf's values. */
+function bodyFor(req, pics, ignore, built = {}) {
     const o = req.options || {};
     const p = req.params || {};
     const accepts = new Set(Array.isArray(o.accepts) ? o.accepts : []);
@@ -389,6 +461,12 @@ function bodyFor(req, pics, ignore) {
     for (const [k, v] of [...Object.entries(p)]) {
         if (!PARAMS.includes(k) || !accepts.has(k) || v === "" || v == null || String(v).toLowerCase() === "auto") continue;
         body[k] = v;
+    }
+    // FLUX 3.1's Mode row as OpenRouter's quality (quality_from); a value the map lacks is refused before sending
+    if (o.quality_from && typeof o.quality_from === "object" && accepts.has("quality") && p.mode !== "" && p.mode != null) {
+        const m = String(p.mode).trim().toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(o.quality_from, m)) throw new Error(`OpenRouter ${body.model}: Mode is ${Object.keys(o.quality_from).join(" or ")}, not "${String(p.mode).slice(0, 40)}". Nothing was sent.`);
+        body.quality = String(o.quality_from[m]);
     }
     // only PNG and WebP carry an alpha channel
     if (String(body.background || "").toLowerCase() === "transparent" && body.output_format && !/^(png|webp)$/i.test(body.output_format)) body.output_format = "png";
@@ -402,9 +480,9 @@ function bodyFor(req, pics, ignore) {
         if (a) body.aspect_ratio = a;
     }
     if (req.kind !== "text" && presetEdit(o) && accepts.has("aspect_ratio") && body.aspect_ratio == null) {
-        const a = editAspect(req, o).aspect;
+        const a = o.edit_aspect === "preset" ? presetOf(req, o) : editAspect(req, o).aspect;
         // "preset_or_none": a model whose list has no "auto" (OpenRouter refuses an unlisted value) gets no aspect instead
-        if (a !== "auto" || o.edit_aspect === "preset_or_auto") body.aspect_ratio = a;
+        if (a && (a !== "auto" || o.edit_aspect === "preset_or_auto")) body.aspect_ratio = a;
     }
     // options.seed_max: the model's largest seed (Seedream refuses one above 2147483647); the editor's runs to 2^32 - 1
     if (accepts.has("seed") && req.seed != null && !p.random_seed) body.seed = +o.seed_max > 0 ? seedOf(req, +o.seed_max) : Number(req.seed) >>> 0;
@@ -414,7 +492,7 @@ function bodyFor(req, pics, ignore) {
     if (ignore && ignore.length) provider.ignore = [...ignore];
     const only = o.only_for && body.resolution != null ? o.only_for[body.resolution] : null;
     if (Array.isArray(only) && only.length) provider.only = only.map(String);
-    const pass = passthrough(o, p);
+    const pass = passthrough(o, p, built);
     if (pass) provider.options = pass;
     if (Object.keys(provider).length) body.provider = provider;
     return body;
@@ -451,14 +529,18 @@ async function post(ctx, body, init = {}) {
     return r;
 }
 
-/** provider.options from `options.passthrough` and the settings rows, or null: { <slug>: { key: value } }. */
-function passthrough(o, p) {
+/** provider.options from `options.passthrough` and the settings rows (BUILT keys from `built`), or null: { <slug>: { key: value } }. */
+function passthrough(o, p, built = {}) {
     if (!o.passthrough || typeof o.passthrough !== "object" || Array.isArray(o.passthrough)) return null;
     const out = {};
     for (const [slug, keys] of Object.entries(o.passthrough)) {
         // a recipe is not trusted: a host slug ("black-forest-labs"), never "__proto__" or the like
         if (!Array.isArray(keys) || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) continue;
         for (const k of keys) {
+            if (BUILT.has(k)) {
+                if (built && built[k] !== undefined) (out[slug] || (out[slug] = {}))[k] = built[k];
+                continue;
+            }
             const check = Object.prototype.hasOwnProperty.call(PASSTHROUGH, k) ? PASSTHROUGH[k] : null;
             const v = check ? check(p[k]) : undefined;
             if (v === undefined) continue;
@@ -484,7 +566,7 @@ async function run(req, ctx) {
     // a text run's pictures are its references (none without: then the body is the text-to-image one as before)
     const pics = await picturesFor(req, o, ctx, model);
     const ignore = await chinaHosts(ctx);
-    const body = bodyFor(req, pics, ignore);
+    const body = bodyFor(req, pics, ignore, builtOf(req, ctx));
     const r = await post(ctx, body);
     if (!r.ok) throw new Error(`OpenRouter ${model}: ${await failure(r, ctx.key)}${r.waitSeconds ? `; try again in ${r.waitSeconds} s` : ""}`);
     const j = (await r.json()) || {};
@@ -502,6 +584,7 @@ async function run(req, ctx) {
             // edit_aspect: the stitch stretches an answer in the preset's shape onto the crop
             ...(req.kind !== "text" && presetEdit(o) && body.aspect_ratio && body.aspect_ratio !== "auto" ? { fit: "stretch" } : {}),
             pictures: pics.map((x) => `${x.what} ${x.mime === "image/jpeg" ? "jpeg" : "png"}`),
+            ...(maskGoes(req) ? { mask: "passthrough" } : {}),
             cost: usage.cost != null ? usage.cost : null,
         },
     };
@@ -654,6 +737,8 @@ module.exports = {
     _tierByArea: tierByArea,
     _aspect: aspectFor,
     _editAspect: editAspect,
+    _maskGoes: maskGoes,
+    _built: builtOf,
     _failure: failure,
     _resetHosts: () => chinaCache.clear(),
     CHINA_HOSTS,

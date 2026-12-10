@@ -310,9 +310,141 @@ async function comfyRouter() {
     });
 }
 
+// ---- 2. OpenRouter ----------------------------------------------------------------------------------------------------
+
+const openrouter = require(path.join(PROV, "openrouter.js"));
+const OKEY = "sk-or-v1-" + "0123456789abcdef".repeat(4);   // the shape of an OpenRouter key; never a real one
+// black-forest-labs/flux-3-1-image's endpoint (GET /api/v1/images/models/black-forest-labs/flux-3-1-image/endpoints, 2026-12-10)
+const OR_PARAMS = { resolution: ["1K", "1.5K", "2K", "2.5K", "3.5K", "4K"], aspect_ratio: ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21", "auto"], output_format: ["jpeg", "png"], quality: ["low", "high"] };
+const OR_PASS = ["safety_tolerance", "grounding", "version", "bounding_boxes", "mask"];
+/** Problems of an OpenRouter body against the endpoint's list. */
+function orProblems(body) {
+    const out = [];
+    for (const [k, v] of Object.entries(body)) {
+        if (["model", "prompt", "provider", "input_references"].includes(k)) continue;
+        if (k === "n") { if (v !== 1) out.push(`n ${v}`); continue; }
+        if (!OR_PARAMS[k]) out.push(`unknown field ${k}`);
+        else if (!OR_PARAMS[k].includes(v)) out.push(`${k} ${short(v)} not in the list`);
+    }
+    if (body.model !== "black-forest-labs/flux-3-1-image") out.push(`model ${body.model}`);
+    const refs = body.input_references || [];
+    const opts = (body.provider && body.provider.options) || {};
+    for (const slug of Object.keys(opts)) if (slug !== "black-forest-labs") out.push(`passthrough to ${slug}`);
+    const bfl = opts["black-forest-labs"] || {};
+    for (const k of Object.keys(bfl)) if (!OR_PASS.includes(k)) out.push(`passthrough ${k} not allowed`);
+    if (refs.length > ("mask" in bfl ? 9 : 10)) out.push(`${refs.length} pictures${"mask" in bfl ? " beside the mask" : ""}`);
+    if ("grounding" in bfl && !["off", "auto", "force"].includes(bfl.grounding)) out.push(`grounding ${bfl.grounding}`);
+    if ("safety_tolerance" in bfl && !(Number.isInteger(bfl.safety_tolerance) && bfl.safety_tolerance >= 0 && bfl.safety_tolerance <= 4)) out.push(`safety ${bfl.safety_tolerance}`);
+    if ("mask" in bfl && !/^[A-Za-z0-9+/]+=*$/.test(bfl.mask)) out.push("the mask is not plain base64");
+    return out;
+}
+function fakeOpenRouter() {
+    const calls = [], images = [];
+    async function fetch(url, init = {}) {
+        const method = String(init.method || "GET").toUpperCase();
+        calls.push(`${method} ${url}`);
+        const u = new URL(String(url));
+        if (u.origin !== "https://openrouter.ai") return json(404, { error: { code: 404, message: "not played" } });
+        if (u.pathname === "/api/v1/providers" && method === "GET") return json(200, { data: [{ slug: "black-forest-labs", headquarters: "DE", datacenters: ["DE"] }, { slug: "alibaba", headquarters: "CN", datacenters: ["CN"] }] });
+        if (u.pathname === "/api/v1/images" && method === "POST") {
+            images.push(JSON.parse(init.body));
+            return json(200, { created: 1, data: [{ b64_json: RESULT.toString("base64"), media_type: "image/png" }], usage: { cost: 0.03 } });
+        }
+        return json(404, { error: { code: 404, message: "no route " + u.pathname } });
+    }
+    return { fetch, calls, images };
+}
+async function runOpenRouter(req) {
+    const s = fakeOpenRouter();
+    const ctx = { key: OKEY, fetch: s.fetch, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, resizePng, log: () => {}, sleep: async () => {} };
+    let out = null, err = null;
+    try { out = await (req.kind === "text" ? openrouter.generate(req, ctx) : openrouter.edit(req, ctx)); } catch (e) { err = String((e && e.message) || e); ERRORS.push(err); }
+    const body = s.images[0] || {};
+    const pass = (body.provider && body.provider.options && body.provider.options["black-forest-labs"]) || {};
+    return { s, out, err, body, pass, refs: (body.input_references || []).map((r) => Buffer.from(String(r.image_url.url).replace(/^data:image\/png;base64,/, ""), "base64")) };
+}
+
+async function openRouter() {
+    const V = R.providers.openrouter;
+    const e = (extra) => editReq(V, "openrouter", { cropAspect: "4:3", ...extra });
+    const t = (extra) => textReq(V, "openrouter", extra);
+    await section("2a. OpenRouter: the variant", async () => {
+        check("an openrouter variant on black-forest-labs/flux-3-1-image, an edit route (a fill would send the mask as a picture), before comfyrouter", V && V.model === "black-forest-labs/flux-3-1-image" && V.input === "edit" && R.providerIds.indexOf("openrouter") > 0 && R.providerIds.indexOf("openrouter") < R.providerIds.indexOf("comfyrouter"), short(V && { model: V.model, ids: R.providerIds }));
+        const o = V.options;
+        check("options: the endpoint's accepted keys only, its 15 presets, 1K / 2K / 4K by area, 10 pictures (9 with the mask), the passthrough of safety, grounding, mask and boxes to black-forest-labs",
+            eq(o.accepts, ["resolution", "aspect_ratio", "quality", "output_format", "n"]) && o.accepts.every((k) => k === "n" || OR_PARAMS[k]) && eq(o.ratios, OR_PARAMS.aspect_ratio.filter((a) => a !== "auto")) && eq(o.tiers, { "1K": 1024, "2K": 2048, "4K": 4096 }) && o.tier_unit === "area"
+            && o.max_images === 10 && o.max_with_mask === 9 && eq(o.passthrough, { "black-forest-labs": ["safety_tolerance", "grounding", "mask", "bounding_boxes"] }) && o.passthrough["black-forest-labs"].every((k) => OR_PASS.includes(k)) && o.boxes === "flux3" && o.box_field === "bfl" && eq(V.fixed, { output_format: "png" }), short(o));
+        check("the rows as BFL's own variant (Mode, Send the mask, Safety, Grounding), the crop widened to the 15 presets", eq(V.settings, BFL.settings) && eq(V.text.settings, BFL.text.settings) && eq(V.limits.aspects, o.ratios), short(V.limits));
+        check("the note: OpenRouter's opening, this model not run live, the mode mapping marked as an assumption", /^Runs on OpenRouter \(one key for many models\); the adapter has run against the live API with GPT Image 2\.5, this model not yet/.test(V.note) && /an assumption/.test(V.note), short(V.note.slice(0, 160)));
+        check("the description says Also on OpenRouter", /Also on OpenRouter\./.test(R.description), R.description.slice(-120));
+    });
+    await section("2b. OpenRouter: an edit with the mask", async () => {
+        let x = await runOpenRouter(e({ references: [REF[0]] }));
+        check("one POST to /api/v1/images", !x.err && x.s.images.length === 1 && x.s.calls.some((c) => c === "POST https://openrouter.ai/api/v1/images"), x.err || short(x.s.calls));
+        check("the body: model, prompt, input_references, resolution, aspect_ratio, quality, output_format, n, provider and nothing else", eq(keysOf(x.body), ["aspect_ratio", "input_references", "model", "n", "output_format", "prompt", "provider", "quality", "resolution"]), short(keysOf(x.body)));
+        check("input_references: the crop, then the reference, as data URLs; the mask is no picture", x.refs.length === 2 && tagOf(x.refs[0]) === "CROP" && tagOf(x.refs[1]) === "REF0", short(x.refs.map(tagOf)));
+        check("aspect_ratio the crop's preset 4:3, resolution 1K, quality high (Mode quality), png, n 1, the prompt as written", x.body.aspect_ratio === "4:3" && x.body.resolution === "1K" && x.body.quality === "high" && x.body.output_format === "png" && x.body.n === 1 && x.body.prompt === "make the door red", short({ ...x.body, input_references: undefined, provider: undefined }));
+        check("provider.options[black-forest-labs]: safety_tolerance 2, grounding off, mask; the China hosts ignored", eq(keysOf(x.pass), ["grounding", "mask", "safety_tolerance"]) && x.pass.safety_tolerance === 2 && x.pass.grounding === "off" && eq(x.body.provider.ignore, ["alibaba", "baidu", "deepseek", "nex-agi", "streamlake", "tencent", "xiaomi"]), short({ ...x.pass, mask: undefined, ignore: x.body.provider.ignore }));
+        const bad = notHard(b64Buf(x.pass.mask));
+        check("the mask: plain base64, black and white, white where the stitch repaints, every pixel", bad === null, bad);
+        check("the body holds against the endpoint's list", !orProblems(x.body).length, short(orProblems(x.body)));
+        check("info: fit stretch (the preset's answer goes onto the crop), the mask in the passthrough", !x.err && x.out.info.fit === "stretch" && x.out.info.mask === "passthrough" && x.out.seed === null && Buffer.compare(Buffer.from(x.out.bytes), RESULT) === 0, x.err || short(x.out && x.out.info));
+        x = await runOpenRouter(e({ cropAspect: null, width: 1000, height: 700 }));
+        check("a crop off every preset still sends the nearest one (OpenRouter has no match_first_image, and 3.1's auto follows the prompt)", !x.err && x.body.aspect_ratio === "7:5" && x.out.info.fit === "stretch", x.err || x.body.aspect_ratio);
+        x = await runOpenRouter(e({ width: 2048, height: 1536 }));
+        const y = await runOpenRouter(e({ width: 4096, height: 3072, image: tagPng(4096, 3072, "CROP") }));
+        check("a 2048 x 1536 crop asks for 2K, a 4096 x 3072 one for 4K (by area)", x.body.resolution === "2K" && y.body.resolution === "4K", short([x.body.resolution, y.body.resolution, y.err]));
+        x = await runOpenRouter(e({ references: REF.slice(0, 8) }));
+        check("the crop and eight references go beside the mask (nine pictures)", !x.err && x.refs.length === 9 && "mask" in x.pass && !orProblems(x.body).length, x.err || String(x.refs.length));
+        x = await runOpenRouter(e({ references: REF.slice(0, 9) }));
+        check("nine references beside the mask are refused before any call, naming the switch", /takes at most 9 pictures with the mask; this run has 10 .*turn Send the mask off/.test(x.err || "") && !x.s.images.length, x.err);
+        const lay = refsLib.checkLayout(openrouter.layout(e({ references: [REF[0]] })), e({ references: [REF[0]] }));
+        check("layout: the crop input_references[0], the reference [1], the mask in the passthrough (no number), nine at most", eq(lay.pictures.map((p) => [p.role, p.field, p.n]), [["crop", "input_references[0]", 1], ["reference", "input_references[1]", 2], ["mask", "provider.options.black-forest-labs.mask", null]]) && lay.max === 9, short(lay));
+    });
+    await section("2c. OpenRouter: the switches", async () => {
+        const off = { ...defaults(V.settings, V.fixed), use_mask: false };
+        let x = await runOpenRouter(e({ params: off, references: REF.slice(0, 9) }));
+        check("Send the mask off: no mask in the passthrough, ten pictures go", !x.err && !("mask" in x.pass) && x.refs.length === 10 && !orProblems(x.body).length, x.err || short(keysOf(x.pass)));
+        check("... and the layout's cap is ten again", openrouter.layout(e({ params: off })).max === 10);
+        x = await runOpenRouter(e({ params: { ...defaults(V.settings, V.fixed), mode: "fast", grounding: "force", safety_tolerance: 9 } }));
+        check("Mode fast goes as quality low, Grounding force, a safety of 9 held to 4", !x.err && x.body.quality === "low" && x.pass.grounding === "force" && x.pass.safety_tolerance === 4, x.err || short({ q: x.body.quality, ...x.pass, mask: undefined }));
+        x = await runOpenRouter(e({ params: { ...defaults(V.settings, V.fixed), grounding: true } }));
+        check("a switch from an agent: grounding true reads as auto", !x.err && x.pass.grounding === "auto", x.err || x.pass.grounding);
+        x = await runOpenRouter(e({ params: { ...defaults(V.settings, V.fixed), grounding: "sometimes" } }));
+        check("an unknown grounding is refused before the request", /Grounding is auto, force or off/.test(x.err || "") && !x.s.images.length, x.err);
+        x = await runOpenRouter(e({ params: { ...defaults(V.settings, V.fixed), mode: "turbo" } }));
+        check("an unknown mode is refused before the request", /Mode is quality or fast, not "turbo"/.test(x.err || "") && !x.s.images.length, x.err);
+        x = await runOpenRouter(e({ params: { ...defaults(V.settings, V.fixed), use_mask: "maybe" } }));
+        check("a Send the mask that is no switch is refused before the request", /Send the mask is on or off/.test(x.err || "") && !x.s.images.length, x.err);
+    });
+    await section("2d. OpenRouter: boxes and Generate new", async () => {
+        const base = e({ references: [REF[0]] });
+        const req = withBoxes(base, openrouter.layout(base));
+        let x = await runOpenRouter(req);
+        const bb = x.pass.bounding_boxes || [];
+        check("the boxes go in the passthrough's bounding_boxes in BFL's shape (a removal's tgt_bbox null, as BFL's own API), the prompt keeps the caption alone",
+            !x.err && bb.length === 5 && eq(bb[0], { id: "cat_1", from: "target", tgt_bbox: [0.4, 0.1, 0.9, 0.5], desc: "a ginger cat" }) && eq(bb[3], { id: "bin_1", from: "ref_image_0", src_bbox: [0.6, 0.6, 0.9, 0.8], tgt_bbox: null, desc: "a bin" })
+            && eq(bb[4], { id: "vase_1", from: "ref_image_1", src_bbox: [0.2, 0.2, 0.8, 0.8], tgt_bbox: [0.6, 0.3, 0.8, 0.4], desc: "the vase" }) && x.body.prompt.startsWith("make the door red") && !x.body.prompt.includes("[{") && !orProblems(x.body).length, x.err || short(bb));
+        x = await runOpenRouter(t());
+        check("a new image: the nearest preset 16:9, 1K, quality high, png, n 1, safety and grounding in the passthrough; no pictures, no mask",
+            !x.err && eq(keysOf(x.body), ["aspect_ratio", "model", "n", "output_format", "prompt", "provider", "quality", "resolution"]) && x.body.aspect_ratio === "16:9" && x.body.resolution === "1K" && eq(keysOf(x.pass), ["grounding", "safety_tolerance"]) && !orProblems(x.body).length, x.err || short(x.body));
+        x = await runOpenRouter(t({ references: [REF[0], REF[1]], width: 2048, height: 2048, mask: MASK }));
+        check("a new image with two reference layers: input_references [ref, ref], 1:1, 2K, and no mask even when one is handed in", !x.err && x.refs.map(tagOf).join() === "REF0,REF1" && x.body.aspect_ratio === "1:1" && x.body.resolution === "2K" && !("mask" in x.pass), x.err || short(keysOf(x.body)));
+        const tb = withBoxes(t(), openrouter.textLayout(t()), [BX[0]]);
+        x = await runOpenRouter(tb);
+        check("a new image's box goes as { id, bbox, desc }", !x.err && eq(x.pass.bounding_boxes, [{ id: "cat_1", bbox: [0.4, 0.1, 0.9, 0.5], desc: "a ginger cat" }]), x.err || short(x.pass.bounding_boxes));
+    });
+    await section("2e. FLUX 3 Image on OpenRouter is unchanged", async () => {
+        const V3 = loadRecipe("flux3").providers.openrouter;
+        const x = await runOpenRouter(editReq(V3, "openrouter", { cropAspect: "4:3", params: defaults(V3.settings, V3.fixed) }));
+        check("black-forest-labs/flux-3-image: no quality, no mask or grounding in the passthrough", !x.err && !("quality" in x.body) && eq(keysOf(x.pass), ["safety_tolerance"]), x.err || short(keysOf(x.body)));
+    });
+}
+
 async function main() {
     await comfyRouter();
-    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY)), `${ERRORS.length} errors`);
+    await openRouter();
+    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");
