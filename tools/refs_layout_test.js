@@ -201,8 +201,9 @@ async function viaIndex(request, spies = []) {
  */
 function fixturesFor(provider, model, nRefs, original) {
     const route = String(model || "").replace(/^\/+|\/+$/g, "").replace(/^v1\/ai\//, "");
-    // Ideogram 4.5 (Replicate, WaveSpeed, Comfy Router) inverts the mask as Magnific's Ideogram does (util.js blackEditMask)
-    const ideogram45 = /ideogram.*4[-.]5/.test(route);
+    // Ideogram 4.5 (Replicate, WaveSpeed, Comfy Router) and 4.6 (Comfy Router, fal) invert the mask as Magnific's Ideogram
+    // does (util.js blackEditMask); Comfy Cloud's Ideogram node takes it white = edit, as it is
+    const ideogram45 = /ideogram.*4[-.][56]/.test(route) && provider !== "comfycloud";
     const magnific = (provider === "magnific" && (route === "ideogram-image-edit" || route.startsWith("image-expand/"))) || ideogram45;
     const inapp = provider === "inapp";
     const [w, h] = inapp ? [512, 512] : magnific ? [512, 384] : [1024, 768];
@@ -523,6 +524,7 @@ function pin(req, fx, lay, shot) {
 const UNDOCUMENTED = {
     "nano_banana_2/fal": { max: null, why: "fal nano-banana-2/edit: image_urls has no maxItems and the page names no number" },
     "nano_banana_pro/fal": { max: null, why: "fal nano-banana-pro/edit: no maxItems, no number" },
+    "nano_banana_3/fal": { max: null, why: "fal nano-banana-3/edit: image_urls has no maxItems and the schema names no number (read 2026-12-10)" },
     "nano_banana_2_1/fal": { max: null, why: "fal nano-banana-2.1/edit: image_urls has no maxItems and the schema names no number (read 2026-10-07)" },
     "gpt_image_2/replicate": { max: null, why: "replicate.com openai/gpt-image-2: \"pass multiple images\", no number" },
     "gpt_image_2_5_flare/replicate": { max: null, why: "replicate.com openai/gpt-image-2.5-flare: input_images has no maxItems, no number (read 2026-11-06)" },

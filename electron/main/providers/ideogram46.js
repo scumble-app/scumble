@@ -14,12 +14,14 @@ const SIDE_MIN = 256;
 /**
  * The exact size for an asked w x h at `quality`: on the 32 px grid, at most 16.7 MP (2048 x 2048 on very_low), 6:1;
  * a side under 256 (only a very steep shape at the area floor) goes up to 256 with the long one held to the ratio.
+ * `maxSide` lowers the 8192 a side for a host that takes less (fal: 4096).
  */
-function size(width, height, quality) {
-    let [w, h] = fitPixels(+width, +height, { ...SIZE, maxPixels: quality === "very_low" ? VERY_LOW : SIZE.maxPixels });
+function size(width, height, quality, maxSide = SIZE.max) {
+    const max = Math.min(SIZE.max, +maxSide > 0 ? +maxSide : SIZE.max);
+    let [w, h] = fitPixels(+width, +height, { ...SIZE, max, maxPixels: quality === "very_low" ? VERY_LOW : SIZE.maxPixels });
     if (Math.min(w, h) < SIDE_MIN) {
         const k = SIDE_MIN / Math.min(w, h), step = SIZE.step;
-        const long = (v) => Math.min(SIDE_MIN * SIZE.maxRatio, Math.ceil(v * k / step) * step);
+        const long = (v) => Math.min(SIDE_MIN * SIZE.maxRatio, max, Math.ceil(v * k / step) * step);
         [w, h] = w < h ? [SIDE_MIN, long(h)] : [long(w), SIDE_MIN];
     }
     return [w, h];

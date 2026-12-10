@@ -18,6 +18,7 @@ const ROOT = path.join(__dirname, "..");
 const PROV = path.join(ROOT, "electron", "main", "providers");
 const router = require(path.join(PROV, "comfyrouter.js"));
 const cloud = require(path.join(PROV, "comfycloud.js"));
+const fal = require(path.join(PROV, "fal.js"));
 const boxes = require(path.join(PROV, "boxes.js"));
 
 const KEY = "comfyui-" + "0f1e2d3c4b5a6978".repeat(3);   // the shape of a Comfy key; never a real one
@@ -375,6 +376,51 @@ async function main() {
         check("... an odd size on the 32 px grid (1000 x 700 -> 992 x 704) and Background transparent", n.inputs["model.width"] === 992 && n.inputs["model.height"] === 704 && n.inputs["model.background"] === "transparent", short(n.inputs));
         g = await cloud._buildGraph(treq({ width: null, height: null }), ctx, "IdeogramTextToImageApi");
         check("... no size asked: size auto, no width or height", partner(g, "IdeogramTextToImageApi").inputs["model.size"] === "auto" && !("model.width" in partner(g, "IdeogramTextToImageApi").inputs));
+    });
+
+    // ---- 9. fal (I1) ----
+    await section("9. fal", async () => {
+        const F = R.providers.fal;
+        const schemaOf = (f) => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "fal", f), "utf8")); const sc = d.components.schemas; return sc[Object.keys(sc).find((k) => /Input$/.test(k))]; };
+        const EIN = schemaOf("ideogram_v4.6_edit.json"), TIN = schemaOf("ideogram_v4.6.json");
+        const unknown = (body, sch) => Object.keys(body).filter((k) => !(k in sch.properties));
+        const runFal = async (req) => {
+            let body = null, route = null;
+            const fetch = async (url, init = {}) => {
+                const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+                if (method === "POST") {
+                    body = JSON.parse(init.body); route = u.pathname.replace(/^\/+/, "");
+                    const base = `https://queue.fal.run${u.pathname}/requests/r1`;
+                    return new Response(JSON.stringify({ request_id: "r1", status: "IN_QUEUE", status_url: base + "/status", response_url: base }), { status: 200, headers: { "content-type": "application/json" } });
+                }
+                if (u.pathname.endsWith("/status")) return new Response(JSON.stringify({ status: "COMPLETED" }), { status: 200, headers: { "content-type": "application/json" } });
+                if (u.hostname === "queue.fal.run") return new Response(JSON.stringify({ images: [{ url: "https://v3.fal.media/files/r1.png", content_type: "image/png" }], seed: 11 }), { status: 200, headers: { "content-type": "application/json" } });
+                if (u.hostname === "v3.fal.media") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+                return new Response("{}", { status: 404 });
+            };
+            let out = null, err = null;
+            try { out = await (req.kind === "text" ? fal.generate(req, { key: "test-fal", fetch, log() {}, sleep: async () => {}, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap }) : fal.edit(req, { key: "test-fal", fetch, log() {}, sleep: async () => {}, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap })); } catch (e) { err = String(e && e.message || e); }
+            return { out, err, body: body || {}, route };
+        };
+        const ereq = (extra = {}) => ({ provider: "fal", model: F.model, kind: "fill", prompt: "a red door", negative: "blurry", seed: 7, width: W, height: H, aspect: null, image: IMAGE, mask: MASK, maskAlpha: null, references: [], original: 0, fields: F.fields, options: F.options, params: defaults(F.settings, F.fixed), ...extra });
+        const treq = (extra = {}) => ({ provider: "fal", model: F.text.model, kind: "text", prompt: "a lighthouse", negative: "", seed: 7, width: 2048, height: 1536, aspect: null, image: null, mask: null, maskAlpha: null, references: [], original: 0, fields: F.fields, options: F.options, params: defaults(F.text.settings, F.text.fixed), ...extra });
+        check("the variant: a fill on ideogram/v4.6/edit, the text route ideogram/v4.6, fixed edit_precision high, prompt expansion off on a new image", F.model === "ideogram/v4.6/edit" && F.input === "fill" && F.text.model === "ideogram/v4.6" && eq(F.fixed, { edit_precision: "high" }) && eq(F.text.fixed, { enable_prompt_expansion: false }), short({ fixed: F.fixed, t: F.text.fixed }));
+        let x = await runFal(ereq({ references: REF.slice(0, 3) }));
+        check("an edit with a mask and three references: only fields of fal's edit schema", !x.err && x.route === "ideogram/v4.6/edit" && !unknown(x.body, EIN).length, x.err || short(unknown(x.body, EIN)));
+        check("... image_url the crop, three reference_image_urls, edit_precision high, context_window auto, quality medium, seed 7, num_images 1", sameBytes(x.body.image_url, IMAGE) && (x.body.reference_image_urls || []).length === 3 && REF.slice(0, 3).every((r, i) => sameBytes(x.body.reference_image_urls[i], r)) && x.body.edit_precision === "high" && x.body.context_window === "auto" && x.body.quality === "medium" && x.body.seed === 7 && x.body.num_images === 1, short(keysOf(x.body)));
+        check("... the mask inverted to black = edit", notInverted(x.body.mask_url, W, H, RECT) === null, notInverted(x.body.mask_url, W, H, RECT));
+        check("... no image_size, background, output_format or negative_prompt on an edit", ["image_size", "background", "output_format", "negative_prompt"].every((k) => !(k in x.body)), short(keysOf(x.body)));
+        const lay = fal.layout(ereq({ references: REF.slice(0, 2) }));
+        check("the layout: references unnumbered (style), so the prompt cannot name one", lay.style === true, short(lay));
+        x = await runFal(ereq({ mask: greyPng(W, H, () => 255) }));
+        check("a selection over the whole crop: no mask, no context_window, the note says so", !x.err && !("mask_url" in x.body) && !("context_window" in x.body) && /whole crop/.test(x.out.info.mask || ""), x.err || short(x.body && keysOf(x.body)));
+        x = await runFal(treq());
+        check("a new image: only fields of fal's text schema", !x.err && x.route === "ideogram/v4.6" && !unknown(x.body, TIN).length, x.err || short(unknown(x.body, TIN)));
+        check("... image_size 2048 x 1536, prompt expansion off, quality medium, no background on auto", eq(x.body.image_size, { width: 2048, height: 1536 }) && x.body.enable_prompt_expansion === false && x.body.quality === "medium" && !("background" in x.body), short(x.body));
+        x = await runFal(treq({ width: 8192, height: 4096 }));
+        check("... 8192 x 4096 held to fal's 4096 a side on the grid (4096 x 2048)", eq(x.body.image_size, { width: 4096, height: 2048 }), short(x.body.image_size));
+        x = await runFal(treq({ width: 4096, height: 4096, params: { ...defaults(F.text.settings, F.text.fixed), quality: "very_low", background: "transparent" } }));
+        check("... Very low at 2048 x 2048, Background transparent goes", eq(x.body.image_size, { width: 2048, height: 2048 }) && x.body.background === "transparent" && x.body.quality === "very_low", short(x.body));
     });
 
     check("the key appears in no error of the run", !ERRORS.some((m) => m.includes(KEY)), `${ERRORS.length} errors`);

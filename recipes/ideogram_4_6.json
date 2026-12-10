@@ -136,6 +136,94 @@
         ]
       },
       "note": "Runs the Partner Node on Comfy Cloud (paid plan, credits); not run against the live API yet. Written from the nodes' spec on Comfy Cloud (Ideogram Precise Edit and Ideogram Text to Image, read 2026-12-10). Generate sends the crop at up to 2048 x 2048 pixels (4096 on the long side; Ideogram bills an edit above 2048 x 2048 as 4K, so the crop stays in the 2K class) as image 1, the selection as the node's mask (white = edit, with context_window auto, so Ideogram edits around it and returns the crop at its size) and up to three reference layers as images 2 to 4 (four without a mask); the prompt names them image 2, image 3 .. Generate new runs Ideogram's text-to-image node: the prompt alone at the asked size on Ideogram's 32 px grid (at most 16.7 MP, 6:1; Very low at most 2048 x 2048), Magic Prompt off so the prompt goes as written; Background (transparent or opaque) is for Generate new only. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10). Comfy's credit price was not read."
+    },
+    "fal": {
+      "model": "ideogram/v4.6/edit",
+      "input": "fill",
+      "fields": {
+        "image": "image_url",
+        "mask": "mask_url",
+        "references": "reference_image_urls"
+      },
+      "options": {
+        "mask": "black",
+        "with_mask": {
+          "context_window": "auto"
+        },
+        "sizing": "ideogram46",
+        "max_images": 4,
+        "omit": [
+          "output_format",
+          "negative_prompt"
+        ],
+        "boxes": "ideogram4"
+      },
+      "fixed": {
+        "edit_precision": "high"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "quality",
+          "label": "Quality",
+          "spec": [
+            [
+              "very_low",
+              "low",
+              "medium",
+              "high"
+            ],
+            {
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "text": {
+        "model": "ideogram/v4.6",
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "fixed": {
+          "enable_prompt_expansion": false
+        },
+        "settings": [
+          {
+            "index": 1,
+            "key": "quality",
+            "label": "Quality",
+            "spec": [
+              [
+                "very_low",
+                "low",
+                "medium",
+                "high"
+              ],
+              {
+                "default": "medium"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "key": "background",
+            "label": "Background",
+            "spec": [
+              [
+                "auto",
+                "transparent",
+                "opaque"
+              ],
+              {
+                "default": "auto"
+              }
+            ]
+          }
+        ]
+      },
+      "note": "Runs on fal.ai with the fal key; not run against the live API yet. Written from fal's published schemas (ideogram/v4.6/edit and ideogram/v4.6, 2026-12-10). Generate is Ideogram's Precise Edit (edit_precision high): the crop at up to 2048 x 2048 pixels (4096 on the long side; Ideogram bills an edit above 2048 x 2048 as 4K, so the crop stays in the 2K class), the selection as the mask (inverted to Ideogram's black = edit, with context_window auto, so Ideogram edits around it and returns the crop at its size; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers as unnumbered references, which the prompt cannot name. Generate new: the prompt alone at the asked size on Ideogram's 32 px grid, at most 4096 a side on fal (Very low at most 2048 x 2048), prompt expansion off so the prompt goes as written; Background (transparent or opaque) is for Generate new only. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10); fal's own price was not read."
     }
   }
 }

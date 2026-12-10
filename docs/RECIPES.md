@@ -1183,8 +1183,8 @@ of the request, and each family has its own word for it (the vendors' prompting 
   Router, ToAPIs, Magnific, HY) are in their providers' sections below.
 - **Undocumented** (no cap set: such a variant may still lose pictures on the host's side without a word; the sweep
   of `tools/refs_layout_test.js` keeps the same list):
-  - `nano_banana_2`, `nano_banana_2_1`, `nano_banana_pro` · fal: neither the page nor the OpenAPI schema names a number
-    (`image_urls` has no `maxItems`).
+  - `nano_banana_2`, `nano_banana_2_1`, `nano_banana_pro`, `nano_banana_3` · fal: neither the page nor the OpenAPI
+    schema names a number (`image_urls` has no `maxItems`; Nano Banana 3 read 2026-12-10).
   - `gpt_image_2` · Replicate: the page says "pass multiple images" and names no number; its schema page did not
     render.
   - `gpt_image_2_5_flare`, `_sunburst`, `gpt_image_2_6_flare`, `_sunburst` · Replicate: `input_images` has no
@@ -2066,6 +2066,16 @@ Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-
   `AFTER_PARAMS` applies very_low's 2K once the rows are in), "auto" without a size; `model.magic_prompt` off,
   `model.background` (a text row), `model.quality`; references dropped. The node specs are transcribed in
   `tools/refs/comfy_cloud/nodes/IdeogramPreciseEditApi.json` and `IdeogramTextToImageApi.json` (2026-12-10).
+- **fal** (I1, the third variant): `ideogram/v4.6/edit` with `edit_precision: "high"` (`fixed`: Precise Edit; regular
+  would be Generate's edit), the crop as `image_url`, the references unnumbered in `reference_image_urls`
+  (`fields.references`, the layout `style` as on the Router), the selection as `mask_url` inverted to black = edit
+  (`options.mask: "black"`, `ideogramMask`; none for a selection over the whole crop, the answer's `info.mask` says so),
+  `context_window: "auto"` beside the mask only (`options.with_mask`, new in `fal.js`); no size on an edit (fal's auto
+  keeps the crop's; it takes a size only on an unmasked regular edit). Generate new on `ideogram/v4.6`: `image_size`
+  `{width, height}` by `ideogram46.size` held to fal's 4096 a side (`options.sizing: "ideogram46"`),
+  `enable_prompt_expansion` false (`text.fixed`; fal's default is true), Background transparent / opaque or not sent
+  (fal takes no "auto"). `options.omit` keeps `output_format` and `negative_prompt` home (not in either schema). Schemas
+  saved as `tools/refs/fal/ideogram_v4.6_edit.json` and `ideogram_v4.6.json` (2026-12-10).
 - `tools/ideogram46_test.js` (in the `recipes` gate) holds every body to the saved schema
   (`tools/refs/comfyrouter/ideogram_ideogram-4-6.json`) plus what its descriptions say in words (Precise Edit and
   generate fields apart, the size grid, very_low at 2K), the inverted mask pixel for pixel, the sizes of twelve asks,

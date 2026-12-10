@@ -122,3 +122,14 @@ shared by every 4.6 host), very_low held to 2K after the rows (`AFTER_PARAMS`). 
 Background on a new image (Background is a text-node input only). Same limits as the Router (the 2K edit class).
 Tests: section 8 of `tools/ideogram46_test.js` (63 checks in all), the node specs transcribed in
 `tools/refs/comfy_cloud/nodes/`. Not run live.
+
+**I1, fal (2026-12-10).** The `fal` variant on `ideogram/v4.6/edit` (Precise Edit through `edit_precision: "high"`)
+and `ideogram/v4.6` for Generate new. New in `fal.js`: `fields.references` on a fill (a reference list beside
+`image_url`, unnumbered), `options.mask: "black"` (the inverted mask, as Replicate's), `options.with_mask` (fields that
+go only beside a mask: `context_window: "auto"`), `options.sizing: "ideogram46"` (no size on an edit, an exact
+`image_size` on a new image; `ideogram46.size` got a `maxSide` for fal's 4096), Background "auto" left out.
+**Differs from section 1:** fal's text route takes at most 4096 a side, not 8192, and wants `enable_prompt_expansion`
+false sent (its default is true); 4.6 on fal has no `magic_prompt`. Tests: section 9 of `tools/ideogram46_test.js`
+against the saved schemas. Found on the way: `tools/refs_layout_test.js` failed on `main` for Ideogram 4.6 on the Router
+(its fixture did not know a 4.6 mask is inverted) and for Nano Banana 3 on fal (no count; now on the undocumented
+list); both fixed. Not run live.

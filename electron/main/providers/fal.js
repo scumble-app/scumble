@@ -27,6 +27,14 @@
 // 8,294,400 pixels, no steeper than 3:1): on an edit or a fill the emitted crop's size, on a text run the asked one, so
 // no free size of the Generate new dialog goes out under the pixel floor.
 //
+// Ideogram 4.6 (ideogram/v4.6/edit and ideogram/v4.6, fal's schemas read 2026-12-10; docs/PLAN_IDEOGRAM_46.md I1): a
+// fill with `fields.references` sends the crop as image_url, the references unnumbered in that list (`style`, so the
+// prompt cannot name one), `options.mask: "black"` the mask inverted to Ideogram's black = edit (util.ideogramMask;
+// none for a selection over the whole crop), `options.with_mask` the fields that go only beside a mask
+// (context_window auto). `options.sizing: "ideogram46"`: an edit sends no size (fal's auto keeps the crop's), a new
+// image `image_size` { width, height } by ideogram46.size held to fal's 4096 a side; a Background row's "auto" is not
+// sent (fal takes transparent | opaque or nothing).
+//
 // text (kind "text", Generate new): the text-to-image route takes no picture. With reference layers the recipe's
 // `text.refs.model` sends the run to the edit route (".../edit", FLUX 3's ".../edit-image"), which gets the references
 // alone in its image list (no crop, no mask) and the asked size as `options.sizing` says; textLayout(req) declares
@@ -39,9 +47,10 @@
 // upscale waits up to 30 minutes in the queue, not 15.
 "use strict";
 
-const { dataUri, downloadImage, pollJob, askStop, keyedUrl, isAbort, scrub, readError, num, fitPixels, closestAspect, pngSize } = require("./util");
+const { dataUri, downloadImage, pollJob, askStop, keyedUrl, isAbort, scrub, readError, num, fitPixels, closestAspect, pngSize, ideogramMask } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
 const flux3 = require("./flux3");
+const ideogram46 = require("./ideogram46");
 
 const QUEUE = "https://queue.fal.run/";
 // where fal's job links may point (the key goes with every read of them)
@@ -103,7 +112,12 @@ function inputFor(req) {
     if (req.kind === "text") {
         const o = req.options || {};
         // a shape of its own (FLUX 3, or GPT Image's pixel size above) sends no aspect_ratio beside it
-        const own = !!shape || sizing === "pixels";
+        const own = !!shape || sizing === "pixels" || sizing === "ideogram46";
+        // Ideogram 4.6: the exact size on its grid, held to fal's 4096 a side (very_low at 2048 x 2048)
+        if (sizing === "ideogram46" && +req.width > 0 && +req.height > 0) {
+            const [width, height] = ideogram46.size(req.width, req.height, p.quality, 4096);
+            input.image_size = { width, height };
+        }
         if (sizing === "image_size") input.image_size = withRefs && Array.isArray(o.pixels) ? fittedSize(req.width, req.height, o.pixels) : { width: req.width, height: req.height };
         else if (!own && req.aspect) input.aspect_ratio = req.aspect;
         // a free size on an edit route that takes presets only: the closest one, not the first picture's shape
@@ -124,8 +138,18 @@ function inputFor(req) {
         if (sizing === "image_size" && req.kind === "edit") input.image_size = { width: req.width, height: req.height };
     } else {
         input[f.image || "image_url"] = dataUri(req.image);
+        // a fill with a reference list of its own (Ideogram 4.6's reference_image_urls)
+        if (f.references && (req.references || []).length) {
+            const lay = layout(req), n = countOf(lay);
+            if (lay.max != null && n > lay.max) throw new Error(`fal.ai ${String(req.model || "")} takes at most ${lay.max} picture${lay.max === 1 ? "" : "s"}; this run has ${n}: hide reference layers or turn Original off.`);
+            input[f.references] = req.references.map((r) => dataUri(r));
+        }
     }
-    if (maskSent(req)) input[f.mask || "mask_url"] = dataUri(req.mask);
+    if (maskSent(req)) {
+        input[f.mask || "mask_url"] = dataUri(req.mask);
+        const w = req.options && req.options.with_mask;
+        if (w && typeof w === "object" && !Array.isArray(w)) Object.assign(input, w);
+    }
     // recipe settings are passed through by name; the recipe decides which exist for the model. On an edit route an
     // "auto" size or aspect follows the first picture, so with references the asked one written above stays
     // (Seedream's "auto_2K" Size row)
@@ -142,6 +166,7 @@ function inputFor(req) {
             if (swap && typeof swap === "object" && input[k] != null && Object.prototype.hasOwnProperty.call(swap, String(input[k]))) input[k] = swap[String(input[k])];
         }
     }
+    if (sizing === "ideogram46" && input.background === "auto") delete input.background;
     if (sizing === "flux3") {
         // the rows as FLUX 3's schema types them (an agent may give "3" or "on"); a safety that is no number goes as fal's 2
         if (input.safety_tolerance !== undefined) {
@@ -185,6 +210,10 @@ function layout(req) {
     if (req.kind === "edit" || f.images) {
         const F = f.images || "image_urls";
         return layoutOf({ seq: [["crop", `${F}[0]`], ...refRoles(req).map(([role, i]) => [role, `${F}[${i + 1}]`, i])], own, max });
+    }
+    if (f.references) {
+        const refs = refRoles(req).map(([role, i]) => [role, `${f.references}[${i}]`, i]);
+        return layoutOf({ seq: [["crop", f.image || "image_url"]], own: [...own, ...refs], max, style: true });
     }
     const drops = f.mask === false ? "This endpoint takes one picture" : "This endpoint takes the crop and the mask only";
     return layoutOf({ seq: [["crop", f.image || "image_url"]], own, max, drops });
@@ -381,6 +410,14 @@ module.exports = {
         // a hard mask (Nano Banana 3's mask_url: a binary PNG, white > 127 repainted): the stitch's feathered mask in
         // black and white, white from 13 / 255 up as Google direct and FLUX 3.1 send it
         if (req.options && req.options.hard_mask && maskSent(req)) req = { ...req, mask: flux3.hardMaskPng(req.mask, ctx) };
+        // Ideogram's black = edit (options.mask "black"); a selection over the whole crop sends no mask, so the whole
+        // crop is edited (and with_mask's context_window does not go)
+        let maskNote = null;
+        if (req.options && req.options.mask === "black" && maskSent(req)) {
+            const m = ideogramMask(req.mask, req.image, ctx, `fal.ai ${model}`);
+            if (!m) maskNote = "none: the selection covers the whole crop, so the whole crop was edited";
+            req = { ...req, mask: m };
+        }
         const input = inputFor(req);
         const out = await queued(model, input, ctx, EDIT_WAIT_MS);
         const img = (out.images && out.images[0]) || out.image;
@@ -391,7 +428,7 @@ module.exports = {
         // FLUX 3: an edit sent at a preset comes back in its shape, which the stitch stretches onto the crop
         const shape = flux ? { resolution: input.resolution || null, aspect_ratio: input.aspect_ratio || null, ...(req.kind !== "text" && input.aspect_ratio ? { fit: "stretch" } : {}) } : {};
         // the seed sent (none where options.omit kept it home), or the one the answer names
-        return { bytes: file.bytes, mime: img.content_type || file.mime, seed: num(out.seed, "seed" in input ? req.seed : null), info: { model, width: img.width, height: img.height, ...shape } };
+        return { bytes: file.bytes, mime: img.content_type || file.mime, seed: num(out.seed, "seed" in input ? req.seed : null), info: { model, width: img.width, height: img.height, ...shape, ...(maskNote ? { mask: maskNote } : {}) } };
     },
     async upscale(req, ctx) {
         const model = modelOf(req);
