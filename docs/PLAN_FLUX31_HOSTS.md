@@ -124,3 +124,10 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   the stitch send it at 4 MP or less, with its mask at the same size, and the tier is picked from the selection's own
   size (`req.cropSize`, which Nano Banana 3 brought), so a 4k answer comes from a 4 MP crop. No Safety row (the route
   documents none, so the plan's Safety-everywhere default does not apply here).
+- **F6 Oxen.ai.** As planned: `oxen.js` `sizing: "flux31"` (`mask31`, the mask as a data URL in `mask`, `grounding31`,
+  the MP tier, `match_first_image` on every edit, png), `tools/refs/oxen/flux-3-1-image.json` from the model list of
+  2026-12-10. Edits go to `/images/edit` and a bare text run to `/images/generate`, as on every Oxen variant, although
+  the model list names `/images/generate` for the model (FLUX 3's variant does the same; neither ran live with
+  pictures). The MP tiers count a megapixel as 1024 x 1024 (as BFL's "1k" tier is 1024 x 1024) with the 15 % slack of
+  `flux3.js`; that Oxen means the same megapixel is an assumption. `tools/oxen_test.js` / `.py` list `flux3_1`, the note
+  date 2026-12-10, and let the Send the mask row stand outside `accepts`.

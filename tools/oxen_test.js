@@ -285,6 +285,8 @@ async function bodyOf(req, ctx = ctxFor(fakeServer())) {
             if (o.text && v.text) for (const k of o.text.accepts || []) if (!(k in schemaOf(v.text.model).properties)) bad.push(`${r.id}: text accepts ${k}, not in ${v.text.model}`);
             for (const st of [...(v.settings || []), ...((v.text && v.text.settings) || [])]) {
                 const acc = (v.text && (v.text.settings || []).includes(st) && o.text ? o.text.accepts : o.accepts) || [];
+                // FLUX 3.1's Send the mask row decides whether the mask goes (sizing flux31); it is no field of the model
+                if (st.key === "use_mask" && o.sizing === "flux31") continue;
                 if (!acc.includes(st.key)) bad.push(`${r.id}: the setting ${st.key} is not in accepts`);
             }
             const run = (req) => bodyOf(req).then((b) => { n++; const p = problems(req.model, b); if (p.length) bad.push(`${r.id} ${req.kind}: ${p.join("; ")}`); return b; }, (e) => bad.push(`${r.id} ${req.kind}: threw ${e.message}`));
@@ -296,7 +298,8 @@ async function bodyOf(req, ctx = ctxFor(fakeServer())) {
                 continue;
             }
             if (v.edit !== false) {
-                const perMask = v.input !== "edit" && !o.mask ? 1 : 0;
+                // a mask picture costs a place; FLUX 3.1's mask field too (nine beside it, ten without)
+                const perMask = (v.input !== "edit" && !o.mask) || o.sizing === "flux31" ? 1 : 0;
                 const most = Math.max(0, (o.single ? 1 : (o.max_images || 16)) - 1 - perMask);
                 for (const refs of [...new Set([0, Math.min(1, most), most])]) {
                     await run(editReq(v, { references: Array.from({ length: refs }, (_, i) => pngOf(640, 480, 60, "R" + i)) }));
@@ -565,12 +568,12 @@ async function bodyOf(req, ctx = ctxFor(fakeServer())) {
 
     // ---- 10. the recipes ---------------------------------------------------------------------------------------------
     {
-        const WANT = ["flux2_flex", "flux2_klein", "flux2_pro", "flux3", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "ideogram_4", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_lite", "nano_banana_pro", "qwen_image_2_1", "qwen_image_edit", "seedream_5_5", "seedream_5_lite", "seedream_5_pro", "topaz_creative", "topaz_generative", "topaz_precision", "z_image_turbo"];
+        const WANT = ["flux2_flex", "flux2_klein", "flux2_pro", "flux3", "flux3_1", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "gpt_image_2_6_flare", "gpt_image_2_6_sunburst", "grok_imagine", "ideogram_4", "krea_2", "krea_3", "nano_banana_2", "nano_banana_2_lite", "nano_banana_pro", "qwen_image_2_1", "qwen_image_edit", "seedream_5_5", "seedream_5_lite", "seedream_5_pro", "topaz_creative", "topaz_generative", "topaz_precision", "z_image_turbo"];
         const served = list.filter((r) => r.providers && r.providers.oxen);
         check("the_recipes_that_carry_an_oxen_variant", eq(served.map((r) => r.id).sort(), WANT), served.map((r) => r.id).join(","));
         const bad = [];
-        // FLUX 3 Image came later (B5, 2026-10-03), Krea 3 on 2026-11-09
-        const OPEN = /^Runs on Oxen\.ai \(one key for many models\); not run against the live API yet \(written from Oxen's docs and model list, (2026-09-26|2026-10-03|2026-11-09|2026-11-10|2026-11-11)\)\./;
+        // FLUX 3 Image came later (B5, 2026-10-03), Krea 3 on 2026-11-09, FLUX 3.1 Image on 2026-12-10
+        const OPEN = /^Runs on Oxen\.ai \(one key for many models\); not run against the live API yet \(written from Oxen's docs and model list, (2026-09-26|2026-10-03|2026-11-09|2026-11-10|2026-11-11|2026-12-10)\)\./;
         const PRIV = /The pictures go inline \(data URLs, which Oxen's docs allow but do not recommend for production\) in the request to Oxen\.ai/;
         for (const r of served) {
             const v = r.providers.oxen;

@@ -1918,6 +1918,18 @@ and Grounding (off) only where it does. None of them ran live. Tested in plain N
   to one of the 15 (`limits.aspects`) and the answer is stretched onto it (`info.fit`). Mode goes as `quality`
   (`options.quality_from`: quality = high, fast = low), read from the price list's low / high names: an assumption.
   No seed.
+- **Oxen.ai** (`oxen`, `flux-3-1-image`, its request_schema saved in `tools/refs/oxen/flux-3-1-image.json`):
+  `options.sizing: "flux31"` in `oxen.js`. An edit goes to `/images/edit` with `input_image` (data URLs, the crop
+  first; BFL's 256 px to 16 MP, a larger crop refused) and the black-and-white mask as `mask` (a PNG data URL; the
+  schema's `x-mask` says white is the area to edit) while *Send the mask* is on (nine pictures beside it, ten
+  without), `aspect_ratio: "match_first_image"` on every edit (the schema locks it to that beside a mask; `info.fit`
+  "stretch"), `resolution` the smallest of Oxen's tiers 1MP / 2MP / 4MP / 8MP / 12MP / 16MP (a megapixel 1024 x 1024,
+  15 % slack) that holds the crop, `mode`, `safety_tolerance` 0 to 4, `grounding` off / auto / force, `output_format`
+  png, the prompt as written. A text run goes to `/images/generate` with the nearest of the 15 presets and the tier
+  of the asked size; with reference layers to `/images/edit`, as every Oxen variant (the model list names
+  `/images/generate` for the model; neither route ran live with pictures). Not sent: `lock_unmasked` (the schema marks
+  it hub-only). The boxes stay in the prompt (the schema's `x-bounding-boxes` format "flux"), as on FLUX 3's Oxen
+  variant.
 
 ### Nano Banana 3
 

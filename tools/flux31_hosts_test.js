@@ -588,11 +588,124 @@ async function waveSpeed() {
     });
 }
 
+// ---- 4. Oxen.ai -------------------------------------------------------------------------------------------------------
+
+const oxen = require(path.join(PROV, "oxen.js"));
+const XKEY = "oxn_" + "0123456789abcdef".repeat(2);   // a stand-in for a real key (a "test-" key goes only to a loopback mock)
+const XSCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "oxen", "flux-3-1-image.json"), "utf8")).request_schema;
+/** Problems of an Oxen body against flux-3-1-image's request_schema (its enums, its fields, nothing hub-only). */
+function oxProblems(body) {
+    const out = [];
+    const { model, response_format, ...rest } = body;
+    if (model !== "flux-3-1-image") out.push(`model ${model}`);
+    if (response_format !== "b64_json") out.push(`response_format ${response_format}`);
+    for (const [k, v] of Object.entries(rest)) {
+        const s = XSCHEMA.properties[k];
+        if (!s) { out.push(`unknown field ${k}`); continue; }
+        if (s["x-hub-only"]) out.push(`${k} is hub-only`);
+        if (s.enum && !s.enum.includes(v)) out.push(`${k} ${short(v)} not in ${short(s.enum)}`);
+        if (s.type === "array" && (!Array.isArray(v) || (s.maxItems != null && v.length > s.maxItems))) out.push(`${k} ${Array.isArray(v) ? v.length + " items" : "not an array"}`);
+        if (s.format === "uri" && typeof v === "string" && !/^data:image\/(png|jpeg);base64,/.test(v)) out.push(`${k} not a data URL`);
+    }
+    if ("mask" in rest && rest.aspect_ratio !== "match_first_image") out.push("aspect_ratio beside a mask is locked to match_first_image");
+    if ("mask" in rest && (rest.input_image || []).length > 9) out.push("more than nine pictures beside a mask");
+    return out;
+}
+const fromData = (u) => Buffer.from(String(u).replace(/^data:[^,]*,/, ""), "base64");
+async function runOxen(req) {
+    const calls = [], bodies = [];
+    const fetch = async (url, init = {}) => {
+        calls.push(`${String(init.method || "GET").toUpperCase()} ${url}`);
+        if (String(url).startsWith("https://hub.oxen.ai/api/ai/images/")) {
+            bodies.push(JSON.parse(init.body));
+            return json(200, { model: "flux-3-1-image", created: 1, images: [{ b64_json: RESULT.toString("base64") }] });
+        }
+        return json(404, { error: { message: "not played" } });
+    };
+    const ctx = { key: XKEY, fetch, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, resizePng, log: () => {}, sleep: async () => {} };
+    let out = null, err = null;
+    try { out = await (req.kind === "text" ? oxen.generate(req, ctx) : oxen.edit(req, ctx)); } catch (e) { err = String((e && e.message) || e); ERRORS.push(err); }
+    const body = bodies[0] || {};
+    return { calls, out, err, body, images: (body.input_image || []).map(fromData) };
+}
+
+async function oxenAi() {
+    const V = R.providers.oxen;
+    const e = (extra) => editReq(V, "oxen", extra);
+    const t = (extra) => textReq(V, "oxen", extra);
+    await section("4a. Oxen.ai: the variant", async () => {
+        check("an oxen variant on flux-3-1-image, an edit route, last", V && V.model === "flux-3-1-image" && V.input === "edit" && R.providerIds[R.providerIds.length - 1] === "oxen", short(V && { model: V.model, ids: R.providerIds }));
+        const o = V.options;
+        check("options: sizing flux31, the schema's fields alone, its 15 presets, 10 pictures, the prompt as written, BFL's 256 px to 16 MP, the boxes in the prompt (no field)",
+            o.sizing === "flux31" && eq(o.accepts, ["aspect_ratio", "resolution", "mode", "safety_tolerance", "grounding", "output_format"]) && o.accepts.every((k) => XSCHEMA.properties[k] && !XSCHEMA.properties[k]["x-hub-only"]) && eq(o.ratios, XSCHEMA.properties.aspect_ratio.enum.filter((a) => /:/.test(a)))
+            && o.max_images === 10 && o.prompt === "as_written" && o.min_side === 256 && o.max_pixels === 16000000 && o.boxes === "flux3" && !o.box_field && !o.schema, short(o));
+        check("the rows as BFL's own variant (Mode, Send the mask, Safety 0..4, Grounding off / auto / force)", eq(V.settings, BFL.settings) && eq(V.text.settings, BFL.text.settings), short(V.settings.map((s) => s.key)));
+        check("the note opens as Oxen's do, says it has not run live and where the pictures go", /^Runs on Oxen\.ai \(one key for many models\); not run against the live API yet \(written from Oxen's docs and model list, 2026-12-10\)\./.test(V.note) && /The pictures go inline \(data URLs, which Oxen's docs allow but do not recommend for production\) in the request to Oxen\.ai/.test(V.note), V.note.slice(0, 140));
+        check("the description says Also on Oxen.ai", /Also on Oxen\.ai\./.test(R.description));
+    });
+    await section("4b. Oxen.ai: an edit with the mask", async () => {
+        let x = await runOxen(e({ references: [REF[0]] }));
+        check("one POST to hub.oxen.ai/api/ai/images/edit", !x.err && eq(x.calls, ["POST https://hub.oxen.ai/api/ai/images/edit"]), x.err || short(x.calls));
+        check("the body: model, prompt, input_image, mask, aspect_ratio, resolution, mode, safety_tolerance, grounding, output_format, response_format and nothing else (no lock_unmasked, no seed)",
+            eq(keysOf(x.body), ["aspect_ratio", "grounding", "input_image", "mask", "mode", "model", "output_format", "prompt", "resolution", "response_format", "safety_tolerance"]), short(keysOf(x.body)));
+        check("input_image: the crop, then the reference, as data URLs; the prompt as written", x.images.length === 2 && tagOf(x.images[0]) === "CROP" && tagOf(x.images[1]) === "REF0" && x.body.prompt === "make the door red", short(x.images.map(tagOf)));
+        const bad = notHard(fromData(x.body.mask));
+        check("mask: a PNG data URL, black and white, white where the stitch repaints, every pixel", /^data:image\/png;base64,/.test(x.body.mask) && bad === null, bad);
+        check("aspect_ratio match_first_image, resolution 1MP, mode quality, safety 2, grounding off, png; info fit stretch, the mask named",
+            x.body.aspect_ratio === "match_first_image" && x.body.resolution === "1MP" && x.body.mode === "quality" && x.body.safety_tolerance === 2 && x.body.grounding === "off" && x.body.output_format === "png" && x.out.info.fit === "stretch" && x.out.info.mask === "mask" && x.out.seed === null, short({ ...x.body, input_image: undefined, mask: undefined, info: x.out && x.out.info }));
+        check("the body holds against flux-3-1-image's request_schema", !oxProblems(x.body).length, short(oxProblems(x.body)));
+        const tiers = [];
+        for (const [w, h] of [[1024, 1024], [1300, 1000], [1600, 1200], [2048, 2048], [2900, 2900], [3500, 3500], [3900, 3900]]) tiers.push((await runOxen(e({ width: w, height: h, image: tagPng(w, h, "CROP"), mask: greyPng(16, 16, () => 255) }))).body.resolution);
+        check("the tier: the smallest megapixel tier (of 1024 x 1024) that holds the crop, 15 % slack", eq(tiers, ["1MP", "2MP", "2MP", "4MP", "8MP", "12MP", "16MP"]), short(tiers));
+        x = await runOxen(e({ width: 5000, height: 4000, image: tagPng(5000, 4000, "CROP") }));
+        check("a crop above BFL's 16 MP is refused before any request", /crop/.test(x.err || "") && !x.calls.length, x.err);
+        x = await runOxen(e({ references: REF.slice(0, 8) }));
+        check("the crop and eight references go beside the mask (nine pictures)", !x.err && x.images.length === 9 && "mask" in x.body && !oxProblems(x.body).length, x.err || String(x.images.length));
+        x = await runOxen(e({ references: REF.slice(0, 9) }));
+        check("nine references beside the mask are refused before any request, naming the switch", /takes at most 9 pictures with the mask; this run has 10 .*turn Send the mask off/.test(x.err || "") && !x.calls.length, x.err);
+        const lay = refsLib.checkLayout(oxen.layout(e({ references: [REF[0]] })), e({ references: [REF[0]] }));
+        check("layout: input_image[0] the crop, [1] the reference, the mask in mask, nine at most", eq(lay.pictures.map((p) => [p.role, p.field, p.n]), [["crop", "input_image[0]", 1], ["reference", "input_image[1]", 2], ["mask", "mask", null]]) && lay.max === 9, short(lay));
+    });
+    await section("4c. Oxen.ai: the switches", async () => {
+        const off = { ...defaults(V.settings), use_mask: false };
+        let x = await runOxen(e({ params: off, references: REF.slice(0, 9) }));
+        check("Send the mask off: no mask, ten pictures, still match_first_image", !x.err && !("mask" in x.body) && x.images.length === 10 && x.body.aspect_ratio === "match_first_image" && !oxProblems(x.body).length, x.err || short(keysOf(x.body)));
+        check("... and the layout's cap is ten again", oxen.layout(e({ params: off })).max === 10);
+        x = await runOxen(e({ params: { ...defaults(V.settings), mode: "fast", grounding: "force", safety_tolerance: 9 } }));
+        check("Mode fast, Grounding force, a safety of 9 held to 4", !x.err && x.body.mode === "fast" && x.body.grounding === "force" && x.body.safety_tolerance === 4 && !oxProblems(x.body).length, x.err || short({ m: x.body.mode, g: x.body.grounding, s: x.body.safety_tolerance }));
+        x = await runOxen(e({ params: { ...defaults(V.settings), grounding: true } }));
+        check("a switch from an agent: grounding true reads as auto", !x.err && x.body.grounding === "auto", x.err || x.body.grounding);
+        for (const [k, v, re] of [["grounding", "sometimes", /Grounding is auto, force or off/], ["mode", "turbo", /Mode is quality or fast, not "turbo"/], ["use_mask", "maybe", /Send the mask is on or off/]]) {
+            x = await runOxen(e({ params: { ...defaults(V.settings), [k]: v } }));
+            check(`an unknown ${k} is refused before any request`, re.test(x.err || "") && !x.calls.length, x.err);
+        }
+    });
+    await section("4d. Oxen.ai: boxes and Generate new", async () => {
+        const base = e({ references: [REF[0]] });
+        const req = withBoxes(base, oxen.layout(base));
+        let x = await runOxen(req);
+        check("the boxes stay in the prompt (the schema's flux format), no bounding_boxes field", !x.err && !("bounding_boxes" in x.body) && x.body.prompt.startsWith("make the door red") && /cat_1/.test(x.body.prompt) && /bin_1/.test(x.body.prompt) && !oxProblems(x.body).length && !req.boundingBoxes, x.err || x.body.prompt.slice(0, 300));
+        x = await runOxen(t());
+        check("a new image: /images/generate with prompt, the nearest preset 16:9, 1MP, mode, safety, grounding, png; no pictures, no mask",
+            !x.err && eq(x.calls, ["POST https://hub.oxen.ai/api/ai/images/generate"]) && eq(keysOf(x.body), ["aspect_ratio", "grounding", "mode", "model", "output_format", "prompt", "resolution", "response_format", "safety_tolerance"]) && x.body.aspect_ratio === "16:9" && x.body.resolution === "1MP" && !oxProblems(x.body).length, x.err || short(x.body));
+        x = await runOxen(t({ width: 4096, height: 4096, aspect: "1:1" }));
+        check("a 4096 x 4096 new image asks for 16MP at 1:1", !x.err && x.body.resolution === "16MP" && x.body.aspect_ratio === "1:1", x.err || short(x.body));
+        x = await runOxen(t({ references: [REF[0], REF[1]], width: 2048, height: 2048, mask: MASK }));
+        check("a new image with two reference layers: /images/edit, input_image [ref, ref], 1:1, 4MP, no mask", !x.err && eq(x.calls, ["POST https://hub.oxen.ai/api/ai/images/edit"]) && x.images.map(tagOf).join() === "REF0,REF1" && x.body.aspect_ratio === "1:1" && x.body.resolution === "4MP" && !("mask" in x.body) && !oxProblems(x.body).length, x.err || short(keysOf(x.body)));
+    });
+    await section("4e. FLUX 3 Image on Oxen is unchanged", async () => {
+        const V3 = loadRecipe("flux3").providers.oxen;
+        const x = await runOxen(editReq(V3, "oxen", { cropAspect: "4:3", params: defaults(V3.settings) }));
+        check("flux-3-image: no mask or mode, a boolean grounding, a k tier, the crop's preset", !x.err && x.body.model === "flux-3-image" && !("mask" in x.body) && !("mode" in x.body) && x.body.grounding === true && x.body.resolution === "1k" && x.body.aspect_ratio === "4:3", x.err || short({ ...x.body, input_image: undefined }));
+    });
+}
+
 async function main() {
     await comfyRouter();
     await openRouter();
     await waveSpeed();
-    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY)), `${ERRORS.length} errors`);
+    await oxenAi();
+    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");
