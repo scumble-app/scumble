@@ -42,7 +42,7 @@ https://replicate.com/ideogram-ai/ideogram-4-6-precise-edit, Comfy Cloud's live 
 | fal | `ideogram/v4.6/edit` (`edit_precision: "high"` = Precise Edit) | `ideogram/v4.6` | `mask_url`, black = edit | `reference_image_urls` 4 / 3 | `context_window` `none`/`auto`, `context_window_box {x_min,y_min,x_max,y_max}`; `image_size` presets or `{width,height}` up to 4096 per side; `enable_prompt_expansion`; no `magic_prompt` in 4.6 |
 | Replicate | `ideogram-ai/ideogram-4-6-precise-edit` | `ideogram-ai/ideogram-4-6` | yes, black = edit | 4 / 3 | schema tab did not render: field names from the README (`images`, `size`, `mask`, `context_window`); read the schema with the token before building |
 | Comfy Cloud | partner node `IdeogramPreciseEditApi`, `model: ideogram-4.6` | `IdeogramTextToImageApi` | `model.mask`, **white = edit** | `model.images.image_2..5`, named `@Image2`... in the prompt | `context_window` `none`/`auto`/`custom` |
-| Comfy Router | not checked | not checked | | | 4.5 is `ideogram/ideogram-4-5`; read the Router's model list (`comfy.models`) for a 4.6 id |
+| Comfy Router | `ideogram/ideogram-4-6` with `image` (Precise Edit) | the same id without images, `size` `WxH` up to 16.7 MP, sides to 8192, 6:1 | `mask` (Precise Edit only; Ideogram's black = edit passed through, to confirm) | `reference_images` 4 / 3 | schema in `tools/refs/comfyrouter/ideogram_ideogram-4-6.json` (docs.comfy.org/router-schemas, read 2026-12-10); `context_window` auto / none / region; `background` and `magic_prompt` Generate only; images as `data:` URIs as for 4.5 |
 | WaveSpeedAI, OpenRouter | nothing found 2026-12-10 | | | | |
 | Local | Ideogram 4.6 Dev (open weights, non-commercial) | | | | `ideogram-oss/ComfyUI-Ideogram4`; not looked at further |
 
@@ -61,6 +61,13 @@ https://replicate.com/ideogram-ai/ideogram-4-6-precise-edit, Comfy Cloud's live 
 
 ## 3. Build steps
 
+Decided by the user (2026-12-10): **the default is Comfy Router or Comfy Cloud** ("comfy router oder cloud"); the
+Router variant is the default (its schema has the mask, references and 4K, like Cloud's node), Cloud second. **The direct
+Ideogram API is built** (I4) and **a local recipe on Ideogram 4.6 Dev** (I6), both in this update.
+
+- **I0 - Comfy Router** (the default): the variant on `ideogram/ideogram-4-6` like 4.5's (`comfyrouter.js`'s ideogram
+  dialect): `image` + `mask` (black = edit) + `reference_images` for Generate, `context_window: "auto"` with a mask,
+  `size` `WxH` for Generate new; hold the body to the saved schema in `tools/ideogram46_test.js`.
 - **I1 - fal** (the adapter exists): the variant on `ideogram/v4.6/edit` with `edit_precision: "high"`, `mask_url`
   inverted to black = edit (as 4.5 on Replicate does), `reference_image_urls`, `context_window: "auto"` when a mask
   goes; the text route `ideogram/v4.6` with `image_size {width, height}`, `enable_prompt_expansion` off when boxes go.
@@ -73,12 +80,17 @@ https://replicate.com/ideogram-ai/ideogram-4-6-precise-edit, Comfy Cloud's live 
 - **I4 - Ideogram direct** (optional, on the user's word): `electron/main/providers/ideogram.js`, a key slot
   "Ideogram" in Settings › API providers, multipart, the URL fetched before it expires, `is_image_safe` false as a
   refusal with its own words. This is also what item 30 wanted for Ideogram 4.
-- **I5 - Comfy Router**: only if its model list has a 4.6 id.
+- **I6 - Ideogram 4.6 Dev on the user's ComfyUI**: read `ideogram-oss/ComfyUI-Ideogram4` (its nodes, a mask or only
+  image to image, the model files and their size) and the weights' licence text first; a local recipe with an Inpaint
+  Canvas node like the other local recipes; the recipe and the docs say the licence is non-commercial. The user's
+  ComfyUI is a production machine: installing the pack and the weights is the user's step.
 - Docs: `docs/RECIPES.md` "Ideogram 4.6", CHANGELOG, the manual's model list if it names Ideogram; close #18 with the
   release. Never run live until the user runs it on a key (say so in public texts).
 
-## 4. Questions for the user
+## 4. Questions answered (2026-12-10)
 
-1. Which host is the default: **fal** (adapter there, mask, 4K, references) or **Ideogram direct** (I4, a new key)?
-2. Build the direct adapter (I4) in this update at all?
-3. A local recipe for **Ideogram 4.6 Dev** (open weights, non-commercial licence, its own ComfyUI node pack)?
+1. Default host: "comfy router oder cloud" -> Comfy Router, Cloud second.
+2. The direct Ideogram adapter (I4): yes.
+3. A local recipe on Ideogram 4.6 Dev (I6): yes.
+
+Order: I0, I3, I1, I2, I4, I6, one step per session with its commit.
