@@ -145,3 +145,12 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   (inline up to 256 kB, else the Files API) as `images` and `mask`, `bounding_boxes` as the JSON string the schema
   types, no seed (`omit`); `layout` / `textLayout` name `input.images[i]` and `input.mask`. Variant after `wavespeed`,
   BFL's rows. Tests: `tools/flux31_hosts_test.js` section 6 (each input held to the stored schema).
+- **F7 Comfy Cloud (main loop).** As planned, with question 3's default (the boxes as prompt text, FLUX 3's rows; the
+  node's `CreateBoundingBoxes` input is not wired). `comfycloud.js`: `SHAPES.Flux31ImageNode` (the crop as
+  `images.image_1`, the references after it, `mask` through ImageToMask; an edit "match image 1" for aspect and size,
+  a new image the nearest of the node's 15 presets and of its six tiers 1K .. 4K by the side of the same area;
+  grounding off and safety 2 over the node's auto and 4), `LAYOUTS` (nine with the mask, ten without), `TEXT_NODES`,
+  `NODE_PICTURES` 10; generic: `options.hard_mask` (the mask hardened before its upload), a *Send the mask* row
+  (`use_mask`) off leaves the mask out on any node (`maskRowOff`), `KEEPS_AUTO` lets Grounding's "auto" through the
+  params loop that otherwise drops "auto". Spec in `tools/refs/comfy_cloud/nodes/Flux31ImageNode.json`. Tests:
+  `tools/flux31_hosts_test.js` section 7. **All seven hosts are built; item 81 closes with the release.**

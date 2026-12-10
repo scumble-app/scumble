@@ -1945,6 +1945,13 @@ without `target_box`. Rows Mode, Safety tolerance (2), Prompt expansion (off). S
 `resolution` 1k / 2k / 4k, mode, grounding, safety, png, no seed. Schema in
 `tools/refs/replicate/black-forest-labs_flux-3.1-image.json`.
 
+**Comfy Cloud** (F7): the partner node `Flux31ImageNode` (`options.node`, also for Generate new): the crop as
+`images.image_1`, the Original and the references after it, the selection as `mask` (hardened, `options.hard_mask`;
+nine pictures beside it, ten with *Send the mask* off), "match image 1" for aspect and resolution on an edit, on a new
+image the nearest preset and tier (1K / 1.5K / 2K / 2.5K / 3.5K / 4K). Grounding off and Safety 2 unless a row says
+otherwise (the node's own defaults are auto and 4; `KEEPS_AUTO` lets the row's auto through). Boxes as prompt text.
+Spec in `tools/refs/comfy_cloud/nodes/Flux31ImageNode.json`.
+
 ### Nano Banana 3
 
 `recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant

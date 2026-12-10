@@ -10,13 +10,13 @@ the section for its version; `docs/` and the commit history hold the technical d
   beside it; the answer comes back at the crop's size. Generate new makes the picture at
   the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
   Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
-- **FLUX 3.1 Image on Comfy Router, OpenRouter, Replicate, WaveSpeedAI, Oxen.ai and fal.ai**, beside Black Forest Labs' own
-  API. Where the host takes a mask (all but fal.ai), the selection goes as a black-and-white mask (*Send the mask*, on
-  by default; nine pictures beside it, ten without); on fal.ai the crop is edited by instruction and your selection
-  limits what lands. The Mode row (on fal.ai it picks the fast endpoint), the boxes (as a field on every host but
-  Oxen.ai, which reads them in the prompt), and Safety tolerance and Grounding where the host takes them. WaveSpeedAI
-  asks for the size tier of the selection's own size, so a large selection still comes back at 4K from a 4 MP crop.
-  Not run yet.
+- **FLUX 3.1 Image on every host that serves it**: Comfy Router, Comfy Cloud, OpenRouter, Replicate, WaveSpeedAI,
+  Oxen.ai and fal.ai, beside Black Forest Labs' own API. Where the host takes a mask (all but fal.ai), the selection
+  goes as a black-and-white mask (*Send the mask*, on by default; nine pictures beside it, ten without); on fal.ai the
+  crop is edited by instruction and your selection limits what lands. The Mode row (on fal.ai it picks the fast
+  endpoint), the boxes (as a field on most hosts, as text in the prompt on Oxen.ai and Comfy Cloud), and Safety
+  tolerance and Grounding where the host takes them. WaveSpeedAI asks for the size tier of the selection's own size, so
+  a large selection still comes back at 4K from a 4 MP crop. Not run yet.
 - **Ideogram 4.6 Dev on your own ComfyUI** (0.48 or newer), two recipes from Comfy's templates: *Ideogram 4.6 Dev*
   makes new pictures with Generate new, *Ideogram 4.6 Dev Edit* renders the crop again from an instruction with up to
   three more pictures (named image 2 to 4 in the prompt) and puts back every pixel the edit did not change. A *Magic

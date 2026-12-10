@@ -344,7 +344,7 @@ async function main() {
             // FLUX 3 Image (docs/PLAN_FLUX3.md): the text route takes the reference layers, up to ten
             flux3: { bfl: {}, openrouter: {}, comfyrouter: {}, fal: { model: "blackforestlabs/flux-3/edit-image" }, wavespeed: { model: "black-forest-labs/flux-3/image-edit" }, oxen: {} },
             // FLUX 3.1 Image (2026-12-02, written before the release; the other hosts from 2026-12-10, item 81)
-            flux3_1: { bfl: {}, fal: { model: "blackforestlabs/flux-3.1/edit-image" }, wavespeed: { model: "black-forest-labs/flux-3.1-image/edit" }, replicate: {}, openrouter: {}, comfyrouter: {}, oxen: {} },
+            flux3_1: { bfl: {}, fal: { model: "blackforestlabs/flux-3.1/edit-image" }, wavespeed: { model: "black-forest-labs/flux-3.1-image/edit" }, replicate: {}, openrouter: {}, comfyrouter: {}, comfycloud: {}, oxen: {} },
             gpt_image_2: { toapis: {}, openai: {}, fal: { model: "openai/gpt-image-2/edit" }, replicate: {}, wavespeed: { model: "openai/gpt-image-2/edit" }, openrouter: {}, comfyrouter: {}, oxen: {}, magnific: { model: "text-to-image/gpt-image-2-edit" } },
             gpt_image_2_5_flare: { toapis: {}, openai: {}, fal: { model: "openai/gpt-image-2.5/flare/edit" }, replicate: {}, wavespeed: { model: "openai/gpt-image-2.5-flare/edit" }, openrouter: {}, comfyrouter: {}, oxen: {}, magnific: { model: "text-to-image/gpt-image-2-5-edit" } },
             gpt_image_2_5_sunburst: { toapis: {}, openai: {}, fal: { model: "openai/gpt-image-2.5/sunburst/edit" }, replicate: {}, wavespeed: { model: "openai/gpt-image-2.5-sunburst/edit" }, openrouter: {}, comfyrouter: {}, oxen: {}, magnific: { model: "text-to-image/gpt-image-2-5-edit" } },
@@ -405,7 +405,7 @@ async function main() {
             }
         }
         const stale = Object.entries(TEXT_REFS).flatMap(([id, rows]) => Object.keys(rows).map((pid) => `${id}/${pid}`)).filter((n) => !seen.has(n));
-        check(`every shipped variant with a text shape carries the table's text.refs, normalised (${withRefs} take references of ${withText})`, !wrong.length && withRefs === 155, wrong.slice(0, 5).join(" | ") || `${withRefs} with text.refs`);
+        check(`every shipped variant with a text shape carries the table's text.refs, normalised (${withRefs} take references of ${withText})`, !wrong.length && withRefs === 156, wrong.slice(0, 5).join(" | ") || `${withRefs} with text.refs`);
         check("every row of the table names a shipped provider variant", !stale.length, stale.join(", "));
         check("every text shape without text.refs is on the takes-none list", !none.length, none.join(", "));
         const noneStale = Object.entries(TAKES_NONE).flatMap(([id, pids]) => pids.map((pid) => `${id}/${pid}`)).filter((n) => { const [id, pid] = n.split("/"); const r = list.find((x) => x.id === id); return !r || !r.providers[pid] || !r.providers[pid].text || r.providers[pid].text.refs !== null; });

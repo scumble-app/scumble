@@ -1,0 +1,115 @@
+{
+  "source": "Comfy Cloud's node catalog: get_node Flux31ImageNode through the Comfy Cloud MCP, catalog 2026-12-10T17:58Z, read by the main loop and transcribed here (the inputs an API-format prompt sets, not the raw answer).",
+  "class": "Flux31ImageNode",
+  "display_name": "FLUX 3.1 Image",
+  "category": "partner/image/BFL",
+  "description": "Generates an image with FLUX 3.1 Image from a prompt, or edits and combines up to 10 reference images. Refer to the references in the prompt as image 1, image 2, and so on.",
+  "inputs": {
+    "prompt": {
+      "type": "STRING",
+      "required": true,
+      "default": ""
+    },
+    "images": {
+      "type": "COMFY_AUTOGROW_V3",
+      "required": false,
+      "slots": [
+        "images.image_1",
+        "images.image_2",
+        "images.image_3",
+        "images.image_4",
+        "images.image_5",
+        "images.image_6",
+        "images.image_7",
+        "images.image_8",
+        "images.image_9",
+        "images.image_10"
+      ],
+      "note": "0-10 IMAGE links, 9 with a mask; the mask and 'match image 1' apply to image 1"
+    },
+    "mode": {
+      "type": "COMBO",
+      "required": true,
+      "default": "quality",
+      "options": [
+        "fast",
+        "quality"
+      ]
+    },
+    "aspect_ratio": {
+      "type": "COMBO",
+      "required": true,
+      "default": "auto",
+      "options": [
+        "auto",
+        "match image 1",
+        "21:9",
+        "2:1",
+        "16:9",
+        "3:2",
+        "7:5",
+        "4:3",
+        "5:4",
+        "1:1",
+        "4:5",
+        "3:4",
+        "5:7",
+        "2:3",
+        "9:16",
+        "1:2",
+        "9:21"
+      ]
+    },
+    "resolution": {
+      "type": "COMBO",
+      "required": true,
+      "default": "2K",
+      "options": [
+        "1K",
+        "1.5K",
+        "2K",
+        "2.5K",
+        "3.5K",
+        "4K",
+        "match image 1"
+      ]
+    },
+    "grounding": {
+      "type": "COMBO",
+      "required": true,
+      "default": "auto",
+      "options": [
+        "off",
+        "auto",
+        "force"
+      ]
+    },
+    "seed": {
+      "type": "INT",
+      "required": true,
+      "default": 42,
+      "min": 0,
+      "max": 4294967295
+    },
+    "safety_tolerance": {
+      "type": "INT",
+      "required": true,
+      "default": 4,
+      "min": 0,
+      "max": 4
+    },
+    "mask": {
+      "type": "MASK",
+      "required": false,
+      "note": "white areas of image 1 may change, black stay; image 1's aspect ratio"
+    },
+    "bounding_boxes": {
+      "type": "ARRAY",
+      "required": false,
+      "note": "from Create Bounding Boxes; not wired by Scumble"
+    }
+  },
+  "outputs": [
+    "IMAGE"
+  ]
+}

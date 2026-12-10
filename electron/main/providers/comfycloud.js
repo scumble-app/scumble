@@ -44,6 +44,7 @@ const path = require("node:path");
 const { readError, sleep, num, closestAspect, editAspect, fitPixels, uploadUrlOk, downloadImage } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
 const ideogram46 = require("./ideogram46");
+const flux3 = require("./flux3");
 
 const BASE = "https://cloud.comfy.org";
 
@@ -65,6 +66,14 @@ function fit(w, h, lo, hi, step) {
 const GEMINI_AR = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
 // Nano Banana 3's presets (NANO_BANANA_3_ASPECT_RATIOS in comfy_api_nodes/nodes_gemini.py)
 const NB3_AR = [...GEMINI_AR, "1:4", "4:1", "1:8", "8:1"];
+// FLUX 3.1 Image's node (Flux31ImageNode, tools/refs/comfy_cloud/nodes): its aspect presets and its size tiers by side
+const FLUX31_AR = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21"];
+const FLUX31_TIERS = [["1K", 1024], ["1.5K", 1536], ["2K", 2048], ["2.5K", 2560], ["3.5K", 3584], ["4K", 4096]];
+/** The node's tier nearest a w x h picture's area (a side of the square of the same area). */
+const flux31Tier = (w, h) => {
+    const side = Math.sqrt(Math.max(1, +w || 1024) * Math.max(1, +h || 1024));
+    return FLUX31_TIERS.reduce((a, b) => (Math.abs(b[1] - side) < Math.abs(a[1] - side) ? b : a))[0];
+};
 
 // GPT Image 2.6 on OpenAIGPTImageNodeV2 (the node's spec read on Comfy Cloud on 2026-11-07, saved as
 // tools/refs/comfy_cloud/nodes/OpenAIGPTImageNodeV2.json): the 2.6 options carry 2.5's sub-fields plus a required
@@ -220,6 +229,23 @@ const SHAPES = {
         g.set("model.size", "auto");
         if (+v.width > 0 && +v.height > 0) { g.set("model.size", "custom"); g.set("model.width", +v.width); g.set("model.height", +v.height); }
     },
+    // FLUX 3.1 Image (Flux31ImageNode, its spec on Comfy Cloud read 2026-12-10): the pictures in images.image_1 ..
+    // image_10 (nine beside the mask), the selection as `mask` (white may change); an edit keeps image 1's framing and
+    // size ("match image 1", up to 4K), a new image goes at the preset and tier nearest the asked size. Grounding off
+    // and safety 2 (BFL's defaults; the node's own are auto and 4), mode quality; the rows override them.
+    Flux31ImageNode(g, v) {
+        g.set("prompt", v.prompt); g.set("seed", v.seed); g.set("mode", "quality"); g.set("grounding", "off"); g.set("safety_tolerance", 2);
+        if (g.crop) {
+            g.set("aspect_ratio", "match image 1"); g.set("resolution", "match image 1");
+            g.images("images.image_", [g.crop, ...g.refs]);
+            const m = g.mask();
+            if (m) g.set("mask", m);
+        } else {
+            g.set("aspect_ratio", v.aspect && FLUX31_AR.includes(v.aspect) ? v.aspect : closestAspect(Math.max(1, +v.width || 1024), Math.max(1, +v.height || 1024), FLUX31_AR));
+            g.set("resolution", flux31Tier(v.width, v.height));
+            g.images("images.image_", g.refs);
+        }
+    },
     QwenImageEditApi(g, v) {
         g.set("model", v.model); g.set("model.prompt", v.prompt); g.set("model.negative_prompt", v.negative || "");
         g.set("size", "match input"); g.set("n", 1); g.set("seed", v.seed); g.set("prompt_extend", true); g.set("watermark", false);
@@ -240,6 +266,7 @@ const NODE_PICTURES = {
     Flux2ImageNode: 8,
     QwenImageEditApi: 3,
     Krea3ImageNode: 8,
+    Flux31ImageNode: 10,
 };
 const picturesOf = (node, model) => (typeof NODE_PICTURES[node] === "function" ? NODE_PICTURES[node](model) : NODE_PICTURES[node]);
 
@@ -258,8 +285,16 @@ const cropOnly = (field) => layoutOf({ seq: [["crop", field]], max: 1, drops: ON
 // as for every instruction edit; the answer's note says so once. With the crop alone the mask goes as before.
 const MASK_ONE_PICTURE = new Set(["OpenAIGPTImageNodeV2"]);
 const MASK_LEFT_OUT = "Comfy Cloud's GPT Image node takes a mask with one picture only: sent without the mask, the selection still limits the result.";
-/** Whether a run of `node` would send the selection's mask: a mask, and on an edit only with options.mask (g.mask()'s rule). */
-const maskWanted = (req) => !!req.mask && !(req.kind === "edit" && !(req.options && req.options.mask));
+/** A *Send the mask* row (`use_mask`, FLUX 3.1) switched off; any other value, or none, leaves the mask to the rules. */
+const maskRowOff = (req) => {
+    const v = ((req && req.params) || {}).use_mask;
+    return v === "" || v == null ? false : !flux3.switchOf(v, "Send the mask", req);
+};
+/**
+ * Whether a run of `node` would send the selection's mask: a mask, on an edit only with options.mask (g.mask()'s rule),
+ * and not with a *Send the mask* row off.
+ */
+const maskWanted = (req) => !!req.mask && !(req.kind === "edit" && !(req.options && req.options.mask)) && !maskRowOff(req);
 /** Whether this run leaves the mask out because the node takes it beside one picture only and more go. */
 const maskLeftOut = (node, req) => MASK_ONE_PICTURE.has(node) && maskWanted(req) && refRoles(req).length > 0;
 /** The answer's note for a run that left the mask out, or none. */
@@ -286,6 +321,8 @@ const LAYOUTS = {
     Krea3ImageNode: (req) => layoutOf({ seq: [["crop", `${KREA3_IMAGE}0`], ...refRoles(req).map(([role, i]) => [role, `${KREA3_IMAGE}${i + 1}`, i])], max: picturesOf("Krea3ImageNode", req.model) }),
     // the crop and 4 references, 3 when the mask goes (the node's description; Ideogram's own rule)
     IdeogramPreciseEditApi: (req, mask) => layoutOf({ seq: autogrow(req), own: mask ? [["mask", "model.mask"]] : [], max: mask ? 4 : 5 }),
+    // the crop and nine references, eight when the mask goes (the node's tooltip: "up to 10 (9 with a mask)")
+    Flux31ImageNode: (req, mask) => layoutOf({ seq: [["crop", "images.image_1"], ...refRoles(req).map(([role, i]) => [role, `images.image_${i + 2}`, i])], own: mask ? [["mask", "mask"]] : [], max: mask ? 9 : 10 }),
 };
 
 // The partner nodes that make a new image themselves (Generate new without a graph of its own): where its references go
@@ -294,6 +331,7 @@ const TEXT_NODES = {
     GeminiNanoBanana3: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `images.image_${i + 1}`, i]), max: picturesOf("GeminiNanoBanana3") }),
     // Ideogram's text node takes no picture: the prompt alone
     IdeogramTextToImageApi: () => layoutOf({ drops: "Ideogram's text-to-image node takes no reference images" }),
+    Flux31ImageNode: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `images.image_${i + 1}`, i]), max: picturesOf("Flux31ImageNode") }),
 };
 /**
  * The partner node a run goes to: `options.text_node` for a new image where the variant names one (Ideogram makes new
@@ -374,6 +412,10 @@ const AFTER_PARAMS = {
         if (inputs["model.thinking_mode"] === "ultra" && !Object.keys(inputs).some((k) => k.startsWith(KREA3_IMAGE))) inputs["model.thinking_mode"] = "high";
     },
 };
+
+// The rows whose "auto" is a choice the node acts on rather than "leave it to the shape" (FLUX 3.1's Grounding auto:
+// search when the prompt needs it; the shape's default is off)
+const KEEPS_AUTO = { Flux31ImageNode: new Set(["grounding"]) };
 
 async function upload(ctx, bytes, name) {
     const fd = new FormData();
@@ -756,7 +798,9 @@ async function buildGraph(req, ctx, node) {
         refs.push(load(await put(ctx, req.references[p.ref], `scumble-${stamp}-ref${p.ref + 1}.png`)));
     }
     // the mask only where the layout wires one (g.mask()'s rule), never for a node that takes none
-    const uploadedMask = req.mask && lay.pictures.some((p) => p.role === "mask") ? await put(ctx, req.mask, `scumble-${stamp}-mask.png`) : null;
+    // (`options.hard_mask`: the stitch's feathered mask in black and white first, as FLUX 3.1 takes it everywhere)
+    const maskBytes = req.mask && req.options && req.options.hard_mask ? flux3.hardMaskPng(req.mask, ctx) : req.mask;
+    const uploadedMask = req.mask && lay.pictures.some((p) => p.role === "mask") ? await put(ctx, maskBytes, `scumble-${stamp}-mask.png`) : null;
     let maskLink = null;
     const partner = { class_type: node, inputs: {} };
     const g = {
@@ -780,7 +824,9 @@ async function buildGraph(req, ctx, node) {
     if (!shape) throw new Error(`Comfy Cloud: no wiring for the node ${node} (known: ${Object.keys(SHAPES).join(", ")})`);
     shape(g, vals);
     // recipe settings and fixed values by input key (the settings' keys are the full input keys)
-    for (const [k, v] of Object.entries(req.params)) { if (k === "random_seed" || k === "model" || v === "" || v == null || v === "auto") continue; partner.inputs[k] = v; }
+    // ("auto" leaves the shape's value, except where it is a real choice of the node: KEEPS_AUTO; use_mask is no input)
+    const keepsAuto = KEEPS_AUTO[node] || new Set();
+    for (const [k, v] of Object.entries(req.params)) { if (k === "random_seed" || k === "model" || k === "use_mask" || v === "" || v == null || (v === "auto" && !keepsAuto.has(k))) continue; partner.inputs[k] = v; }
     if (AFTER_PARAMS[node]) AFTER_PARAMS[node](partner.inputs, vals);
     const pid = String(++n);
     // the answer's fit when the shape chose a preset off the crop and no row changed it (not part of the graph sent)

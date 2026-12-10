@@ -901,6 +901,67 @@ async function replicateAi() {
     });
 }
 
+// ---- 7. Comfy Cloud (F7) ----------------------------------------------------------------------------------------------
+
+const cloud = require(path.join(PROV, "comfycloud.js"));
+const CSPEC = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "comfy_cloud", "nodes", "Flux31ImageNode.json"), "utf8")).inputs;
+/** Problems of the partner node's inputs against its spec (the keys it lists, its combos and ranges, every required one). */
+function cloudProblems(inputs) {
+    const out = [];
+    const slot = (k) => /^images\.image_([1-9]|10)$/.test(k);
+    for (const [k, d] of Object.entries(CSPEC)) if (d.required && !(k in inputs)) out.push(`missing ${k}`);
+    for (const [k, v] of Object.entries(inputs)) {
+        if (slot(k)) continue;
+        const d = CSPEC[k];
+        if (!d) { out.push(`unknown ${k}`); continue; }
+        if (d.options && !d.options.includes(v)) out.push(`${k} ${v}`);
+        if (d.type === "INT" && (!Number.isInteger(v) || v < d.min || v > d.max)) out.push(`${k} ${v}`);
+    }
+    return out;
+}
+async function cloudAi() {
+    const V = R.providers.comfycloud;
+    const uploads = [];
+    const ctx = { key: "test-cloud", bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, upload: async (bytes, name) => { uploads.push([name.replace(/^scumble-\w+-/, ""), Buffer.from(bytes)]); return `f${uploads.length}.png`; } };
+    const e = (extra) => ({ ...editReq(V, "comfycloud", extra), params: { ...defaults(V.settings), ...((extra && extra.params) || {}) } });
+    const t = (extra) => textReq(V, "comfycloud", extra);
+    const build = async (req) => { uploads.length = 0; let g = null, err = null; try { g = await cloud._buildGraph(req, ctx, "Flux31ImageNode"); } catch (x) { err = String(x.message || x); } const n = g && Object.values(g).find((x) => x.class_type === "Flux31ImageNode"); return { g, n, err, via: (l) => l && g[l[0]] }; };
+    await section("7a. Comfy Cloud: the variant", async () => {
+        check("a comfycloud variant on Flux31ImageNode (an edit with the mask, hardened), right after comfyrouter", V && V.input === "edit" && V.options.node === "Flux31ImageNode" && V.options.mask === true && V.options.hard_mask === true && V.options.boxes === "flux3" && R.providerIds.indexOf("comfycloud") === R.providerIds.indexOf("comfyrouter") + 1, short(V && { o: V.options, ids: R.providerIds }));
+        check("rows as BFL's, each a node input (or Send the mask)", eq(V.settings.map((s) => s.key), BFL.settings.map((s) => s.key)) && V.settings.every((s) => s.key === "use_mask" || s.key in CSPEC) && eq(V.text.settings.map((s) => s.key), BFL.text.settings.map((s) => s.key)));
+        check("the note says it has not run live; the description says Also on Comfy Cloud", /not run against the live API yet/.test(V.note) && /Also on Comfy Cloud\./.test(R.description));
+    });
+    await section("7b. Comfy Cloud: an edit with the mask", async () => {
+        let x = await build(e({ references: [REF[0], REF[1]] }));
+        check("an edit: only inputs the node lists, every required one", !x.err && !!x.n && !cloudProblems(x.n.inputs).length, x.err || short(cloudProblems(x.n.inputs)));
+        check("... match image 1 for both aspect and size, mode quality, grounding off, safety 2, seed 7, the prompt as written", x.n.inputs.aspect_ratio === "match image 1" && x.n.inputs.resolution === "match image 1" && x.n.inputs.mode === "quality" && x.n.inputs.grounding === "off" && x.n.inputs.safety_tolerance === 2 && x.n.inputs.seed === 7 && x.n.inputs.prompt === "make the door red", short(x.n.inputs));
+        check("... the crop as images.image_1, the references as image_2 and image_3, uploaded in that order", eq(uploads.map((u) => u[0]), ["crop.png", "ref1.png", "ref2.png", "mask.png"]) && [1, 2, 3].every((i) => x.via(x.n.inputs[`images.image_${i}`]).class_type === "LoadImage") && !("images.image_4" in x.n.inputs), short(uploads.map((u) => u[0])));
+        const m = x.via(x.n.inputs.mask);
+        check("... the mask through ImageToMask's red channel", !!m && m.class_type === "ImageToMask" && m.inputs.channel === "red", short(m));
+        const bad = notHard(uploads[3] && uploads[3][1]);
+        check("... the mask uploaded black and white, white where the stitch repaints, every pixel", bad === null, bad);
+        x = await build(e({ params: { use_mask: false }, references: REF.slice(0, 9) }));
+        check("Send the mask off: no mask uploaded or wired, ten pictures, no use_mask input", !x.err && !("mask" in x.n.inputs) && !uploads.some((u) => u[0] === "mask.png") && "images.image_10" in x.n.inputs && !("use_mask" in x.n.inputs) && !cloudProblems(x.n.inputs).length, x.err || short(keysOf(x.n.inputs)));
+        check("layout: nine with the mask, ten without", cloud.layout(e({})).max === 9 && cloud.layout(e({ params: { use_mask: false } })).max === 10 && eq(cloud.layout(e({ references: [REF[0]] })).pictures.map((p) => [p.role, p.field]), [["crop", "images.image_1"], ["reference", "images.image_2"], ["mask", "mask"]]));
+        x = await build(e({ references: REF.slice(0, 9) }));
+        check("nine references beside the mask are refused before any upload", /at most 9 pictures/.test(x.err || "") && !uploads.length, x.err);
+        x = await build(e({ params: { mode: "fast", grounding: "auto", safety_tolerance: 4 } }));
+        check("the rows go as written, Grounding auto included (a real choice here, not the shape's default)", !x.err && x.n.inputs.mode === "fast" && x.n.inputs.grounding === "auto" && x.n.inputs.safety_tolerance === 4, x.err || short(x.n.inputs));
+        x = await build(e({ params: { use_mask: "maybe" } }));
+        check("a Send the mask that is no switch is refused before any upload", /Send the mask is on or off/.test(x.err || "") && !uploads.length, x.err);
+    });
+    await section("7c. Comfy Cloud: Generate new", async () => {
+        let x = await build(t({ width: 1344, height: 768 }));
+        check("a new image: no picture, the preset 16:9 and the tier 1K nearest 1344 x 768, grounding off, safety 2", !x.err && !Object.keys(x.n.inputs).some((k) => k.startsWith("images.")) && x.n.inputs.aspect_ratio === "16:9" && x.n.inputs.resolution === "1K" && x.n.inputs.grounding === "off" && !cloudProblems(x.n.inputs).length, x.err || short(x.n.inputs));
+        x = await build(t({ width: 2560, height: 2560 }));
+        const y = await build(t({ width: 3500, height: 3500 }));
+        check("2560 x 2560 asks for 1:1 at 2.5K, 3500 x 3500 at 3.5K (the tier nearest the side of the same area)", !x.err && x.n.inputs.resolution === "2.5K" && x.n.inputs.aspect_ratio === "1:1" && y.n.inputs.resolution === "3.5K", x.err || short([x.n.inputs.resolution, y.n.inputs.resolution]));
+        x = await build(t({ width: 4096, height: 4096, references: [REF[0], REF[1]] }));
+        check("a new image with two references: images.image_1 and image_2, 4K", !x.err && x.via(x.n.inputs["images.image_1"]).class_type === "LoadImage" && "images.image_2" in x.n.inputs && !("images.image_3" in x.n.inputs) && x.n.inputs.resolution === "4K" && !("mask" in x.n.inputs), x.err || short(keysOf(x.n.inputs)));
+        check("textLayout: the references from images.image_1, ten at most", eq(cloud.textLayout(t({ references: [REF[0]] })).pictures.map((p) => p.field), ["images.image_1"]) && cloud.textLayout(t({})).max === 10);
+    });
+}
+
 async function main() {
     await comfyRouter();
     await openRouter();
@@ -908,6 +969,7 @@ async function main() {
     await oxenAi();
     await falAi();
     await replicateAi();
+    await cloudAi();
     check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY) || m.includes(FKEY) || m.includes(PKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
