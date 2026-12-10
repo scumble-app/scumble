@@ -13,6 +13,9 @@
 // image list takes (the crop included); a run with more is refused before sending.
 // layout(req) declares where each picture goes (docs/PLAN_REFS.md C3).
 //
+// FLUX 3.1 Image (blackforestlabs/flux-3.1/edit-image and text-to-image, item 81 F5; schemas in tools/refs/fal): FLUX 3's
+// sizing below, no mask (the stitch keeps the selection), `options.mode_route` (the Mode row's fast goes to the
+// fast/ endpoint, modelOf), `options.box_field: "fal"` (the boxes in fal's bounding_boxes shape, boxes.js rowsFal31).
 // FLUX 3 Image (blackforestlabs/flux-3/edit-image and text-to-image; docs/PLAN_FLUX3.md "fal"): `options.sizing:
 // "flux3"` sends FLUX 3's shape instead of a size: `resolution` the tier by area (flux3.js: 1k / 2k / 4k), on a text
 // run `aspect_ratio` the nearest of `options.aspect_ratios` (fal's 14, no "9:21"), on an edit the preset the crop was
@@ -176,6 +179,9 @@ function inputFor(req) {
         }
         if (input.enable_prompt_expansion !== undefined) input.enable_prompt_expansion = flux3.switchOf(input.enable_prompt_expansion, "Prompt expansion");
     }
+    // FLUX 3.1: Mode picks the endpoint (modelOf), it is no field; the boxes go in fal's own field (boxes.js rowsFal31)
+    if (req.options && req.options.mode_route) delete input.mode;
+    if (req.options && req.options.box_field === "fal" && Array.isArray(req.boundingBoxes) && req.boundingBoxes.length) input.bounding_boxes = req.boundingBoxes;
     // an edit route takes no negative prompt on an edit run, and a text run with references goes to that route
     // (options.edit_negative: a route whose edit does take one, Krea 3)
     if (req.negative && input.negative_prompt === undefined && ((req.options && req.options.edit_negative) || (req.kind !== "edit" && !withRefs))) input.negative_prompt = req.negative;
@@ -359,7 +365,21 @@ async function downloadResult(url, ctx, opts) {
 function modelOf(req) {
     const model = String(req.model || "").replace(/^\/+|\/+$/g, "");
     if (!model) throw new Error("fal.ai recipe has no model id.");
-    return model;
+    return fastRoute(req, model);
+}
+
+/**
+ * `options.mode_route` (FLUX 3.1: fast mode is an endpoint of its own on fal, blackforestlabs/flux-3.1/fast/edit-image
+ * and fast/text-to-image): the Mode row's "fast" puts "fast/" before the route's last part, "quality" (or none) keeps
+ * the model; the row itself is not sent (inputFor drops it). Anything else is refused.
+ */
+function fastRoute(req, model) {
+    if (!(req.options && req.options.mode_route)) return model;
+    const v = (req.params || {}).mode;
+    const m = v === "" || v == null ? "quality" : String(v).trim().toLowerCase();
+    if (m === "quality") return model;
+    if (m !== "fast") throw new Error(`fal.ai ${model}: Mode is quality or fast, not "${String(v).slice(0, 40)}". Nothing was sent.`);
+    return /\/fast\/[^/]+$/.test(model) ? model : model.replace(/\/([^/]+)$/, "/fast/$1");
 }
 
 /**

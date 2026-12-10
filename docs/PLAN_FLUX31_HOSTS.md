@@ -131,3 +131,11 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   pictures). The MP tiers count a megapixel as 1024 x 1024 (as BFL's "1k" tier is 1024 x 1024) with the 15 % slack of
   `flux3.js`; that Oxen means the same megapixel is an assumption. `tools/oxen_test.js` / `.py` list `flux3_1`, the note
   date 2026-12-10, and let the Send the mask row stand outside `accepts`.
+- **F5 fal (main loop).** As planned: variant `fal` right after `bfl` (as in `recipes/flux3.json`), FLUX 3's sizing
+  (`sizing: "flux3"`: the tier by area, the crop widened to fal's 14 presets, fit stretch; pictures 256 px to 4 MP),
+  no mask (`input: "edit"`, the stitch keeps the selection). `fal.js` `fastRoute`: `options.mode_route` sends the Mode
+  row's fast to `.../fast/edit-image` or `.../fast/text-to-image` and drops the field; `boxes.js` `rowsFal31` behind
+  `options.box_field: "fal"` (`label` = the box id, so the prompt's `<id>` names it; `description` "" when a box has
+  none; `source_image_index` 0-based in `image_urls`, the crop 0; a removal without `target_box`). Rows Mode, Safety 2,
+  Prompt expansion (off, fal's default). Schemas in `tools/refs/fal/blackforestlabs_flux-3.1_*.json` (the four routes,
+  2026-12-10). Tests: `tools/flux31_hosts_test.js` section 5 (every input held to the stored schema).

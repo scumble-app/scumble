@@ -1,0 +1,683 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Queue OpenAPI for blackforestlabs/flux-3.1/edit-image",
+  "version": "1.0.0",
+  "description": "The OpenAPI schema for the blackforestlabs/flux-3.1/edit-image queue.",
+  "x-fal-metadata": {
+   "endpointId": "blackforestlabs/flux-3.1/edit-image",
+   "category": "image-to-image",
+   "thumbnailUrl": "https://v3b.fal.media/files/b/0ab4b77c/ypnbAPqIdff9B2hsjeFdj.jpg",
+   "playgroundUrl": "https://fal.ai/models/blackforestlabs/flux-3.1/edit-image",
+   "documentationUrl": "https://fal.ai/models/blackforestlabs/flux-3.1/edit-image/api",
+   "about": "Edit"
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "apiKeyAuth": {
+    "type": "apiKey",
+    "in": "header",
+    "name": "Authorization",
+    "description": "Fal Key"
+   }
+  },
+  "schemas": {
+   "QueueStatus": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "IN_QUEUE",
+       "IN_PROGRESS",
+       "COMPLETED"
+      ]
+     },
+     "request_id": {
+      "type": "string",
+      "description": "The request id."
+     },
+     "response_url": {
+      "type": "string",
+      "description": "The response url."
+     },
+     "status_url": {
+      "type": "string",
+      "description": "The status url."
+     },
+     "cancel_url": {
+      "type": "string",
+      "description": "The cancel url."
+     },
+     "logs": {
+      "type": "object",
+      "description": "The logs.",
+      "additionalProperties": true
+     },
+     "metrics": {
+      "type": "object",
+      "description": "The metrics.",
+      "additionalProperties": true
+     },
+     "queue_position": {
+      "type": "integer",
+      "description": "The queue position."
+     }
+    },
+    "required": [
+     "status",
+     "request_id"
+    ]
+   },
+   "Flux31EditImageInput": {
+    "required": [
+     "prompt",
+     "image_urls"
+    ],
+    "type": "object",
+    "x-fal-order-properties": [
+     "prompt",
+     "image_urls",
+     "bounding_boxes",
+     "aspect_ratio",
+     "resolution",
+     "enable_prompt_expansion",
+     "safety_tolerance",
+     "output_format",
+     "sync_mode",
+     "version"
+    ],
+    "properties": {
+     "bounding_boxes": {
+      "anyOf": [
+       {
+        "maxItems": 32,
+        "items": {
+         "$ref": "#/components/schemas/EditBoundingBox"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Optional layout, with (0, 0) at the top-left of each image: keep, move, resize or remove objects from the references, or place new ones. Name boxes in the prompt by label, e.g. `<dragon>`.",
+      "title": "Bounding Boxes"
+     },
+     "output_format": {
+      "default": "jpeg",
+      "type": "string",
+      "enum": [
+       "jpeg",
+       "png"
+      ],
+      "title": "Output Format",
+      "description": "The format of the generated image."
+     },
+     "prompt": {
+      "examples": [
+       "A red fox leaping over a stream in a pine forest, low-angle wildlife photograph."
+      ],
+      "type": "string",
+      "description": "The prompt to generate an image from.",
+      "title": "Prompt"
+     },
+     "safety_tolerance": {
+      "default": 2,
+      "minimum": 0,
+      "maximum": 4,
+      "description": "Safety tolerance, from 0 (strictest) to 4.",
+      "title": "Safety Tolerance",
+      "type": "integer"
+     },
+     "sync_mode": {
+      "default": false,
+      "type": "boolean",
+      "description": "Return the image as a data URI instead of storing it in request history.",
+      "title": "Sync Mode"
+     },
+     "image_urls": {
+      "maxItems": 10,
+      "minItems": 1,
+      "examples": [
+       [
+        "https://storage.googleapis.com/falserverless/example_inputs/flux2_pro_edit_input.png"
+       ]
+      ],
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Reference image URLs or data URIs, in image 1 through image 10 order. Each must be at least 256 pixels per dimension. Oversized images are automatically downscaled to at most 4 megapixels while preserving aspect ratio. The first controls auto aspect ratio.",
+      "title": "Image Urls"
+     },
+     "resolution": {
+      "default": "1k",
+      "type": "string",
+      "enum": [
+       "1k",
+       "2k",
+       "4k"
+      ],
+      "title": "Resolution",
+      "description": "Output resolution tier."
+     },
+     "version": {
+      "default": "latest",
+      "const": "latest",
+      "type": "string",
+      "description": "The model version.",
+      "title": "Version"
+     },
+     "aspect_ratio": {
+      "default": "auto",
+      "type": "string",
+      "enum": [
+       "auto",
+       "21:9",
+       "2:1",
+       "16:9",
+       "3:2",
+       "7:5",
+       "4:3",
+       "5:4",
+       "1:1",
+       "4:5",
+       "3:4",
+       "5:7",
+       "2:3",
+       "9:16",
+       "1:2"
+      ],
+      "title": "Aspect Ratio",
+      "description": "Output aspect ratio. Auto uses the first reference image when editing."
+     },
+     "enable_prompt_expansion": {
+      "default": false,
+      "type": "boolean",
+      "description": "Expand the prompt while preserving its intent and reference roles.",
+      "title": "Enable Prompt Expansion"
+     }
+    },
+    "title": "Flux31ImageEditInput"
+   },
+   "Flux31EditImageOutput": {
+    "required": [
+     "images"
+    ],
+    "type": "object",
+    "x-fal-order-properties": [
+     "images"
+    ],
+    "properties": {
+     "images": {
+      "items": {
+       "$ref": "#/components/schemas/ImageFile"
+      },
+      "type": "array",
+      "description": "The generated image.",
+      "title": "Images"
+     }
+    },
+    "title": "Flux3ImageOutput"
+   },
+   "EditBoundingBox": {
+    "required": [
+     "description"
+    ],
+    "type": "object",
+    "x-fal-order-properties": [
+     "label",
+     "description",
+     "box",
+     "source_image_index",
+     "source_box",
+     "target_box"
+    ],
+    "properties": {
+     "box": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Box"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where the object goes in the output image, as on text-to-image. Use instead of `source_box`/`target_box`."
+     },
+     "target_box": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Box"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where the object goes in the output image. Leave unset to remove a referenced object; set both boxes to move or resize it."
+     },
+     "source_box": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Box"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where the object is in the reference image. Requires `source_image_index`."
+     },
+     "source_image_index": {
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "0-based index into `image_urls` of the reference the object comes from. Leave unset for a new object.",
+      "title": "Source Image Index"
+     },
+     "description": {
+      "maxLength": 500,
+      "examples": [
+       "a large fluffy knitted dragon in terracotta and mustard yarn"
+      ],
+      "type": "string",
+      "description": "What to draw in this box: the object and its look.",
+      "title": "Description"
+     },
+     "label": {
+      "examples": [
+       "dragon"
+      ],
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Short name for the object in this box, e.g. `dragon`. Write `<dragon>` in the prompt to tie the box to those words; a box the prompt doesn't name is added to the scene. Defaults to `obj_<n>`.",
+      "title": "Label"
+     }
+    },
+    "title": "EditBoundingBox"
+   },
+   "ImageFile": {
+    "required": [
+     "url"
+    ],
+    "type": "object",
+    "x-fal-order-properties": [
+     "url",
+     "content_type",
+     "file_name",
+     "file_size",
+     "width",
+     "height"
+    ],
+    "properties": {
+     "file_name": {
+      "examples": [
+       "z9RV14K95DvU.png"
+      ],
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The name of the file. It will be auto-generated if not provided.",
+      "title": "File Name"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The width of the image",
+      "title": "Width"
+     },
+     "file_size": {
+      "examples": [
+       4404019
+      ],
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The size of the file in bytes.",
+      "title": "File Size"
+     },
+     "content_type": {
+      "examples": [
+       "image/png"
+      ],
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The mime type of the file.",
+      "title": "Content Type"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The height of the image",
+      "title": "Height"
+     },
+     "url": {
+      "type": "string",
+      "description": "The URL where the file can be downloaded from.",
+      "title": "Url"
+     }
+    },
+    "title": "ImageFile"
+   },
+   "Box": {
+    "required": [
+     "x_min",
+     "y_min",
+     "x_max",
+     "y_max"
+    ],
+    "type": "object",
+    "x-fal-order-properties": [
+     "x_min",
+     "y_min",
+     "x_max",
+     "y_max"
+    ],
+    "properties": {
+     "y_min": {
+      "examples": [
+       0.4
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Top edge as a fraction of the image height (0-1).",
+      "title": "Y Min",
+      "type": "number"
+     },
+     "x_max": {
+      "examples": [
+       0.7
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Right edge as a fraction of the image width (0-1).",
+      "title": "X Max",
+      "type": "number"
+     },
+     "y_max": {
+      "examples": [
+       0.9
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Bottom edge as a fraction of the image height (0-1).",
+      "title": "Y Max",
+      "type": "number"
+     },
+     "x_min": {
+      "examples": [
+       0.3
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Left edge as a fraction of the image width (0-1).",
+      "title": "X Min",
+      "type": "number"
+     }
+    },
+    "title": "Box"
+   }
+  }
+ },
+ "paths": {
+  "/blackforestlabs/flux-3.1/edit-image/requests/{request_id}/status": {
+   "get": {
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Request ID"
+      }
+     },
+     {
+      "name": "logs",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number",
+       "description": "Whether to include logs (`1`) in the response or not (`0`)."
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The request status.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QueueStatus"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/blackforestlabs/flux-3.1/edit-image/requests/{request_id}/cancel": {
+   "put": {
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Request ID"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The request was in the queue. fal removed it from the queue.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "status"
+         ],
+         "properties": {
+          "status": {
+           "type": "string",
+           "enum": [
+            "OK"
+           ],
+           "description": "The result of the cancel request."
+          }
+         }
+        },
+        "example": {
+         "status": "OK"
+        }
+       }
+      }
+     },
+     "202": {
+      "description": "The request is in progress. fal sent a cancellation signal to the runner.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "status"
+         ],
+         "properties": {
+          "status": {
+           "type": "string",
+           "enum": [
+            "CANCELLATION_REQUESTED"
+           ],
+           "description": "The result of the cancel request."
+          }
+         }
+        },
+        "example": {
+         "status": "CANCELLATION_REQUESTED"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "The request is already complete.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "status"
+         ],
+         "properties": {
+          "status": {
+           "type": "string",
+           "enum": [
+            "ALREADY_COMPLETED"
+           ],
+           "description": "The result of the cancel request."
+          }
+         }
+        },
+        "example": {
+         "status": "ALREADY_COMPLETED"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "The request was not found, or you do not have access to it.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "status"
+         ],
+         "properties": {
+          "status": {
+           "type": "string",
+           "enum": [
+            "NOT_FOUND"
+           ],
+           "description": "The result of the cancel request."
+          }
+         }
+        },
+        "example": {
+         "status": "NOT_FOUND"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/blackforestlabs/flux-3.1/edit-image": {
+   "post": {
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Flux31EditImageInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The request status.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QueueStatus"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/blackforestlabs/flux-3.1/edit-image/requests/{request_id}": {
+   "get": {
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Request ID"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Result of the request.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Flux31EditImageOutput"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "https://queue.fal.run"
+  }
+ ],
+ "security": [
+  {
+   "apiKeyAuth": []
+  }
+ ]
+}

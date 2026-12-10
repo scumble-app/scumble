@@ -1931,6 +1931,14 @@ and Grounding (off) only where it does. None of them ran live. Tested in plain N
   it hub-only). The boxes stay in the prompt (the schema's `x-bounding-boxes` format "flux"), as on FLUX 3's Oxen
   variant.
 
+**fal** (F5): `blackforestlabs/flux-3.1/edit-image` and `text-to-image`, and the same two under `fast/` for Mode fast
+(`options.mode_route`, `fal.js` `fastRoute`; no mode field). No mask on fal: an instruction edit of the crop, which is
+widened to fal's 14 presets (`sizing: "flux3"`, as FLUX 3 there), ten pictures 256 px to 4 MP. The boxes go in fal's
+`bounding_boxes` (`options.box_field: "fal"`, `boxes.js` `rowsFal31`): `{label, description, box}` for a new object,
+`{label, description, source_image_index, source_box, target_box}` for one of a picture (index 0 the crop), a removal
+without `target_box`. Rows Mode, Safety tolerance (2), Prompt expansion (off). Schemas in
+`tools/refs/fal/blackforestlabs_flux-3.1_*.json`.
+
 ### Nano Banana 3
 
 `recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant

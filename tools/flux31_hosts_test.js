@@ -700,12 +700,126 @@ async function oxenAi() {
     });
 }
 
+// ---- 5. fal (F5) ------------------------------------------------------------------------------------------------------
+
+const fal = require(path.join(PROV, "fal.js"));
+const FKEY = "fal-" + "0123456789abcdef".repeat(2);
+/** fal's input schema of a stored FLUX 3.1 route (tools/refs/fal), and the problems of an input against it. */
+function falSchema(route) {
+    const d = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "fal", `blackforestlabs_flux-3.1_${route.replace("/", "_")}.json`), "utf8"));
+    const sc = d.components.schemas;
+    return { input: sc[Object.keys(sc).find((k) => /Input$/.test(k))], all: sc };
+}
+function falProblems(model, input) {
+    const m = /^blackforestlabs\/flux-3\.1\/((?:fast\/)?(?:edit-image|text-to-image))$/.exec(String(model || ""));
+    if (!m) return [`route ${model}`];
+    const { input: sch, all } = falSchema(m[1]);
+    const out = [];
+    for (const k of sch.required || []) if (!(k in input)) out.push(`missing ${k}`);
+    for (const [k, v] of Object.entries(input)) {
+        const d = sch.properties[k];
+        if (!d) { out.push(`unknown ${k}`); continue; }
+        if (d.enum && !d.enum.includes(v)) out.push(`${k} ${v}`);
+        if (d.type === "integer" && (!Number.isInteger(v) || v < d.minimum || v > d.maximum)) out.push(`${k} ${v}`);
+        if (d.type === "boolean" && typeof v !== "boolean") out.push(`${k} ${v}`);
+        if (d.type === "array" && (!Array.isArray(v) || v.length > d.maxItems)) out.push(`${k} length`);
+    }
+    if (Array.isArray(input.bounding_boxes)) {
+        const box = /edit/.test(m[1]) ? all.EditBoundingBox : all.BoundingBox;
+        for (const b of input.bounding_boxes) {
+            for (const k of box.required || []) if (!(k in b)) out.push(`box missing ${k}`);
+            for (const k of Object.keys(b)) if (!(k in box.properties)) out.push(`box key ${k}`);
+            if (b.label != null && !/^[A-Za-z][A-Za-z0-9_]*$/.test(b.label)) out.push(`label ${b.label}`);
+            for (const k of ["box", "source_box", "target_box"]) if (b[k] && !["x_min", "y_min", "x_max", "y_max"].every((q) => typeof b[k][q] === "number" && b[k][q] >= 0 && b[k][q] <= 1)) out.push(`${k} ${JSON.stringify(b[k])}`);
+        }
+    }
+    return out;
+}
+async function runFal(req) {
+    let input = null, route = null;
+    const calls = [];
+    const fetch = async (url, init = {}) => {
+        const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+        calls.push(`${method} ${u.origin}${u.pathname}`);
+        if (method === "POST" && u.hostname === "queue.fal.run") {
+            input = JSON.parse(init.body); route = u.pathname.replace(/^\/+/, "");
+            const base = `https://queue.fal.run${u.pathname}/requests/r1`;
+            return json(200, { request_id: "r1", status: "IN_QUEUE", status_url: base + "/status", response_url: base });
+        }
+        if (u.hostname === "queue.fal.run" && u.pathname.endsWith("/status")) return json(200, { status: "COMPLETED" });
+        if (u.hostname === "queue.fal.run") return json(200, { images: [{ url: "https://v3.fal.media/files/r1.png", content_type: "image/png", width: 8, height: 8 }] });
+        if (u.hostname === "v3.fal.media") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+        return json(404, { message: "not played" });
+    };
+    const ctx = { key: FKEY, fetch, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, resizePng, log: () => {}, sleep: async () => {} };
+    let out = null, err = null;
+    try { out = await (req.kind === "text" ? fal.generate(req, ctx) : fal.edit(req, ctx)); } catch (e) { err = String((e && e.message) || e); ERRORS.push(err); }
+    return { out, err, input: input || {}, route, calls };
+}
+
+async function falAi() {
+    const V = R.providers.fal;
+    const e = (extra) => editReq(V, "fal", extra);
+    const t = (extra) => textReq(V, "fal", extra);
+    await section("5a. fal: the variant", async () => {
+        check("a fal variant on blackforestlabs/flux-3.1/edit-image (an edit, no mask), right after bfl", V && V.model === "blackforestlabs/flux-3.1/edit-image" && V.input === "edit" && R.providerIds.indexOf("fal") === R.providerIds.indexOf("bfl") + 1, short(V && { model: V.model, ids: R.providerIds }));
+        const o = V.options;
+        check("options: FLUX 3's sizing over fal's 14 presets, ten pictures 256 px to 4 MP, the fast route, boxes in fal's shape; no seed, num_images or negative",
+            o.sizing === "flux3" && o.aspect_ratios.length === 14 && o.aspect_ratios.every((a) => falSchema("edit-image").input.properties.aspect_ratio.enum.includes(a)) && o.max_images === 10 && o.min_side === 256 && o.max_pixels === 4000000 && o.mode_route === true && o.boxes === "flux3" && o.box_field === "fal" && eq(o.omit, ["num_images", "seed", "negative_prompt"]) && V.limits.pixels === 4000000, short(o));
+        check("rows: Mode (quality), Safety 2, Prompt expansion off; no Send the mask, no Grounding", eq(V.settings.map((s) => [s.key, s.spec[1].default]), [["mode", "quality"], ["safety_tolerance", 2], ["enable_prompt_expansion", false]]) && eq(V.text.settings.map((s) => s.key), ["mode", "safety_tolerance", "enable_prompt_expansion"]), short(V.settings.map((s) => s.key)));
+        check("Generate new: the text-to-image route, references to the edit route, sizes 1024 / 2048 / 4096", V.text.model === "blackforestlabs/flux-3.1/text-to-image" && V.text.refs.model === V.model && eq(V.text.sizes, [1024, 2048, 4096]), short(V.text));
+        check("the note says it has not run live and takes no mask", /not run against the live API yet/.test(V.note) && /takes no mask/.test(V.note));
+        check("the description says Also on fal.ai", /Also on fal\.ai/.test(R.description));
+    });
+    await section("5b. fal: an edit", async () => {
+        let x = await runFal(e({ references: [REF[0]], cropAspect: "4:3" }));
+        check("one submit to blackforestlabs/flux-3.1/edit-image, the input holds against fal's schema", !x.err && x.route === "blackforestlabs/flux-3.1/edit-image" && !falProblems(x.route, x.input).length, x.err || short(falProblems(x.route, x.input)));
+        check("the input: prompt, image_urls [crop, reference], resolution 1k, aspect 4:3, safety 2, prompt expansion false, png; no mask, mode, seed or num_images",
+            eq(keysOf(x.input), ["aspect_ratio", "enable_prompt_expansion", "image_urls", "output_format", "prompt", "resolution", "safety_tolerance"]) && x.input.image_urls.length === 2 && tagOf(Buffer.from(x.input.image_urls[0].split(",")[1], "base64")) === "CROP" && x.input.resolution === "1k" && x.input.aspect_ratio === "4:3" && x.input.safety_tolerance === 2 && x.input.enable_prompt_expansion === false && x.input.output_format === "png", short(keysOf(x.input)));
+        check("info: fit stretch at the preset, no seed reported", x.out && x.out.info.fit === "stretch" && x.out.seed == null, short(x.out && x.out.info));
+        x = await runFal(e({ params: { ...defaults(V.settings), mode: "fast" } }));
+        check("Mode fast goes to blackforestlabs/flux-3.1/fast/edit-image, and no mode field", !x.err && x.route === "blackforestlabs/flux-3.1/fast/edit-image" && !("mode" in x.input) && !falProblems(x.route, x.input).length, x.err || x.route);
+        x = await runFal(e({ params: { ...defaults(V.settings), mode: "turbo" } }));
+        check("an unknown mode is refused before the submit", /Mode is quality or fast, not "turbo"/.test(x.err || "") && !x.calls.length, x.err);
+        x = await runFal(e({ references: REF.slice(0, 9) }));
+        check("the crop and nine references go (ten pictures)", !x.err && x.input.image_urls.length === 10, x.err || String(x.input.image_urls && x.input.image_urls.length));
+        const lay = refsLib.checkLayout(fal.layout(e({ references: [REF[0]] })), e({ references: [REF[0]] }));
+        check("layout: image_urls[0] the crop, image_urls[1] the reference, no mask, ten at most", eq(lay.pictures.map((p) => [p.role, p.field]), [["crop", "image_urls[0]"], ["reference", "image_urls[1]"]]) && lay.max === 10, short(lay));
+    });
+    await section("5c. fal: boxes and Generate new", async () => {
+        const base = e({ references: [REF[0]] });
+        let x = await runFal(withBoxes(base, fal.layout(base)));
+        const bb = x.input.bounding_boxes || [];
+        const xy = (l, tp, r, b) => ({ x_min: l, y_min: tp, x_max: r, y_max: b });
+        check("the boxes go as bounding_boxes in fal's shape: a new object { label, description, box }, a kept one source_image_index 0 with both boxes",
+            !x.err && bb.length === 5 && eq(bb[0], { label: "cat_1", description: "a ginger cat", box: xy(0.1, 0.4, 0.5, 0.9) }) && eq(bb[1], { label: "door_1", description: "the door", source_image_index: 0, source_box: xy(0, 0, 0.2, 0.5), target_box: xy(0, 0, 0.2, 0.5) }), x.err || short(bb.slice(0, 2)));
+        check("a moved one its target beside the source, a removed one no target_box, one from a reference source_image_index 1",
+            eq(bb[2], { label: "lamp_1", description: "the lamp", source_image_index: 0, source_box: xy(0.4, 0.1, 0.6, 0.3), target_box: xy(0.7, 0.1, 0.9, 0.3) }) && eq(bb[3], { label: "bin_1", description: "a bin", source_image_index: 0, source_box: xy(0.6, 0.6, 0.8, 0.9) })
+            && eq(bb[4], { label: "vase_1", description: "the vase", source_image_index: 1, source_box: xy(0.2, 0.2, 0.8, 0.8), target_box: xy(0.3, 0.6, 0.4, 0.8) }) && !falProblems(x.route, x.input).length, short(bb.slice(2)) + " " + short(falProblems(x.route, x.input)));
+        check("the prompt keeps the caption without the rows", x.input.prompt.startsWith("make the door red") && !x.input.prompt.includes("[{"), x.input.prompt.slice(0, 200));
+        x = await runFal(t());
+        check("a new image: blackforestlabs/flux-3.1/text-to-image, the nearest preset 16:9, 1k, safety, expansion, png, nothing else", !x.err && x.route === "blackforestlabs/flux-3.1/text-to-image" && eq(keysOf(x.input), ["aspect_ratio", "enable_prompt_expansion", "output_format", "prompt", "resolution", "safety_tolerance"]) && x.input.aspect_ratio === "16:9" && !falProblems(x.route, x.input).length, x.err || short(x.input));
+        x = await runFal(t({ params: { ...defaults(V.text.settings), mode: "fast" } }));
+        check("a new image in fast mode: blackforestlabs/flux-3.1/fast/text-to-image", !x.err && x.route === "blackforestlabs/flux-3.1/fast/text-to-image" && !("mode" in x.input), x.err || x.route);
+        x = await runFal(t({ model: V.text.refs.model, references: [REF[0], REF[1]], width: 2048, height: 2048 }));
+        check("a new image with two reference layers: the edit route, image_urls [ref, ref], 1:1, 2k", !x.err && x.route === V.model && x.input.image_urls.length === 2 && x.input.aspect_ratio === "1:1" && x.input.resolution === "2k" && !falProblems(x.route, x.input).length, x.err || short(keysOf(x.input)));
+        x = await runFal(withBoxes(t(), fal.textLayout(t()), [BX[0]]));
+        check("a new image's box goes as { label, description, box }", !x.err && eq(x.input.bounding_boxes, [{ label: "cat_1", description: "a ginger cat", box: xy(0.1, 0.4, 0.5, 0.9) }]) && !falProblems(x.route, x.input).length, x.err || short(x.input.bounding_boxes));
+    });
+    await section("5d. FLUX 3 Image on fal is unchanged", async () => {
+        const V3 = loadRecipe("flux3").providers.fal;
+        const x = await runFal(editReq(V3, "fal", { cropAspect: "4:3", params: defaults(V3.settings) }));
+        check("blackforestlabs/flux-3/edit-image: no mode or boxes field, prompt expansion on", !x.err && x.route === "blackforestlabs/flux-3/edit-image" && !("mode" in x.input) && !("bounding_boxes" in x.input) && x.input.enable_prompt_expansion === true, x.err || short(keysOf(x.input)));
+    });
+}
+
 async function main() {
     await comfyRouter();
     await openRouter();
     await waveSpeed();
     await oxenAi();
-    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY)), `${ERRORS.length} errors`);
+    await falAi();
+    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY) || m.includes(FKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");
