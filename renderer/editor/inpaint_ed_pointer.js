@@ -1,3 +1,4 @@
+import { primaryModifier, secondaryClick } from "./inpaint_platform.js";
 // tools and keys, the brush size, pointer events and the polygon close: moved out of inpaint_canvas.js (item 56 S6, docs/PLAN_SPLIT.md), text unchanged.
 
 import { host } from "./host.js";
@@ -375,7 +376,7 @@ export class PointerPart {
         const last = this._lastDown;
         const isDouble = !!(last && nowMs - last.t < 400 && last.button === e.button && Math.hypot(dcx - last.x, dcy - last.y) < 8 * (window.devicePixelRatio || 1));
         this._lastDown = isDouble ? null : { t: nowMs, x: dcx, y: dcy, button: e.button };
-        const pan = e.button === 1 || e.button === 2 || this.spaceDown || this.tool === "hand";
+        const pan = e.button === 1 || secondaryClick(e) || this.spaceDown || this.tool === "hand";
         try { this.canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
         const [cx, cy] = this.toCanvasPx(e);
         if (pan) {
@@ -410,7 +411,7 @@ export class PointerPart {
                 if (g && this.tool !== "hand") { this.pointer = { kind: "guide", axis: g.axis, index: g.index, pos: this.guides[g.axis][g.index] }; return; }
             }
         }
-        if (e.ctrlKey && !e.altKey && !e.shiftKey && !this.quickMask && ["transform", "paint", "erase", "text"].includes(this.tool)) {
+        if (primaryModifier(e) && !e.altKey && !e.shiftKey && !this.quickMask && ["transform", "paint", "erase", "text"].includes(this.tool)) {
             // Ctrl+click: the topmost layer with a visible pixel under the cursor becomes active (Photoshop's auto-select)
             const l = this.pickLayerAt(ix, iy);
             if (this.pending) this.cancelPending();
@@ -430,7 +431,7 @@ export class PointerPart {
             this.wandSelect(ix, iy, selMode);
             return;
         } else if (this.tool === "rect" || this.tool === "ellipse") {
-            const moveSel = selMode === "replace" && !e.ctrlKey && this.selectedAt(ix, iy);
+            const moveSel = selMode === "replace" && !primaryModifier(e) && this.selectedAt(ix, iy);
             const step = { kind: "selection", label: moveSel ? "Move selection" : this.tool === "ellipse" ? "Ellipse selection" : "Rectangle selection" };
             // a marquee's step is pushed at the release: a click in add / subtract / intersect mode changes nothing
             const undoSnap = moveSel ? (this.pushUndo(step), null) : this.holdUndo(step);
@@ -444,12 +445,12 @@ export class PointerPart {
                 const ext = this.selectionExtent({ exact: true });
                 this.pointer = { kind: "selmove", start: [ix, iy], orig, origBounds: this.getBounds(), ext, lastExt: ext };
             } else {
-                this.pointer = { kind: "rect", ellipse: this.tool === "ellipse", square: e.ctrlKey, start: [ix, iy], cur: [ix, iy], startPx: this.toCanvasPx(e), mode: selMode, undoSnap };
+                this.pointer = { kind: "rect", ellipse: this.tool === "ellipse", square: primaryModifier(e), start: [ix, iy], cur: [ix, iy], startPx: this.toCanvasPx(e), mode: selMode, undoSnap };
             }
         } else if (this.tool === "lasso" || this.tool === "patch" || this.tool === "contentmove") {
             // patch and the content-aware move drag the selection when pressed inside it (the marquee's rule) and draw a
             // lasso elsewhere
-            if (this.tool !== "lasso" && selMode === "replace" && !e.ctrlKey && this.selectedAt(ix, iy)) this.patchPress(e, ix, iy);
+            if (this.tool !== "lasso" && selMode === "replace" && !primaryModifier(e) && this.selectedAt(ix, iy)) this.patchPress(e, ix, iy);
             else {
                 this.pushUndo({ kind: "selection", label: "Lasso selection" });
                 this.pointer = { kind: "lasso", mode: selMode };
@@ -852,7 +853,7 @@ export class PointerPart {
                 const [cx, cy] = this.toCanvasPx(e);
                 if (Math.hypot(cx - p.startPx[0], cy - p.startPx[1]) > 3) p.moved = true;
             }
-            if (p.square || e.ctrlKey) {
+            if (p.square || primaryModifier(e)) {
                 const dx = ix - p.start[0], dy = iy - p.start[1], m = Math.max(Math.abs(dx), Math.abs(dy));
                 p.cur = [p.start[0] + Math.sign(dx || 1) * m, p.start[1] + Math.sign(dy || 1) * m];
             } else p.cur = [ix, iy];

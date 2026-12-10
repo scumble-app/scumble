@@ -12,7 +12,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
-const { LocalServer, LocalClient, MAX_LINE, _lines: lines } = require("../electron/main/local.js");
+const { LocalServer, LocalClient, socketPath, MAX_LINE, _lines: lines } = require("../electron/main/local.js");
 
 const results = [];
 function check(what, ok, detail) {
@@ -68,6 +68,25 @@ async function main() {
         const ms = Date.now() - t0;
         check("a 64 MB line in 64 KB chunks: linear, well under a second's worth of copying", got && got.big.length === piece.length * n && ms < 3000, `${ms} ms`);
         check("the cap is just under V8's longest string", MAX_LINE === 500 * 1024 * 1024 && MAX_LINE < 2 ** 29 - 24);
+    }
+
+    if (process.platform === "darwin") {
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "scumble-long-profile-"));
+        const profileA = path.join(base, "a".repeat(180)), profileB = path.join(base, "b".repeat(180));
+        fs.mkdirSync(profileA); fs.mkdirSync(profileB);
+        check("long Mac profiles produce short distinct socket paths", Buffer.byteLength(socketPath(profileA)) < 104 && socketPath(profileA) !== socketPath(profileB));
+        const fake = new EventEmitter(); fake.ready = true;
+        const testServer = new LocalServer(fake);
+        const file = socketPath(profileA);
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(file, "do not replace");
+        try {
+            let refused = false;
+            try { testServer.listen(profileA); } catch (err) { refused = /unexpected local socket file/.test(err.message); }
+            check("a stale regular file is refused and preserved", refused && fs.readFileSync(file, "utf8") === "do not replace");
+            const st = fs.statSync(path.dirname(file));
+            check("Mac socket directory is private to this user", st.uid === process.getuid() && (st.mode & 0o077) === 0);
+        } finally { fs.unlinkSync(file); fs.rmSync(base, { recursive: true, force: true }); }
     }
 
     // ---- 2. a real server and client --------------------------------------------------------------------------

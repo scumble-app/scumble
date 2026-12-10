@@ -11,6 +11,7 @@ again, and still nothing starts.
 
 Needs the `mcp` package. Port 9573 for the instance it starts (the runner's is 9555, quit's 9572).
 """
+from app_paths import electron_executable, launcher_path
 import asyncio
 import json
 import os
@@ -33,11 +34,10 @@ if "--exe" in args:
     EXE = os.path.abspath(args[i + 1])
     del args[i:i + 2]
 OUT = os.path.abspath(args[0] if args else os.path.join(ROOT, "dist", "mcp_attach"))
-DEV_EXE = os.path.join(ROOT, "node_modules", "electron", "dist", "electron.exe" if os.name == "nt" else "electron")
+DEV_EXE = electron_executable(ROOT)
 EXE = EXE or DEV_EXE
 IS_ELECTRON = "electron" in os.path.basename(EXE).lower()
-LAUNCHER = os.path.join(ROOT, "electron", "main", "mcp", "launch.js") if IS_ELECTRON else \
-    os.path.join(os.path.dirname(EXE), "resources", "app.asar", "electron", "main", "mcp", "launch.js")
+LAUNCHER = launcher_path(ROOT, EXE, IS_ELECTRON)
 PROFILE = os.path.join(OUT, "profile")
 
 

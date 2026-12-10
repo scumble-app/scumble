@@ -9,10 +9,13 @@ const { app, BrowserWindow, protocol, net, ipcMain, dialog, Menu, shell, clipboa
 const msix = require("./msix");
 const share = require("./share");
 const portable = require("./portable");
+// Only the local macOS build script adds this marker to the packaged metadata.
+const DEVELOPMENT_BUILD = require("../../package.json").scumbleDevelopmentBuild === true;
 // where the data lives, in one order (electron/main/portable.js): a --user-data-dir (the gates' profiles), the Store
 // package's own folder (msix.js), a portable copy's data folder (portable.txt beside the exe), Electron's default.
 // Set before anything reads the folder: log.install below is the first
 const DATA_HOME = portable.userData({
+    development: DEVELOPMENT_BUILD,
     packaged: app.isPackaged, platform: process.platform, execPath: process.execPath, store: msix.isStore(),
     userDataSwitch: app.commandLine.hasSwitch("user-data-dir"), appData: app.getPath("appData"),
     exists: fs.existsSync, realpath: fs.realpathSync.native,
@@ -399,7 +402,15 @@ function createWindow() {
         catch (err) { console.warn("window bounds:", err.message); }
         // while an agent drives the app, closing the window only hides it; the app ends
         // with the MCP session (or stays when a script still talks to the socket)
-        if (agentMode) { e.preventDefault(); win.hide(); headless = true; if (comfyView) comfyView.close(); return; }
+        if (!quitting && (agentMode || process.platform === "darwin")) {
+            e.preventDefault();
+            win.hide();
+            headless = true;
+            if (comfyView) comfyView.close();
+            // Keep the renderer and active jobs alive; explicit Quit still uses QuitGuard below.
+            flushAll("hide").catch((err) => console.warn("save while hidden:", err.message));
+            return;
+        }
         // the window saves its last changes first (quit.js): the edited layers, the selection, the autosave
         const what = quitGuard.onClose();
         if (what === "allow") return;
@@ -410,7 +421,7 @@ function createWindow() {
         quitGuard.run(() => flushAll("quit")).then((r) => {
             if (!r.ok || r.ms > 5000) log.record({ level: r.ok ? "info" : "warn", source: "main", message: r.ok ? `saved before closing in ${(r.ms / 1000).toFixed(1)} s` : `closed without saving everything: ${r.timedOut ? "the window did not finish in time" : r.error || "the window did not answer"}` });
             // an agent that connected, or a window shown by a new start, while it saved: this instance is in use again
-            if (forAgents && (agentMode || local.clients.size || windowVisible())) { agentsLeft = false; mirror.localOnly = false; quitGuard.reset(); dropRunQuit(); return; }
+            if (forAgents && (agentMode || local.clients.size || windowVisible())) { agentsLeft = false; quitting = false; mirror.localOnly = false; quitGuard.reset(); dropRunQuit(); return; }
             if (win && !win.isDestroyed()) win.close();
         });
     });
@@ -485,6 +496,17 @@ function openDocumentArgs(argv, cwd) {
     documents.queue(paths);
     send("documents:pending");
 }
+
+const pendingFinderImages = new Set();
+
+// Finder may deliver files before ready; Documents queues them until the renderer restores.
+app.on("open-file", (event, file) => {
+    event.preventDefault();
+    if (isDocumentPath(file)) documents.queue([file]);
+    else if (/\.(png|jpe?g|webp|bmp|gif|tiff?|svg|psd|ora)$/i.test(file)) pendingFinderImages.add(file);
+    else return;
+    if (app.isReady()) { showWindow(); send("documents:pending"); }
+});
 
 let secondInstanceBound = false;
 function bindSecondInstance() {
@@ -718,7 +740,7 @@ function getHelp() {
 let pluginActions = [];   // [{id, label, accelerator}] from renderer/plugins.js
 // only an NSIS install (its uninstaller beside the exe) installs updates; a portable or other unpacked copy says that a
 // new version is out (electron/main/portable.js updateMode)
-const updater = new Updater({ mode: portable.updateMode({ packaged: app.isPackaged, store: msix.isStore(), portable: PORTABLE, platform: process.platform, installed: portable.isInstalled(process.execPath, fs.existsSync) }) });
+const updater = new Updater({ mode: portable.updateMode({ packaged: app.isPackaged, development: DEVELOPMENT_BUILD, store: msix.isStore(), portable: PORTABLE, platform: process.platform, installed: portable.isInstalled(process.execPath, fs.existsSync) }) });
 updater.on("status", (s) => send("update:status", s));
 
 /** View › Skin: the default look, one radio per usable skin, and the way to Settings › Appearance. */
@@ -750,7 +772,13 @@ function buildMenu() {
         ],
     };
     const template = [
-        ...(isMac ? [{ role: "appMenu" }] : []),
+        ...(isMac ? [{ label: app.getName(), submenu: [
+            { role: "about" }, { type: "separator" },
+            { label: "Settings...", accelerator: "Cmd+,", click: () => send("menu", "settings") },
+            { type: "separator" }, { role: "services" }, { type: "separator" },
+            { role: "hide" }, { role: "hideOthers" }, { role: "unhide" },
+            { type: "separator" }, { role: "quit" },
+        ] }] : []),
         {
             label: "&File",
             submenu: [
@@ -770,10 +798,10 @@ function buildMenu() {
                 { type: "separator" },
                 { label: "Import Workflow as Recipe...", click: () => send("menu", "import-recipe") },
                 { type: "separator" },
-                { label: "Next Tab", accelerator: "CmdOrCtrl+Tab", click: () => send("menu", "next-tab") },
-                { label: "Previous Tab", accelerator: "CmdOrCtrl+Shift+Tab", click: () => send("menu", "prev-tab") },
+                { label: "Next Tab", accelerator: "Ctrl+Tab", click: () => send("menu", "next-tab") },
+                { label: "Previous Tab", accelerator: "Ctrl+Shift+Tab", click: () => send("menu", "prev-tab") },
                 { type: "separator" },
-                { label: "Settings...", accelerator: "CmdOrCtrl+,", click: () => send("menu", "settings") },
+                ...(!isMac ? [{ label: "Settings...", accelerator: "Ctrl+,", click: () => send("menu", "settings") }] : []),
                 { type: "separator" },
                 isMac ? { role: "close" } : { role: "quit" },
             ],
@@ -860,6 +888,7 @@ function buildMenu() {
                 { label: "Skin", submenu: skinMenu() },
             ],
         },
+        ...(isMac ? [{ role: "editMenu" }, { role: "windowMenu" }] : []),
         pluginMenu,
         {
             label: "&Help",
@@ -901,6 +930,7 @@ function buildMenu() {
  */
 function mcpRegistration(kind) {
     return registration.registration(kind, {
+        name: DEVELOPMENT_BUILD ? "scumble-dev" : "scumble",
         platform: process.platform,
         exe: app.isPackaged ? app.getPath("exe") : process.execPath,
         launcher: app.isPackaged
@@ -1300,7 +1330,11 @@ function installIpc() {
     });
     ipcMain.handle("window:isFullScreen", () => fullScreen());
     ipcMain.handle("documents:cancel", (_e, reqId) => documents.cancel(reqId));
-    ipcMain.handle("documents:takePending", () => documents.takePending());
+    ipcMain.handle("documents:takePending", () => {
+        const paths = [...documents.takePending(), ...pendingFinderImages];
+        pendingFinderImages.clear();
+        return paths;
+    });
     ipcMain.handle("documents:stat", async (_e, file) => { try { const st = await fsp.stat(String(file)); return { exists: st.isFile(), mtime: st.mtimeMs, size: st.size }; } catch (_) { return { exists: false }; } });
     ipcMain.handle("files:openFolder", async () => { const r = mirror.root(); await fsp.mkdir(r, { recursive: true }); return shell.openPath(msix.forExplorer(r)); });
     ipcMain.handle("file:open", () => openImage());
@@ -1620,7 +1654,7 @@ function startApp() {
     updater.setSkip(upd.skip);
     if (app.isPackaged && !headless && !agentMode && upd.check !== false) setTimeout(() => updater.check().catch(() => {}), 8000);
     app.on("activate", () => showWindow());
-    app.on("window-all-closed", () => { comfy.disconnect(); app.quit(); });
+    app.on("window-all-closed", () => { if (quitting || process.platform !== "darwin") { comfy.disconnect(); app.quit(); } });
 }
 
 /** The app is handed over (a window, another agent): its quit is its own, not --run's with the run's exit code. */
@@ -1757,7 +1791,7 @@ async function agentMain() {
         .catch((err) => console.error("MCP backend:", err.message));
 }
 
-app.setName("Scumble");
+app.setName(DEVELOPMENT_BUILD ? "Scumble Dev" : "Scumble");
 if (ARGS.mcp || ARGS.cmd || ARGS.run !== null) {
     agentMain().catch((err) => { process.stderr.write("scumble: " + (err.message || err) + "\n"); app.exit(1); });
 } else if (!app.requestSingleInstanceLock()) {

@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // the gradient and shape tools, the eyedropper and the bucket fill: moved out of inpaint_canvas.js (item 56 S4, docs/PLAN_SPLIT.md), text unchanged.
 
 import { OPS } from "./px/kernels.js";
@@ -86,7 +87,7 @@ export class ShapePart {
         if (p.shape === "freehand") {
             const [lx, ly] = p.path[p.path.length - 1];
             if (Math.hypot(ix - lx, iy - ly) >= 1) p.path.push([ix, iy]);
-        } else if (e && (e.shiftKey || e.ctrlKey)) {
+        } else if (e && (e.shiftKey || primaryModifier(e))) {
             const dx = ix - p.start[0], dy = iy - p.start[1], m = Math.max(Math.abs(dx), Math.abs(dy));
             p.cur = [p.start[0] + Math.sign(dx || 1) * m, p.start[1] + Math.sign(dy || 1) * m];
         } else {

@@ -445,12 +445,12 @@ function bundle(tag, pics, empty = 0) {
             assert(dr && /try \{[\s\S]*settings\.set\(\{\s*recentDocuments:[\s\S]*\} catch\s*\([^)]*\)\s*\{\s*console\.warn\(/.test(dr), "dropRecent does not guard settings.set with try/catch");
             const nd = bodyAfter(main, /function notifyDamagedStores\(\) /);
             assert(nd && /settings\.takeDamagedNotice\(\)/.test(nd) && /keys\.takeDamagedNotice\(\)/.test(nd) && /send\("helpers:notice"/.test(nd), "notifyDamagedStores does not surface damaged store notices to the window");
-            const agent = b.indexOf("if (agentMode)"), guard = b.indexOf("quitGuard.onClose()"), prevent = b.indexOf("e.preventDefault();", guard), flush = b.indexOf('quitGuard.run(() => flushAll("quit"))'), close = b.indexOf("win.close()", flush);
+            const agent = b.indexOf('if (!quitting && (agentMode || process.platform === "darwin"))'), guard = b.indexOf("quitGuard.onClose()"), prevent = b.indexOf("e.preventDefault();", guard), flush = b.indexOf('quitGuard.run(() => flushAll("quit"))'), close = b.indexOf("win.close()", flush);
             assert(agent >= 0 && guard > agent, "the guard is not asked after the agent branch");
             assert(prevent > guard && flush > prevent && close > flush, "the close is not prevented, saved, then closed again");
             assert(/if \(what === "allow"\) return;/.test(b), "an allowed close does not go through");
             assert(b.indexOf("mirror.localOnly = true") > prevent && b.indexOf("mirror.localOnly = true") < flush, "the close does not keep uploads local while it saves");
-            assert(/if \(forAgents && \(agentMode \|\| local\.clients\.size \|\| windowVisible\(\)\)\) \{[^}]*quitGuard\.reset\(\); return; \}/.test(b), "an agent's quit does not re-check after the save");
+            assert(/if \(forAgents && \(agentMode \|\| local\.clients\.size \|\| windowVisible\(\)\)\) \{[^}]*quitting = false;[^}]*quitGuard\.reset\(\); dropRunQuit\(\); return; \}/.test(b), "an agent's quit does not re-check after the save and release both quit states");
             // flushAll: the window's save, then the .scumble saves in flight (docs/PLAN_DOCUMENTS.md §4.5)
             const fa = bodyAfter(main, /async function flushAll\(reason\) /);
             assert(fa && fa.indexOf("await flushWindow(reason)") >= 0 && fa.indexOf("await documents.idle()") > fa.indexOf("await flushWindow(reason)"), "the close does not wait for the document saves after the window's save");

@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // the composite draw, groups, the layer stack walk, drawLayer, flatten and its bands: moved out of inpaint_canvas.js (item 56 S10, docs/PLAN_SPLIT.md), text unchanged.
 
 import { CANVAS_MAX_PIXELS, TILE_SIZE, isTilePixels } from "./inpaint_tiles.js";
@@ -367,7 +368,7 @@ export class CompositePart {
         const members = this.groupLayers(g.id);
         if (!members.length) return;
         const ids = members.map((l) => l.id);
-        const ctrl = e && (e.ctrlKey || e.metaKey);
+        const ctrl = primaryModifier(e);
         const cur = ctrl ? this.selectedLayers().map((l) => l.id) : [];
         const all = [...new Set([...cur, ...ids])];
         this.selectLayers(all, { active: ids[ids.length - 1] });

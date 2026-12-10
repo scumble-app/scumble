@@ -19,6 +19,7 @@
     "dist:store": "node tools/build_store.js",
     "dist:store:test": "node tools/build_store.js --test",
     "dist:linux": "electron-builder --linux",
+    "dist:mac:dev": "node tools/build_mac_dev.js",
     "release": "electron-builder --win nsis --publish always",
     "dist:dir": "electron-builder --dir",
     "build-node": "python tools/build_node.py",
@@ -73,7 +74,7 @@
         "description": "Scumble document",
         "role": "Editor",
         "mimeType": "application/x-scumble",
-        "icon": "icon.ico"
+        "icon": "icon"
       }
     ],
     "publish": {

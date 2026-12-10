@@ -9,8 +9,36 @@ the ones that were performance work.
 
 ---
 
-
 ## Fixed, waiting for its release
+
+### macOS: CoreML depth followed by SAM terminates native inference (reported 2026-11-24; fixed locally)
+
+The Mac operator reports that SAM selection and depth estimation closed the previous app completely.
+On the updated 0.1.60 Mac branch, real Depth Anything V2 Small (518 × 518) followed by SAM2 tiny
+(1024 × 1024, a point on a synthetic red square), sharing the same CoreML helper process, reproduces
+native exit code 5. The editor survives that first helper death. Running the sequence in the packaged
+executable's Node mode also traps (exit 133); loading each model in a fresh process succeeds. Releasing
+depth first lets inference finish but still aborts at teardown (exit 134, recursive_mutex lock failed).
+The repeated-helper-death fallback to main is a plausible route to the user's whole-app exit, not a
+confirmed reproduction of their exact image and model selection.
+
+**Local fix:** disable the CPU memory arena for macOS ONNX sessions even when the requested provider
+is CoreML, which can delegate operations to CPU (`electron/main/onnx/runtime.js`). Explicit CPU
+sessions already had this setting. With it, the same retained depth + SAM sequence succeeds in the
+packaged editor on CPU, Auto/CoreML and explicit GPU/CoreML, with the same healthy helper PID for
+both models. CoreML remains enabled; Windows/Linux GPU options are unchanged. The native allocator
+has not been diagnosed with a backtrace, so this is an observed and regression-tested mitigation.
+An [ONNX Runtime Electron SIGTRAP report](https://github.com/microsoft/onnxruntime/issues/29763)
+provided the allocator hypothesis; its version/configuration differs from ours.
+
+`tools/onnx_runtime_test.js` guards provider/options selection across all three platforms and session
+lifecycle (16 checks). `tools/mac_helpers_test.js <app> <models-folder>` runs the real-model sequence
+on a fresh profile, checks finite/nonempty output, actual providers and a shared healthy helper PID,
+then requires a clean app exit. It downloads nothing. Weights are the pinned, SHA-256-verified SAM2
+tiny and Depth Anything V2 Small files from `models.js`. Other SAM sizes, matting and MoGe models
+still require real inference validation. Local evidence is under
+`dist/mac-main-20261124/model-check/` and `dist/mac-helpers/`.
+
 
 ### The `depth` gate ran a test that does not exist (found 2026-10-23, K0c; fixed 2026-11-18)
 `tools/run_gates.sh` had no rule for `depth`, so its default branch ran `python tools/depth_test.py`, which never

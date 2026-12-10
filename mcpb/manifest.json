@@ -4,7 +4,7 @@
   "display_name": "Scumble",
   "version": "0.0.0",
   "description": "Drive the Scumble AI inpainting editor: select by text, inpaint into layers, masks, filters, PSD/ORA export.",
-  "long_description": "Scumble is a free, open-source (MIT) desktop editor for AI inpainting on Windows. This extension gives Claude every command of the editor as a tool: open images and .scumble documents, select by rectangle, mask, point or a text description, prompt and inpaint the selection into a new layer, work with masks, blend modes, colour match, filter and text layers, take snapshots, look at screenshots, and export PNG, JPEG, WebP, TIFF or layered PSD and ORA. It drives the Scumble window that is open, so you can watch and step in, or starts the app without a window when none runs.\n\nScumble itself must be installed: the GitHub installer, the Microsoft Store copy or the portable zip (https://github.com/scumble-app/scumble). The installed copy is found by itself; a portable copy or an install in another folder is named in this extension's settings. The pixels come from your own ComfyUI (local or remote) or from image APIs on your own keys; this extension ships no models and sets no keys. Documentation: https://github.com/scumble-app/scumble/blob/main/docs/MCP.md",
+  "long_description": "Scumble is a free, open-source (MIT) desktop editor for AI inpainting on Windows and macOS. This extension gives Claude every command of the editor as a tool: open images and .scumble documents, select by rectangle, mask, point or a text description, prompt and inpaint the selection into a new layer, work with masks, blend modes, colour match, filter and text layers, take snapshots, look at screenshots, and export PNG, JPEG, WebP, TIFF or layered PSD and ORA. It drives the Scumble window that is open, so you can watch and step in, or starts the app without a window when none runs.\n\nScumble itself must be installed: the macOS app, the GitHub Windows installer, the Microsoft Store copy or the portable zip (https://github.com/scumble-app/scumble). The installed copy is found by itself; a portable copy or an install in another folder is named in this extension's settings. The pixels come from your own ComfyUI (local or remote) or from image APIs on your own keys; this extension ships no models and sets no keys. Documentation: https://github.com/scumble-app/scumble/blob/main/docs/MCP.md",
   "author": {
     "name": "DenRakEiw",
     "url": "https://github.com/DenRakEiw"
@@ -23,7 +23,9 @@
     "entry_point": "server/index.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/index.js"],
+      "args": [
+        "${__dirname}/server/index.js"
+      ],
       "env": {
         "SCUMBLE_EXE": "${user_config.scumble_exe}"
       }
@@ -32,16 +34,26 @@
   "user_config": {
     "scumble_exe": {
       "type": "file",
-      "title": "Scumble.exe (optional)",
-      "description": "Leave empty: the installed Scumble (GitHub installer or Microsoft Store) is found by itself. Set it for a portable copy or an install in another folder.",
+      "title": "Scumble executable (optional)",
+      "description": "Leave empty to find the installed Scumble. On macOS, select the executable inside Scumble.app/Contents/MacOS, or supply an explicit app path. Select Scumble Dev explicitly to use a development build.",
       "required": false
     }
   },
   "tools": [],
   "tools_generated": true,
-  "keywords": ["image-editing", "inpainting", "layers", "image-generation", "comfyui", "photo-editing"],
+  "keywords": [
+    "image-editing",
+    "inpainting",
+    "layers",
+    "image-generation",
+    "comfyui",
+    "photo-editing"
+  ],
   "compatibility": {
-    "platforms": ["win32"],
+    "platforms": [
+      "win32",
+      "darwin"
+    ],
     "runtimes": {
       "node": ">=18.0.0"
     }

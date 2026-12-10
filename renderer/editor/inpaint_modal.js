@@ -1,3 +1,4 @@
+import { installShortcutTitles, shortcutLabel } from "./inpaint_platform.js";
 // The editor's dialog, built once per document: buildEditorModal() puts the top bar, the tool
 // column, the canvas and the side panel together, and one function per panel fills it. Moved here
 // from InpaintEditor.buildModal() on 2026-09-20 (CLAUDE.md, the split of inpaint_canvas.js); the
@@ -19,6 +20,7 @@ export function buildEditorModal(ed) {
     const root = el("div", "ipc-modal");
     root.tabIndex = 0;
     ed.root = root;
+    ed._shortcutTitles = installShortcutTitles(root);
 
     buildTopBar(ed, root);
 
@@ -64,7 +66,7 @@ export function buildEditorModal(ed) {
     ed.runEl.appendChild(ed.runLabel);
     bottom.appendChild(ed.runEl);
     if (ed.runProgress) ed.runProgress.render();
-    bottom.appendChild(el("span", "ipc-kbd", host.overlay ? "Wheel: zoom · Space/middle: pan · [ ]: size · Esc: close" : "Wheel: zoom · Space/middle: pan · [ ]: size · Ctrl+Enter: generate"));
+    bottom.appendChild(el("span", "ipc-kbd", shortcutLabel(host.overlay ? "Wheel: zoom · Space/middle: pan · [ ]: size · Esc: close" : "Wheel: zoom · Space/middle: pan · [ ]: size · Ctrl+Enter: generate")));
     root.appendChild(bottom);
 
     ed.bindEvents();
@@ -333,6 +335,7 @@ function buildView(ed, body) {
     ed.ctx = ed.canvas.getContext("2d");
     ed.viewEl.appendChild(ed.canvas);
     ed.dropHint = el("div", "ipc-drop", "Load an image, paste it (Ctrl+V) or drop it here.\nThen paint a selection and press Generate.\nOnce an image is loaded, dropped files become new layers (Shift: reference, Ctrl: replace the image).");
+    ed.dropHint.textContent = shortcutLabel(ed.dropHint.textContent);
     ed.viewEl.appendChild(ed.dropHint);
     ed.buildSubbar();
     ed.buildOptsBar();

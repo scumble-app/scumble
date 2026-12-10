@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // Inpaint Canvas - layered canvas editor for ComfyUI.
 //
 // The node itself only shows a thumbnail and a button. The editor opens as a
@@ -448,7 +449,7 @@ class InpaintEditor {
                 }
             }
         });
-        this.viewEl.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = e.ctrlKey && this.width ? "move" : "copy"; this.viewEl.classList.add("ipc-dropping"); });
+        this.viewEl.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = primaryModifier(e) && this.width ? "move" : "copy"; this.viewEl.classList.add("ipc-dropping"); });
         this.viewEl.addEventListener("dragleave", (e) => { if (!this.viewEl.contains(e.relatedTarget)) this.viewEl.classList.remove("ipc-dropping"); });
         this.viewEl.addEventListener("drop", (e) => {
             e.preventDefault(); e.stopPropagation();
@@ -457,7 +458,7 @@ class InpaintEditor {
             if (!files.length) return;
             // No image yet, or Ctrl held: the file becomes (replaces) the base. Otherwise each file is a new
             // image layer centred on the drop point (Shift: reference layers), like dropping into Krita.
-            if (!this.width || e.ctrlKey) { this.loadFile(files[0]); return; }
+            if (!this.width || primaryModifier(e)) { this.loadFile(files[0]); return; }
             if (e.shiftKey) { this.addImageLayers(files, "reference"); return; }
             this.addImageLayers(files, "none", { place: "at", at: this.toImage(e) });
         });
@@ -1594,6 +1595,7 @@ class InpaintEditor {
 
     destroy() {
         this._destroyed = true;
+        if (this._shortcutTitles) this._shortcutTitles.disconnect();
         if (this.runProgress) this.runProgress.clear();   // its one-second ticker
         this.docMaps.forgetPreview();
         clearTimeout(this._refLayTimer);

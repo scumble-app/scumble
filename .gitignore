@@ -2,6 +2,16 @@ node_modules/
 dist/
 out/
 .env
+.env.*
+!.env.example
+!.env.sample
+# Local signing certificates and private keys stay outside version control.
+*.p12
+*.pfx
+*.p8
+*.key
+*.pem
+*.mobileprovision
 *.log
 # the measurements of the kernel update are kept, logs included (docs/PLAN_WASM_BUILD.md §1.2)
 !docs/measurements/**/*.log
@@ -9,3 +19,5 @@ __pycache__/
 models/
 NVIDIA Corporation/
 crates/px/target/
+# Finder folder metadata is local to each Mac.
+.DS_Store

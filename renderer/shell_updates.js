@@ -14,7 +14,7 @@ const notifyMode = (s) => !!(s && s.mode === "notify");
 
 function updateText(s) {
     if (!s) return "";
-    if (s.state === "dev") return "Not packaged: updates are checked in the installed app only.";
+    if (s.state === "dev") return "Development build: automatic updates are disabled.";
     if (s.state === "store") return `Scumble ${s.current} from the Microsoft Store: the Store installs its updates.`;
     if (s.state === "available") {
         return s.skip && s.skip === s.version

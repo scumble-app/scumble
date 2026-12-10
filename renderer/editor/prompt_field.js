@@ -1,3 +1,4 @@
+import { primaryModifier } from "./inpaint_platform.js";
 // The prompt field of the app (item 26, docs/PLAN_REFS.md 26c and C4): a contenteditable that the rest of the editor
 // reads like the textarea it replaces (`value`, the selection, `setSelectionRange`, `input` and `change`), and that
 // draws each @img token of the prompt as a chip: a round thumbnail, the label, a chevron. The text stays a plain
@@ -1711,7 +1712,7 @@ export class PromptField {
         e.preventDefault();
         e.stopPropagation();
         if (this.el.getAttribute("aria-disabled") === "true") { dt.dropEffect = "none"; return; }
-        dt.dropEffect = inner && !e.ctrlKey ? "move" : "copy";
+        dt.dropEffect = inner && !primaryModifier(e) ? "move" : "copy";
         const off = this.pointOffset(e.clientX, e.clientY);
         if (off == null) this.hideDropCaret(); else this.showDropCaret(off);
     }
@@ -1735,7 +1736,7 @@ export class PromptField {
             this.addReferences(files);
             return;
         }
-        if (inner && Array.from(dt.types || []).includes(RANGE_TYPE)) { this.moveRange(inner[0], inner[1], at, e.ctrlKey); return; }
+        if (inner && Array.from(dt.types || []).includes(RANGE_TYPE)) { this.moveRange(inner[0], inner[1], at, primaryModifier(e)); return; }
         const d = dt.getData("text/plain");
         if (!d) return;
         this.pre = { text: this.text, start: at, end: at };
