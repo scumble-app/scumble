@@ -927,7 +927,7 @@ async function cloudAi() {
     const t = (extra) => textReq(V, "comfycloud", extra);
     const build = async (req) => { uploads.length = 0; let g = null, err = null; try { g = await cloud._buildGraph(req, ctx, "Flux31ImageNode"); } catch (x) { err = String(x.message || x); } const n = g && Object.values(g).find((x) => x.class_type === "Flux31ImageNode"); return { g, n, err, via: (l) => l && g[l[0]] }; };
     await section("7a. Comfy Cloud: the variant", async () => {
-        check("a comfycloud variant on Flux31ImageNode (an edit with the mask, hardened), right after comfyrouter", V && V.input === "edit" && V.options.node === "Flux31ImageNode" && V.options.mask === true && V.options.hard_mask === true && V.options.boxes === "flux3" && R.providerIds.indexOf("comfycloud") === R.providerIds.indexOf("comfyrouter") + 1, short(V && { o: V.options, ids: R.providerIds }));
+        check("a comfycloud variant on Flux31ImageNode (an edit with the mask, hardened), right before openrouter", V && V.input === "edit" && V.options.node === "Flux31ImageNode" && V.options.mask === true && V.options.hard_mask === true && V.options.boxes === "flux3" && R.providerIds.indexOf("comfycloud") === R.providerIds.indexOf("openrouter") - 1, short(V && { o: V.options, ids: R.providerIds }));
         check("rows as BFL's, each a node input (or Send the mask)", eq(V.settings.map((s) => s.key), BFL.settings.map((s) => s.key)) && V.settings.every((s) => s.key === "use_mask" || s.key in CSPEC) && eq(V.text.settings.map((s) => s.key), BFL.text.settings.map((s) => s.key)));
         check("the note says it has not run live; the description says Also on Comfy Cloud", /not run against the live API yet/.test(V.note) && /Also on Comfy Cloud\./.test(R.description));
     });

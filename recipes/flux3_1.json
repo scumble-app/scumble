@@ -491,6 +491,125 @@
         ]
       }
     },
+    "comfycloud": {
+      "model": "FLUX 3.1 Image",
+      "input": "edit",
+      "options": {
+        "node": "Flux31ImageNode",
+        "mask": true,
+        "hard_mask": true,
+        "boxes": "flux3"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "mode",
+          "label": "Mode",
+          "spec": [
+            [
+              "quality",
+              "fast"
+            ],
+            {
+              "default": "quality"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "safety_tolerance",
+          "label": "Safety tolerance",
+          "spec": [
+            "INT",
+            {
+              "default": 2,
+              "min": 0,
+              "max": 4
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "key": "grounding",
+          "label": "Grounding (web and image search)",
+          "spec": [
+            [
+              "off",
+              "auto",
+              "force"
+            ],
+            {
+              "default": "off"
+            }
+          ]
+        }
+      ],
+      "text": {
+        "model": "FLUX 3.1 Image",
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "refs": {},
+        "settings": [
+          {
+            "index": 1,
+            "key": "mode",
+            "label": "Mode",
+            "spec": [
+              [
+                "quality",
+                "fast"
+              ],
+              {
+                "default": "quality"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "key": "safety_tolerance",
+            "label": "Safety tolerance",
+            "spec": [
+              "INT",
+              {
+                "default": 2,
+                "min": 0,
+                "max": 4
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "key": "grounding",
+            "label": "Grounding (web and image search)",
+            "spec": [
+              [
+                "off",
+                "auto",
+                "force"
+              ],
+              {
+                "default": "off"
+              }
+            ]
+          }
+        ]
+      },
+      "note": "Runs the Partner Node on Comfy Cloud (paid plan, credits); not run against the live API yet. Written from the node's spec on Comfy Cloud (FLUX 3.1 Image, read 2026-12-10). Generate sends the crop as image 1, the selection as the node's mask (black and white, white repainted) and the Original and the reference layers as image 2 ..; nine pictures at most with the mask, ten without it (Send the mask off). The answer keeps image 1's framing and size (match image 1, up to 4K). Generate new goes at the preset and size tier nearest the asked size (1K to 4K) and takes up to ten reference images. Grounding is off and Safety tolerance 2 by default, as on Black Forest Labs' own API (the node's own defaults are auto and 4). The boxes go as text in the prompt, not through the node's Create Bounding Boxes input. The seed only makes the node run again: two runs differ either way."
+    },
     "openrouter": {
       "model": "black-forest-labs/flux-3-1-image",
       "input": "edit",
@@ -799,125 +918,6 @@
           }
         ]
       }
-    },
-    "comfycloud": {
-      "model": "FLUX 3.1 Image",
-      "input": "edit",
-      "options": {
-        "node": "Flux31ImageNode",
-        "mask": true,
-        "hard_mask": true,
-        "boxes": "flux3"
-      },
-      "settings": [
-        {
-          "index": 1,
-          "key": "mode",
-          "label": "Mode",
-          "spec": [
-            [
-              "quality",
-              "fast"
-            ],
-            {
-              "default": "quality"
-            }
-          ]
-        },
-        {
-          "index": 2,
-          "key": "use_mask",
-          "label": "Send the mask (repaint only the selection)",
-          "spec": [
-            "BOOLEAN",
-            {
-              "default": true
-            }
-          ]
-        },
-        {
-          "index": 3,
-          "key": "safety_tolerance",
-          "label": "Safety tolerance",
-          "spec": [
-            "INT",
-            {
-              "default": 2,
-              "min": 0,
-              "max": 4
-            }
-          ]
-        },
-        {
-          "index": 4,
-          "key": "grounding",
-          "label": "Grounding (web and image search)",
-          "spec": [
-            [
-              "off",
-              "auto",
-              "force"
-            ],
-            {
-              "default": "off"
-            }
-          ]
-        }
-      ],
-      "text": {
-        "model": "FLUX 3.1 Image",
-        "sizes": [
-          1024,
-          2048,
-          4096
-        ],
-        "refs": {},
-        "settings": [
-          {
-            "index": 1,
-            "key": "mode",
-            "label": "Mode",
-            "spec": [
-              [
-                "quality",
-                "fast"
-              ],
-              {
-                "default": "quality"
-              }
-            ]
-          },
-          {
-            "index": 2,
-            "key": "safety_tolerance",
-            "label": "Safety tolerance",
-            "spec": [
-              "INT",
-              {
-                "default": 2,
-                "min": 0,
-                "max": 4
-              }
-            ]
-          },
-          {
-            "index": 3,
-            "key": "grounding",
-            "label": "Grounding (web and image search)",
-            "spec": [
-              [
-                "off",
-                "auto",
-                "force"
-              ],
-              {
-                "default": "off"
-              }
-            ]
-          }
-        ]
-      },
-      "note": "Runs the Partner Node on Comfy Cloud (paid plan, credits); not run against the live API yet. Written from the node's spec on Comfy Cloud (FLUX 3.1 Image, read 2026-12-10). Generate sends the crop as image 1, the selection as the node's mask (black and white, white repainted) and the Original and the reference layers as image 2 ..; nine pictures at most with the mask, ten without it (Send the mask off). The answer keeps image 1's framing and size (match image 1, up to 4K). Generate new goes at the preset and size tier nearest the asked size (1K to 4K) and takes up to ten reference images. Grounding is off and Safety tolerance 2 by default, as on Black Forest Labs' own API (the node's own defaults are auto and 4). The boxes go as text in the prompt, not through the node's Create Bounding Boxes input. The seed only makes the node run again: two runs differ either way."
     },
     "oxen": {
       "model": "flux-3-1-image",
