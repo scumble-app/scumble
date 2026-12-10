@@ -14,6 +14,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac_release:
+        description: "Also build the signed and notarized Mac app (artifacts only, nothing is published)"
+        type: boolean
+        default: false
 
 # read by default (H1 S8): write only in the jobs that make or fill the draft release on a tag. The two build jobs
 # need it for their tag uploads (electron-builder --publish always, gh release upload), so they ask for it themselves;
@@ -253,6 +258,81 @@ jobs:
             dist/mac-dev/smoke/**/app.log
           compression-level: 0
           if-no-files-found: warn
+
+  # the signed macOS release (docs/PLAN_MACOS.md MAC-07, tools/mac_release_config.js): "Scumble" for Apple Silicon,
+  # Developer ID signed, notarized and stapled, with the update feed latest-mac.yml. On a version tag it uploads the
+  # DMG, the ZIP, their blockmaps and latest-mac.yml to the draft; started by hand (Run workflow, mac_release ticked)
+  # it builds the same files as workflow artifacts and uploads nothing. The signing secrets live in the
+  # `macos-signing` environment and reach this job only; a missing one stops the build (mac_release_config.js).
+  mac:
+    needs: draft
+    if: ${{ !failure() && !cancelled() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.mac_release)) }}
+    runs-on: macos-15
+    environment: macos-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: |
+          node tools/mac_platform_test.js
+          node tools/onnx_runtime_test.js
+          node tools/local_test.js
+
+      - name: Build, sign and notarize
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then publish=always; else publish=never; fi
+          npx electron-builder --mac --arm64 --config tools/mac_release_config.js --publish "$publish"
+
+      # what a user's Mac checks: the signatures, the stapled ticket, Gatekeeper's verdict, the production metadata and
+      # the update feed inside the app
+      - name: Check the signed app
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          app="dist/mac-arm64/Scumble.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          test -f "$app/Contents/Resources/app-update.yml"
+          ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Scumble" -e "
+            const p = require(process.argv[1] + '/package.json');
+            if (p.scumbleDevelopmentBuild || p.productName !== 'Scumble') { console.error('not the production metadata'); process.exit(1); }
+            const ort = require(process.argv[1] + '/node_modules/onnxruntime-node');
+            console.log(p.productName, p.version, process.arch, ort.listSupportedBackends().map((b) => b.name).join(' '));
+          " "$app/Contents/Resources/app.asar"
+          ls -l dist/*.dmg dist/*.zip dist/latest-mac.yml
+
+      - uses: actions/upload-artifact@v4
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        with:
+          name: Scumble-mac-arm64
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+            dist/latest-mac.yml
+          compression-level: 0
+          if-no-files-found: error
 
   # the draft's body once more, now with each file's size in its "Get Scumble" table (tools/release_notes.py
   # --assets reads them from the release); only after both builds uploaded their files, only for a draft, and only
