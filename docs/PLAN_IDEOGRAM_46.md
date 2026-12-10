@@ -112,3 +112,13 @@ very_low at 2048 x 2048; `background` and `magic_prompt` when set). Rows: Qualit
   description names the Router at the end of a list and failed it). `tools/recipes_test.js`: ideogram_4_6 takes no reference on a
   new image.
 - Not run live.
+
+**I3, Comfy Cloud (2026-12-10).** The `comfycloud` variant, second after the Router: `IdeogramPreciseEditApi` for an
+edit, `IdeogramTextToImageApi` for Generate new through the new `options.text_node` (`comfycloud.js` `nodeName`; the
+edit node keeps `options.node`). The mask goes white = edit through `ImageToMask` (the node's convention, unlike the
+Router's black = edit), `context_window` auto, 4 pictures with a mask and 5 without. New images: `size` custom with an
+exact width and height from `electron/main/providers/ideogram46.js` (the size rule moved there from `comfyrouter.js`,
+shared by every 4.6 host), very_low held to 2K after the rows (`AFTER_PARAMS`). Rows: Quality on an edit, Quality and
+Background on a new image (Background is a text-node input only). Same limits as the Router (the 2K edit class).
+Tests: section 8 of `tools/ideogram46_test.js` (63 checks in all), the node specs transcribed in
+`tools/refs/comfy_cloud/nodes/`. Not run live.

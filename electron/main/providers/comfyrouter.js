@@ -63,6 +63,7 @@ const { layoutOf, refRoles, countOf, instruction, labelParts } = require("./refs
 const openai = require("./openai");
 const ark = require("./ark");
 const flux3 = require("./flux3");
+const ideogram46 = require("./ideogram46");
 
 /** The FLUX 3 Image model part on the Router (bfl/flux-3-image): flux3.js builds its body and reads its shape. */
 const FLUX3_MODEL = "flux-3-image";
@@ -281,10 +282,7 @@ const IDEOGRAM_46 = "ideogram-4-6";
 const IDEOGRAM_EDITS = new Set([IDEOGRAM_45, IDEOGRAM_46]);
 // Ideogram 4.6's size for a new image (the Router's schema, tools/refs/comfyrouter/ideogram_ideogram-4-6.json):
 // "WIDTHxHEIGHT on a 32 pixel grid, up to 16,777,216 pixels with sides up to 8192 and a 6:1 ratio"; Ideogram's own
-// page adds a side of at least 256, and "very_low renders up to 2K" (at most 2048 x 2048 pixels)
-const IDEOGRAM46_SIZE = { step: 32, max: 8192, minPixels: 256 * 256, maxPixels: 16777216, maxRatio: 6 };
-const IDEOGRAM46_VERY_LOW = 2048 * 2048;
-const IDEOGRAM46_SIDE_MIN = 256;
+// page adds a side of at least 256, and "very_low renders up to 2K": ideogram46.js holds the rule for every host
 const IDEOGRAM_SEED_MAX = 2147483647;
 const IDEOGRAM_1K = 1024 * 1024;   // "up to 1024x1024 bills as 1K, above that as 2K" (Ideogram's 4.5 generate page)
 
@@ -321,7 +319,7 @@ function ideogram45Edit(req, o, pics, model, ctx) {
 }
 
 /**
- * Ideogram 4.6's new image: the prompt alone with the asked size as an exact WxH (IDEOGRAM46_SIZE: a 32 px grid, at
+ * Ideogram 4.6's new image: the prompt alone with the asked size as an exact WxH (ideogram46.size: a 32 px grid, at
  * most 16.7 MP, 6:1; very_low held to 2048 x 2048 pixels, which it renders at most), no size (the Router's auto, about
  * 2K) when the request names none. 4.6 takes very_low on a new image too, so no value is swapped; `magic_prompt` and
  * `background` go when set (the recipe's text.fixed sends magic_prompt off, so the prompt and a boxes caption go as
@@ -331,15 +329,7 @@ function ideogram46Text(req, o) {
     const p = req.params || {};
     const body = { prompt: String(req.prompt || "") };
     if (+req.width > 0 && +req.height > 0) {
-        const low = p.quality === "very_low";
-        let [w, h] = fitPixels(+req.width, +req.height, { ...IDEOGRAM46_SIZE, maxPixels: low ? IDEOGRAM46_VERY_LOW : IDEOGRAM46_SIZE.maxPixels });
-        // a side under 256 (only a very steep shape at the area floor): the short side up to 256, the long one with it
-        // and held to the ratio, both on the grid
-        if (Math.min(w, h) < IDEOGRAM46_SIDE_MIN) {
-            const k = IDEOGRAM46_SIDE_MIN / Math.min(w, h), step = IDEOGRAM46_SIZE.step;
-            const long = (v) => Math.min(IDEOGRAM46_SIDE_MIN * IDEOGRAM46_SIZE.maxRatio, Math.ceil(v * k / step) * step);
-            [w, h] = w < h ? [IDEOGRAM46_SIDE_MIN, long(h)] : [long(w), IDEOGRAM46_SIDE_MIN];
-        }
+        const [w, h] = ideogram46.size(+req.width, +req.height, p.quality);
         body.size = `${w}x${h}`;
     }
     if (setting(p, "quality")) body.quality = p.quality;

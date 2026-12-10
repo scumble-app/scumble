@@ -1,0 +1,86 @@
+{
+  "source": "Comfy Cloud's node catalog: get_node IdeogramPreciseEditApi through the Comfy Cloud MCP, catalog 2026-12-10T17:58Z, read by the main loop and transcribed here (the inputs an API-format prompt sets, not the raw answer).",
+  "class": "IdeogramPreciseEditApi",
+  "display_name": "Ideogram Precise Edit",
+  "inputs": {
+    "model": {
+      "type": "COMFY_DYNAMICCOMBO_V3",
+      "required": true,
+      "options": [
+        "ideogram-4.6",
+        "ideogram-4.5"
+      ]
+    },
+    "model.images.image_1": {
+      "type": "IMAGE",
+      "required": true
+    },
+    "model.images.image_2": {
+      "type": "IMAGE",
+      "required": false
+    },
+    "model.images.image_3": {
+      "type": "IMAGE",
+      "required": false
+    },
+    "model.images.image_4": {
+      "type": "IMAGE",
+      "required": false
+    },
+    "model.images.image_5": {
+      "type": "IMAGE",
+      "required": false
+    },
+    "model.prompt": {
+      "type": "STRING",
+      "required": true
+    },
+    "model.quality": {
+      "type": "COMBO",
+      "required": true,
+      "options": [
+        "very_low",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium"
+    },
+    "model.seed": {
+      "type": "INT",
+      "required": true,
+      "min": 0,
+      "max": 2147483647
+    },
+    "model.context_window": {
+      "type": "COMBO",
+      "required": false,
+      "options": [
+        "none",
+        "auto",
+        "custom"
+      ],
+      "default": "auto"
+    },
+    "model.context_window_bboxes": {
+      "type": "BOUNDING_BOX",
+      "required": false
+    },
+    "model.mask": {
+      "type": "MASK",
+      "required": false,
+      "applies_when": [
+        "ideogram-4.6"
+      ],
+      "note": "White marks the area to edit"
+    },
+    "model.context_window_mask": {
+      "type": "MASK",
+      "required": false,
+      "applies_when": [
+        "ideogram-4.5"
+      ]
+    }
+  },
+  "rules": "Up to 4 reference images (3 with a mask); the output keeps image 1's size."
+}

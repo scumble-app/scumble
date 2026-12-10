@@ -43,6 +43,7 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { readError, sleep, num, closestAspect, editAspect, fitPixels, uploadUrlOk, downloadImage } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
+const ideogram46 = require("./ideogram46");
 
 const BASE = "https://cloud.comfy.org";
 
@@ -198,6 +199,27 @@ const SHAPES = {
         // required since the node update read on Comfy Cloud on 2026-10-18 (get_node): the defaults
         g.set("strength", 1); g.set("image_encoding", "8-bit RGB");
     },
+    // Ideogram 4.6 (comfy_api_nodes' nodes_ideogram.py, the spec on Comfy Cloud read 2026-12-10): a dynamic `model`
+    // combo (ideogram-4.6 | ideogram-4.5), the crop as model.images.image_1 and the references as image_2 .. image_5
+    // (4 references, 3 with a mask), model.mask white = edit (4.6 only), context_window auto: the edit around the mask
+    // at the crop's full size, or the whole crop when no mask goes. The answer keeps image 1's size.
+    IdeogramPreciseEditApi(g, v) {
+        g.set("model", v.model); g.set("model.prompt", v.prompt);
+        g.set("model.quality", "medium"); g.set("model.seed", v.seed % NODE_SEEDS); g.set("model.context_window", "auto");
+        g.images("model.images.image_", [g.crop, ...g.refs]);
+        const m = g.mask();
+        if (m) g.set("model.mask", m);
+    },
+    // Generate new on Ideogram 4.6: size "custom" with the asked size as an exact width and height (ideogram46.size;
+    // AFTER_PARAMS holds it to very_low's 2K once the rows are in), or "auto" when the request names none; magic
+    // prompt off so the prompt and a boxes caption go as written (a row may turn it on)
+    IdeogramTextToImageApi(g, v) {
+        g.set("model", v.model); g.set("model.prompt", v.prompt);
+        g.set("model.quality", "medium"); g.set("model.background", "auto"); g.set("model.magic_prompt", "off");
+        g.set("model.seed", v.seed % NODE_SEEDS);
+        g.set("model.size", "auto");
+        if (+v.width > 0 && +v.height > 0) { g.set("model.size", "custom"); g.set("model.width", +v.width); g.set("model.height", +v.height); }
+    },
     QwenImageEditApi(g, v) {
         g.set("model", v.model); g.set("model.prompt", v.prompt); g.set("model.negative_prompt", v.negative || "");
         g.set("size", "match input"); g.set("n", 1); g.set("seed", v.seed); g.set("prompt_extend", true); g.set("watermark", false);
@@ -262,14 +284,26 @@ const LAYOUTS = {
     RTXVideoSuperResolution: () => cropOnly("images"),
     QwenImageEditApi: (req) => list("QwenImageEditApi", req),
     Krea3ImageNode: (req) => layoutOf({ seq: [["crop", `${KREA3_IMAGE}0`], ...refRoles(req).map(([role, i]) => [role, `${KREA3_IMAGE}${i + 1}`, i])], max: picturesOf("Krea3ImageNode", req.model) }),
+    // the crop and 4 references, 3 when the mask goes (the node's description; Ideogram's own rule)
+    IdeogramPreciseEditApi: (req, mask) => layoutOf({ seq: autogrow(req), own: mask ? [["mask", "model.mask"]] : [], max: mask ? 4 : 5 }),
 };
 
 // The partner nodes that make a new image themselves (Generate new without a graph of its own): where its references go
 const TEXT_NODES = {
     Krea3ImageNode: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `${KREA3_IMAGE}${i}`, i]), max: picturesOf("Krea3ImageNode", req.model) }),
     GeminiNanoBanana3: (req) => layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `images.image_${i + 1}`, i]), max: picturesOf("GeminiNanoBanana3") }),
+    // Ideogram's text node takes no picture: the prompt alone
+    IdeogramTextToImageApi: () => layoutOf({ drops: "Ideogram's text-to-image node takes no reference images" }),
 };
-const textNode = (req) => (req.options && !req.options.graph && Object.prototype.hasOwnProperty.call(TEXT_NODES, String(req.options.node || "")) ? String(req.options.node) : null);
+/**
+ * The partner node a run goes to: `options.text_node` for a new image where the variant names one (Ideogram makes new
+ * images with a node of its own), else `options.node`.
+ */
+const nodeName = (req) => {
+    const o = (req && req.options) || {};
+    return String((req && req.kind === "text" && o.text_node) || o.node || "");
+};
+const textNode = (req) => (req.options && !req.options.graph && Object.prototype.hasOwnProperty.call(TEXT_NODES, nodeName(req)) ? nodeName(req) : null);
 
 /** Where the references of a new image go: a partner node that makes one takes them, any other route the prompt alone. */
 function textLayout(req) {
@@ -328,6 +362,12 @@ const AFTER_PARAMS = {
         const text = !v.image;
         if (!text && inputs.resolution !== "1K") return;
         inputs["resolution.aspect_ratio"] = text && NB3_AR.includes(v.aspect) ? v.aspect : closestAspect(Math.max(1, +v.width || 1024), Math.max(1, +v.height || 1024), NB3_AR);
+    },
+    // Ideogram 4.6's new image: the exact size on the 32 px grid, 16.7 MP and 6:1, very_low held to 2048 x 2048
+    IdeogramTextToImageApi(inputs) {
+        if (inputs["model.size"] !== "custom") return;
+        const [w, h] = ideogram46.size(inputs["model.width"], inputs["model.height"], inputs["model.quality"]);
+        inputs["model.width"] = w; inputs["model.height"] = h;
     },
     // the node refuses "ultra" with no picture connected: a new image from the prompt alone goes as "high"
     Krea3ImageNode(inputs) {
@@ -860,7 +900,7 @@ function runOn(req, ctx, waitMs) {
 async function run(req, ctx, waitMs) {
         const pause = ctx.sleep || sleep;
         const detached = !!(req.options && req.options.graph);
-        const node = detached ? "recipe graph" : String(req.options && req.options.node || "");
+        const node = detached ? "recipe graph" : nodeName(req);
         if (!node) throw new Error("Comfy Cloud recipe has no partner node (options.node).");
         const headers = { "X-API-Key": ctx.key, "Content-Type": "application/json" };
         let files = { fixes: new Map(), missing: [], loras: [] };
@@ -1019,7 +1059,7 @@ async function runV2(req, ctx, waitMs) {
     const stopped = () => !!(signal && signal.aborted);
     const say = (err) => sdk.errorText(err, ctx.key);
     const detached = !!(req.options && req.options.graph);
-    const node = detached ? "recipe graph" : String(req.options && req.options.node || "");
+    const node = detached ? "recipe graph" : nodeName(req);
     if (!node) throw new Error("Comfy Cloud recipe has no partner node (options.node).");
     if (detached && req.kind !== "text") detachedFits(req);
     // where the job stands for a Cancel's words (providers/index.js): nothing that runs has gone out yet

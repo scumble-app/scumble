@@ -66,6 +66,76 @@
         }
       },
       "note": "Runs on Comfy Router (api.comfy.org) with the Comfy Cloud key, billed in Comfy credits, no paid plan needed; not run against the live API yet. Written from the Router's published schema (2026-12-10). Generate sends the crop at up to 2048 x 2048 pixels (4096 on the long side; Ideogram takes 4096 x 4096 whole but bills an edit above 2048 x 2048 as 4K, so the crop stays in the 2K class), the selection as the mask (inverted to Ideogram's black = edit, with context_window auto, so Ideogram edits around it; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers to Comfy, which passes them to Ideogram's Precise Edit; the references go unnumbered, so the prompt cannot name them, and the answer has the crop's size. Generate new: the prompt alone at the asked size on Ideogram's 32 px grid (at most 16.7 MP, 6:1; Very low at most 2048 x 2048), Magic Prompt off so the prompt goes as written; Background (transparent or opaque) is for Generate new only. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10); above 2048 x 2048 output pixels bills as 4K. Comfy's credit price was not read."
+    },
+    "comfycloud": {
+      "model": "ideogram-4.6",
+      "input": "fill",
+      "options": {
+        "node": "IdeogramPreciseEditApi",
+        "text_node": "IdeogramTextToImageApi",
+        "mask": true,
+        "boxes": "ideogram4"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "model.quality",
+          "label": "Quality",
+          "spec": [
+            [
+              "very_low",
+              "low",
+              "medium",
+              "high"
+            ],
+            {
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "text": {
+        "model": "ideogram-4.6",
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "settings": [
+          {
+            "index": 1,
+            "key": "model.quality",
+            "label": "Quality",
+            "spec": [
+              [
+                "very_low",
+                "low",
+                "medium",
+                "high"
+              ],
+              {
+                "default": "medium"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "key": "model.background",
+            "label": "Background",
+            "spec": [
+              [
+                "auto",
+                "transparent",
+                "opaque"
+              ],
+              {
+                "default": "auto"
+              }
+            ]
+          }
+        ]
+      },
+      "note": "Runs the Partner Node on Comfy Cloud (paid plan, credits); not run against the live API yet. Written from the nodes' spec on Comfy Cloud (Ideogram Precise Edit and Ideogram Text to Image, read 2026-12-10). Generate sends the crop at up to 2048 x 2048 pixels (4096 on the long side; Ideogram bills an edit above 2048 x 2048 as 4K, so the crop stays in the 2K class) as image 1, the selection as the node's mask (white = edit, with context_window auto, so Ideogram edits around it and returns the crop at its size) and up to three reference layers as images 2 to 4 (four without a mask); the prompt names them image 2, image 3 .. Generate new runs Ideogram's text-to-image node: the prompt alone at the asked size on Ideogram's 32 px grid (at most 16.7 MP, 6:1; Very low at most 2048 x 2048), Magic Prompt off so the prompt goes as written; Background (transparent or opaque) is for Generate new only. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10). Comfy's credit price was not read."
     }
   }
 }

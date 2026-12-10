@@ -17,6 +17,7 @@ const Module = require("node:module");
 const ROOT = path.join(__dirname, "..");
 const PROV = path.join(ROOT, "electron", "main", "providers");
 const router = require(path.join(PROV, "comfyrouter.js"));
+const cloud = require(path.join(PROV, "comfycloud.js"));
 const boxes = require(path.join(PROV, "boxes.js"));
 
 const KEY = "comfyui-" + "0f1e2d3c4b5a6978".repeat(3);   // the shape of a Comfy key; never a real one
@@ -225,7 +226,7 @@ async function main() {
 
     // ---- 1. the recipe ----
     await section("1. the recipe", async () => {
-        check("ideogram_4_6: one variant, Comfy Router, and it is the default (the user, 2026-12-10)", eq(R.providerIds, ["comfyrouter"]) && R.default === "comfyrouter", short({ ids: R.providerIds, def: R.default }));
+        check("ideogram_4_6: Comfy Router first and the default (the user, 2026-12-10), Comfy Cloud second", eq(R.providerIds.slice(0, 2), ["comfyrouter", "comfycloud"]) && R.default === "comfyrouter", short({ ids: R.providerIds, def: R.default }));
         check("the variant: a fill on ideogram/ideogram-4-6 that edits", V.model === MODEL && V.input === "fill" && V.edit === true, short({ model: V.model, input: V.input, edit: V.edit }));
         const o = V.options || {};
         check("options: max_images 4, max_ratio 6, max_bytes 25 MB, seed_max 2147483647, boxes ideogram4, no text_values (4.6 takes very_low on a new image)", o.max_images === 4 && o.max_ratio === 6 && o.max_bytes === 25000000 && o.seed_max === 2147483647 && o.boxes === "ideogram4" && !("text_values" in o) && !("resolutions" in o), short(o));
@@ -322,6 +323,58 @@ async function main() {
         check("4.5's edit sends no context_window", !x.err && x.sub.model === "ideogram/ideogram-4-5" && eq(keysOf(x.body), ["image", "mask", "num_images", "prompt", "quality", "seed"]), x.err || short(keysOf(x.body)));
         const t = await run({ provider: "comfyrouter", model: V45.model, kind: "text", prompt: "a lighthouse", negative: "", seed: 7, width: 1024, height: 683, aspect: "3:2", image: null, mask: null, maskAlpha: null, references: [], original: 0, fields: null, options: V45.options, params: { ...defaults(V45.settings), ...V45.text.fixed, quality: "very_low" } });
         check("4.5's new image keeps its presets and swaps very_low for low", !t.err && t.body.size === "1248x832" && t.body.quality === "low" && !("background" in t.body), t.err || short(t.body));
+    });
+
+    // ---- 8. Comfy Cloud: the partner nodes (I3) ----
+    await section("8. Comfy Cloud", async () => {
+        const C = R.providers.comfycloud;
+        const spec = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "comfy_cloud", "nodes", n + ".json"), "utf8"));
+        const EDIT = spec("IdeogramPreciseEditApi"), TEXT = spec("IdeogramTextToImageApi");
+        const o = C.options || {};
+        check("the variant: a fill on ideogram-4.6, the edit node and the text node, the mask sent, boxes ideogram4", C.model === "ideogram-4.6" && C.input === "fill" && o.node === "IdeogramPreciseEditApi" && o.text_node === "IdeogramTextToImageApi" && o.mask === true && o.boxes === "ideogram4", short({ model: C.model, input: C.input, o }));
+        const rows = (C.settings || []).map((x) => x.key), trows = ((C.text && C.text.settings) || []).map((x) => x.key);
+        check("rows by the node's input keys: Quality on an edit; Quality and Background on a new image", eq(rows, ["model.quality"]) && eq(trows, ["model.quality", "model.background"]) && rows.concat(trows).every((k) => k in EDIT.inputs || k in TEXT.inputs), short({ rows, trows }));
+        const uploads = [];
+        const ctx = { key: KEY, upload: async (bytes, name) => { uploads.push(name); return `f${uploads.length}.png`; } };
+        const req = (extra = {}) => ({ provider: "comfycloud", model: C.model, kind: "fill", prompt: "a red door", negative: "", seed: 7, width: W, height: H, aspect: null, image: IMAGE, mask: MASK, maskAlpha: null, references: [], original: 0, options: o, params: defaults(C.settings), ...extra });
+        const partner = (g, cls) => Object.values(g).find((n) => n.class_type === cls);
+        const known = (inputs, sp) => Object.keys(inputs).filter((k) => !(k in sp.inputs));
+        let g = await cloud._buildGraph(req({ references: REF.slice(0, 3) }), ctx, "IdeogramPreciseEditApi");
+        let n = partner(g, "IdeogramPreciseEditApi");
+        check("an edit: only inputs the node lists", !!n && !known(n.inputs, EDIT).length, short(n && known(n.inputs, EDIT)));
+        check("... model ideogram-4.6, quality medium, context_window auto, seed 7, the prompt as written", n.inputs.model === "ideogram-4.6" && n.inputs["model.quality"] === "medium" && n.inputs["model.context_window"] === "auto" && n.inputs["model.seed"] === 7 && n.inputs["model.prompt"] === "a red door", short(n.inputs));
+        const via = (link) => link && g[link[0]];
+        check("... the crop as image_1, three references as image_2 .. image_4, uploaded in that order", eq(uploads.slice(0, 4).map((x) => x.replace(/^scumble-\w+-/, "")), ["crop.png", "ref1.png", "ref2.png", "ref3.png"]) && [1, 2, 3, 4].every((i) => via(n.inputs[`model.images.image_${i}`]) && via(n.inputs[`model.images.image_${i}`]).class_type === "LoadImage") && !("model.images.image_5" in n.inputs), short(uploads));
+        const m = via(n.inputs["model.mask"]);
+        check("... the mask as model.mask through ImageToMask's red channel (white = edit, as the node wants)", !!m && m.class_type === "ImageToMask" && m.inputs.channel === "red" && g[m.inputs.image[0]].class_type === "LoadImage", short(m));
+        check("... a SaveImage of the node's first output", Object.values(g).some((x) => x.class_type === "SaveImage" && x.inputs.images[1] === 0));
+        const lm = cloud.layout(req({ references: REF.slice(0, 4) })), ln = cloud.layout(req({ references: REF.slice(0, 4), mask: null }));
+        check("pictures: 4 with the mask (3 references), 5 without (4 references)", lm.max === 4 && ln.max === 5, short({ withMask: lm.max, without: ln.max }));
+        uploads.length = 0;
+        const e = await cloud._buildGraph(req({ references: REF.slice(0, 4) }), ctx, "IdeogramPreciseEditApi").then(() => null, (err) => err.message);
+        check("4 references beside the mask: refused before any upload", /takes at most 4 pictures; this run has 5/.test(e || "") && uploads.length === 0, e);
+        g = await cloud._buildGraph(req({ mask: null }), ctx, "IdeogramPreciseEditApi");
+        check("no mask (a selection over the whole crop): no model.mask, context_window auto edits the whole crop", !("model.mask" in partner(g, "IdeogramPreciseEditApi").inputs));
+        g = await cloud._buildGraph(req({ params: { "model.quality": "high" } }), ctx, "IdeogramPreciseEditApi");
+        check("a Quality row overrides the node's default", partner(g, "IdeogramPreciseEditApi").inputs["model.quality"] === "high");
+
+        // a new image: the text node, picked by text_node
+        const treq = (extra = {}) => req({ kind: "text", image: null, mask: null, width: 2048, height: 1536, params: defaults(C.text.settings), ...extra });
+        const tl = cloud.textLayout(treq({ references: REF.slice(0, 2) }));
+        check("a new image: the text node's layout drops the references", !!tl.drops && /no reference images/.test(tl.drops), short(tl));
+        uploads.length = 0;
+        g = await cloud._buildGraph(treq(), ctx, "IdeogramTextToImageApi");
+        n = partner(g, "IdeogramTextToImageApi");
+        check("... only inputs the text node lists, nothing uploaded", !!n && !known(n.inputs, TEXT).length && uploads.length === 0, short(n && n.inputs));
+        check("... size custom at 2048 x 1536, magic_prompt off, background auto, quality medium", n.inputs["model.size"] === "custom" && n.inputs["model.width"] === 2048 && n.inputs["model.height"] === 1536 && n.inputs["model.magic_prompt"] === "off" && n.inputs["model.background"] === "auto" && n.inputs["model.quality"] === "medium", short(n.inputs));
+        g = await cloud._buildGraph(treq({ width: 4096, height: 4096, params: { "model.quality": "very_low" } }), ctx, "IdeogramTextToImageApi");
+        n = partner(g, "IdeogramTextToImageApi");
+        check("... Very low held to 2048 x 2048", n.inputs["model.width"] === 2048 && n.inputs["model.height"] === 2048, short(n.inputs));
+        g = await cloud._buildGraph(treq({ width: 1000, height: 700, params: { "model.background": "transparent" } }), ctx, "IdeogramTextToImageApi");
+        n = partner(g, "IdeogramTextToImageApi");
+        check("... an odd size on the 32 px grid (1000 x 700 -> 992 x 704) and Background transparent", n.inputs["model.width"] === 992 && n.inputs["model.height"] === 704 && n.inputs["model.background"] === "transparent", short(n.inputs));
+        g = await cloud._buildGraph(treq({ width: null, height: null }), ctx, "IdeogramTextToImageApi");
+        check("... no size asked: size auto, no width or height", partner(g, "IdeogramTextToImageApi").inputs["model.size"] === "auto" && !("model.width" in partner(g, "IdeogramTextToImageApi").inputs));
     });
 
     check("the key appears in no error of the run", !ERRORS.some((m) => m.includes(KEY)), `${ERRORS.length} errors`);

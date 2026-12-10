@@ -2056,6 +2056,16 @@ Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-
 - **Boxes**: `options.boxes: "ideogram4"`, Ideogram 4.0's JSON caption (`boxes.js` `captionIdeogram4`), which 4.6
   reads; New, Text and Keep boxes.
 - **The answer**: `data[]` of `{url, resolution, is_image_safe, seed}` as 4.5's; `is_image_safe` false is a refusal.
+- **Comfy Cloud** (I3, the second variant): the partner nodes `IdeogramPreciseEditApi` (an edit) and
+  `IdeogramTextToImageApi` (Generate new), `options.node` and `options.text_node` (`comfycloud.js` `nodeName`: a variant
+  may name a node of its own for a new image). The edit: `model` `ideogram-4.6`, the crop as `model.images.image_1`, the
+  references as `image_2` .. (4 references, 3 with a mask: the layout's `max` 5 / 4), the selection as `model.mask`
+  through `ImageToMask`'s red channel (white = edit, as the node takes it: no inversion), `model.context_window` auto,
+  `model.quality` (a row), `model.seed`. The prompt names numbered pictures (`image 2`). The text node: `model.size`
+  "custom" with `model.width` / `model.height` from `ideogram46.js` `size` (the rule above, shared with the Router;
+  `AFTER_PARAMS` applies very_low's 2K once the rows are in), "auto" without a size; `model.magic_prompt` off,
+  `model.background` (a text row), `model.quality`; references dropped. The node specs are transcribed in
+  `tools/refs/comfy_cloud/nodes/IdeogramPreciseEditApi.json` and `IdeogramTextToImageApi.json` (2026-12-10).
 - `tools/ideogram46_test.js` (in the `recipes` gate) holds every body to the saved schema
   (`tools/refs/comfyrouter/ideogram_ideogram-4-6.json`) plus what its descriptions say in words (Precise Edit and
   generate fields apart, the size grid, very_low at 2K), the inverted mask pixel for pixel, the sizes of twelve asks,

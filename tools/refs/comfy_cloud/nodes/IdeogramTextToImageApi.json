@@ -1,0 +1,87 @@
+{
+  "source": "Comfy Cloud's node catalog: get_node IdeogramTextToImageApi through the Comfy Cloud MCP, catalog 2026-12-10T17:58Z, read by the main loop and transcribed here (the inputs an API-format prompt sets, not the raw answer).",
+  "class": "IdeogramTextToImageApi",
+  "display_name": "Ideogram Text to Image",
+  "inputs": {
+    "model": {
+      "type": "COMFY_DYNAMICCOMBO_V3",
+      "required": true,
+      "options": [
+        "ideogram-4.6",
+        "ideogram-4.5"
+      ]
+    },
+    "model.prompt": {
+      "type": "STRING",
+      "required": true
+    },
+    "model.size": {
+      "type": "COMBO",
+      "required": true,
+      "note": "auto, presets '(1K) 1024x1024 (1:1)' ..., custom (4.6)",
+      "default": "auto"
+    },
+    "model.width": {
+      "type": "INT",
+      "required": true,
+      "min": 256,
+      "max": 8192,
+      "applies_when": [
+        "ideogram-4.6"
+      ]
+    },
+    "model.height": {
+      "type": "INT",
+      "required": true,
+      "min": 256,
+      "max": 8192,
+      "applies_when": [
+        "ideogram-4.6"
+      ]
+    },
+    "model.quality": {
+      "type": "COMBO",
+      "required": true,
+      "options": [
+        "very_low",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium"
+    },
+    "model.background": {
+      "type": "COMBO",
+      "required": true,
+      "options": [
+        "auto",
+        "opaque",
+        "transparent"
+      ],
+      "default": "auto",
+      "applies_when": [
+        "ideogram-4.6"
+      ]
+    },
+    "model.magic_prompt": {
+      "type": "COMBO",
+      "required": true,
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ],
+      "default": "auto"
+    },
+    "model.seed": {
+      "type": "INT",
+      "required": true,
+      "min": 0,
+      "max": 2147483647
+    }
+  },
+  "outputs": [
+    "IMAGE",
+    "STRING"
+  ]
+}
