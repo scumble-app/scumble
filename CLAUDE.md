@@ -569,6 +569,13 @@ planning it. A new item gets its number and a few lines here; its research goes 
   dialect per model (Zen's docs table, read 2026-12-09), the prices from that table. Not possible: the free models
   (OpenCode only) and OpenCode Go (needs `x-opencode-session` and coding-agent traffic; not faked). Tool calling through
   Zen is undocumented: a live run on the user's key settles it.
+- 86: Ideogram 4.6 (issue #18, hwatik, 2026-12-10: "Can't wait for Ideogram 4.6 support!"; the user answered on the
+  issue "It'll be included in the next update", and here: "nimm es mit auf die liste künftiger updates oder nächstes
+  update"). **For the next update.** Not researched yet. Today `recipes/ideogram_4_5.json` (item 31) runs on
+  Replicate (`ideogram-ai/ideogram-4-5`, `-precise-edit`), WaveSpeedAI (`ideogram-ai/ideogram-v4.5`, `/edit`) and
+  Comfy Router, never run live; Ideogram 4 also has Comfy Cloud (`cloud_ideogram_4.json`) and a local recipe. To read
+  first: which hosts serve 4.6 and under which ids, whether it is a new recipe or a variant row of 4.5, its edit and
+  mask fields, sizes and the boxes in the prompt (item 28); then close #18 with the release.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
