@@ -4,7 +4,7 @@
   "name": "FLUX 3.1 Image",
   "family": "Black Forest Labs",
   "refs": { "name": "image {n}" },
-  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02.",
+  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02. Also on Comfy Router.",
   "default": "bfl",
   "providers": {
     "bfl": {
@@ -43,6 +43,67 @@
         }
       ],
       "note": "Edit of the crop with its mask: the crop is image 1, the mask says where to repaint, then the Original and the reference layers (image 2 ..), nine pictures at most with the mask, ten without it, each at least 256 px a side. The answer takes the crop's shape (match_first_image); the size is a tier picked from the crop (1k about 1 MP, 2k about 4 MP, 4k about 16 MP). Mode fast is quicker, quality is the full model. There is no seed, so two runs differ, and the model expands the prompt itself. Grounding lets it search the web and images for the prompt before it renders (auto: when it thinks it helps, force: always, off: never). The Boxes switch under the prompt sends the document's boxes in FLUX 3.1's own bounding_boxes field, and the prompt names each as <id>. Grounding is off by default, as the API's. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02.",
+      "text": {
+        "sizes": [1024, 2048, 4096],
+        "refs": {},
+        "settings": [
+          {
+            "index": 1,
+            "key": "mode",
+            "label": "Mode",
+            "spec": [["quality", "fast"], { "default": "quality" }]
+          },
+          {
+            "index": 2,
+            "key": "safety_tolerance",
+            "label": "Safety tolerance",
+            "spec": ["INT", { "default": 2, "min": 0, "max": 4 }]
+          },
+          {
+            "index": 3,
+            "key": "grounding",
+            "label": "Grounding (web and image search)",
+            "spec": [["off", "auto", "force"], { "default": "off" }]
+          }
+        ]
+      }
+    },
+    "comfyrouter": {
+      "model": "bfl/flux-3.1-image",
+      "input": "edit",
+      "options": {
+        "schema": "flux31",
+        "accepts": ["safety_tolerance", "grounding", "mode", "mask"],
+        "max_images": 10,
+        "boxes": "flux3"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "mode",
+          "label": "Mode",
+          "spec": [["quality", "fast"], { "default": "quality" }]
+        },
+        {
+          "index": 2,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": ["BOOLEAN", { "default": true }]
+        },
+        {
+          "index": 3,
+          "key": "safety_tolerance",
+          "label": "Safety tolerance",
+          "spec": ["INT", { "default": 2, "min": 0, "max": 4 }]
+        },
+        {
+          "index": 4,
+          "key": "grounding",
+          "label": "Grounding (web and image search)",
+          "spec": [["off", "auto", "force"], { "default": "off" }]
+        }
+      ],
+      "note": "Runs on Comfy Router (api.comfy.org) with the Comfy Cloud key, billed in Comfy credits, no paid plan needed; not run against the live API yet. Written from the Router's published schema for bfl/flux-3.1-image (2026-12-10), which is Black Forest Labs' own. The pictures go inline in the request to Comfy, which passes them to Black Forest Labs; the answer comes back through Comfy's storage. Edit of the crop with its mask: the crop is image 1, the mask (black and white) says where to repaint, then the Original and the reference layers (image 2 ..), nine pictures at most with the mask, ten without it, each at least 256 px a side. The answer takes the crop's shape (match_first_image); the size is a tier picked from the crop (1k about 1 MP, 2k about 4 MP, 4k about 16 MP): the Router needs a size and refuses auto. Mode fast is quicker and cheaper, quality is the full model. There is no seed, so two runs differ, and the model expands the prompt itself. Grounding lets it search the web and images for the prompt before it renders (auto: when it thinks it helps, force: always, off: never); off by default. The Boxes switch under the prompt sends the document's boxes in FLUX 3.1's own bounding_boxes field, and the prompt names each as <id>.",
       "text": {
         "sizes": [1024, 2048, 4096],
         "refs": {},

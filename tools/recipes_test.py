@@ -98,6 +98,12 @@ def node_step():
     i6tail = i6.stdout.strip()
     if i6.returncode != 0 or not i6tail.endswith("PASS"):
         raise Exception("tools/ideogram46_test.js: " + (i6tail + i6.stderr)[-1500:])
+    # tools/flux31_hosts_test.js: FLUX 3.1 Image on the hosts beside BFL (item 81: the mask, the boxes, the size per host)
+    fh = subprocess.run(["node", os.path.join(ROOT, "tools", "flux31_hosts_test.js")], cwd=ROOT,
+                        capture_output=True, text=True, encoding="utf-8", timeout=120)
+    fhtail = fh.stdout.strip()
+    if fh.returncode != 0 or not fhtail.endswith("PASS"):
+        raise Exception("tools/flux31_hosts_test.js: " + (fhtail + fh.stderr)[-1500:])
     # tools/seedream55_test.js: Seedream 5.5's requests on WaveSpeedAI and Comfy Cloud, its split on WaveSpeed and Oxen.ai, the split's host choice
     s = subprocess.run(["node", os.path.join(ROOT, "tools", "seedream55_test.js")], cwd=ROOT,
                        capture_output=True, text=True, encoding="utf-8", timeout=120)

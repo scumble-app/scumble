@@ -98,4 +98,15 @@ Then close item 81 with the release; the CHANGELOG line names the hosts and says
 
 ## 5. As built
 
-Nothing yet.
+F1, F2, F4 and F6 built 2026-12-10 by a background agent on the section 4 defaults (F3, F5 and F7 by the main loop).
+The variants stand after `bfl` in the hosts' usual order (`wavespeed`, `openrouter`, `comfyrouter`, `oxen`; fal,
+Replicate and Comfy Cloud go where they stand in the other recipes). The test of all four is
+`tools/flux31_hosts_test.js` (the `recipes` gate).
+
+- **F1 Comfy Router.** As planned: `comfyrouter.js` `FLUX3_MODELS` (`flux-3-image`, `flux-3.1-image`) send
+  `flux3.body` and read `result.sample` for both; the variant's options and rows are BFL's. **Differs from the plan:**
+  the Router's `BFLFlux31BoundingBox` types `tgt_bbox` (and `bbox`, `src_bbox`) as arrays, not nullable, and the
+  Router validates before it forwards, so a Remove box's `tgt_bbox: null` (BFL's docs) would likely answer 422 there:
+  `routerBoxes` leaves null fields out of each box (a Remove box goes with `from` and `src_bbox` only; that BFL reads it
+  as a removal is an assumption, not run live). The comfyrouter gates list `flux3_1`; the text-layout check compares
+  against the edit's cap without the mask (nine beside the mask, ten for a new image).

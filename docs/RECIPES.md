@@ -1878,6 +1878,22 @@ for the body). What differs from FLUX 3 Image:
 Tested in plain Node by `tools/flux31_test.js` (run by the `recipes` gate). Not run live: Generate new, Send the mask
 off, references beside the mask, the boxes.
 
+**On the other hosts (item 81, 2026-12-10; `docs/PLAN_FLUX31_HOSTS.md`).** New variants after `bfl`, which stays the
+default; each keeps the *Send the mask* row where the host takes a mask (on, the mask black and white as on BFL,
+`hardMaskPng`, nine pictures beside it, ten without), the Mode row, Safety tolerance 0 to 4 (2) where the host takes it
+and Grounding (off) only where it does. None of them ran live. Tested in plain Node by `tools/flux31_hosts_test.js`
+(run by the `recipes` gate).
+
+- **Comfy Router** (`comfyrouter`, `bfl/flux-3.1-image`): the Router takes BFL's own 3.1 schema
+  (`tools/refs/comfyrouter/bfl_flux-3.1-image.json`), so `comfyrouter.js`'s `bfl` dialect sends `flux3.body` for it as
+  for FLUX 3 (`FLUX3_MODELS`), the pictures checked by `flux3.js` and only their total by the Router's 64 MB. The
+  options and rows are BFL's variant's (`schema: "flux31"`): the mask, `bounding_boxes` in BFL's shape, Mode,
+  Grounding, Safety, png. The Router requires `resolution` and refuses `auto` / `match_first_image` there with a 400
+  (BFL prices them at 16 MP); Scumble always sends a tier (1k / 2k / 4k), and `aspect_ratio: "match_first_image"` on
+  an edit. One difference to BFL's body: the Router's `BFLFlux31BoundingBox` types `tgt_bbox` as an array, not
+  nullable, so a Remove box goes without `tgt_bbox` instead of `tgt_bbox: null` (`routerBoxes`; read as the same, not
+  run live). The answer is `result.sample` as for FLUX 3.
+
 ### Nano Banana 3
 
 `recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant
