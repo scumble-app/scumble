@@ -1,0 +1,84 @@
+# Ideogram 4.6 (item 86)
+
+Issue #18 (hwatik, 2026-12-10). The user answered on the issue that it comes with the next update; here (2026-12-10):
+"mit dem ideogram umbau starten". This file holds the research of 2026-12-10 and the build steps. Nothing is built yet.
+
+## 1. What 4.6 is (read 2026-12-10)
+
+Released 2026-11-19 by Ideogram, with API access from day one: two endpoints, **Generate** and **Precise Edit**,
+output up to **4K**, four quality tiers. An open-weight **Ideogram 4.6 Dev** followed on 2026-12-09 (Hugging Face
+`ideogram-ai/Ideogram-4.6-dev`, a ComfyUI node pack `ideogram-oss/ComfyUI-Ideogram4`), under a **non-commercial**
+licence.
+
+Sources: https://ideogram.ai/models/4.6/, https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6.md,
+https://developer.ideogram.ai/v2/api-reference/images/precise-edit/ideogram-4-6.md, https://fal.ai/models/ideogram/v4.6/api,
+https://fal.ai/models/ideogram/v4.6/edit/api, https://replicate.com/ideogram-ai/ideogram-4-6,
+https://replicate.com/ideogram-ai/ideogram-4-6-precise-edit, Comfy Cloud's live node list (2026-12-10).
+
+### Ideogram's own API (v2)
+- Base `https://api.ideogram.ai`, header `Api-Key`, synchronous by default (`async` / `webhook_url` give a
+  `generation_id` to poll at `GET /v2/generations/{id}`); `?dry_run=true` returns a price quote and bills nothing.
+- Answer: `data[]` of `{url, prompt, resolution "WxH", is_image_safe, seed}`; `url` empty when not safe; URLs only
+  (v2 says they expire after 24 h).
+- **Precise Edit** `POST /v2/image/precise-edit/ideogram-4-6`, multipart: `prompt`, `image` (up to 50 MB and
+  8192 x 8192), `reference_images` (4, or 3 with a mask), `mask` (black = edit, white = keep, the image's size, both
+  colours present, greys round), `context_window` (`none` | `auto` | `"y_min,x_min,y_max,x_max"`; `auto` edits around
+  the mask and returns the whole image at its size; a whole-image edit is held to 4096 x 4096 and scaled down above),
+  `quality` (`very_low` | `low` | `medium` | `high`; `very_low` caps the region at 4 MP and 4608 per side), `seed`,
+  `num_images`. No size field: the output is the input's size.
+- **Generate** `POST /v2/image/generate/ideogram-4-6`: `prompt` (plain or Ideogram 4.0 structured JSON), `images`
+  (up to 5, the first is edited), `mask`, `size` (`auto` | `auto_2k` | `auto_4k` | `source` | `"WxH"`: multiples of 32,
+  at least 256, no side above 8192, at most 4096 x 4096 pixels, ratio up to 6:1; `very_low` at most 2048 x 2048),
+  `background` (`transparent` | `opaque` | `auto`), `quality`, `magic_prompt` (`auto` | `on` | `off`), `seed`,
+  `num_images`. No `aspect_ratio`, no style.
+- Prices per image (ideogram.ai): Generate 2K / 4K: very low $0.008 / -, low $0.03 / $0.06, medium $0.06 / $0.12,
+  high $0.10 / $0.20. Edit 2K / 4K: very low $0.008 / -, low $0.03 / $0.06, medium $0.06 / $0.20, high $0.22 / $0.60.
+  Above 2048 x 2048 output pixels bills as 4K.
+
+### Hosts
+| Host | Edit | New image | Mask | References | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Ideogram direct | `precise-edit/ideogram-4-6` | `generate/ideogram-4-6` | yes, black = edit | 4 (3 with mask) | **no adapter yet** (item 30's idea), a new key |
+| fal | `ideogram/v4.6/edit` (`edit_precision: "high"` = Precise Edit) | `ideogram/v4.6` | `mask_url`, black = edit | `reference_image_urls` 4 / 3 | `context_window` `none`/`auto`, `context_window_box {x_min,y_min,x_max,y_max}`; `image_size` presets or `{width,height}` up to 4096 per side; `enable_prompt_expansion`; no `magic_prompt` in 4.6 |
+| Replicate | `ideogram-ai/ideogram-4-6-precise-edit` | `ideogram-ai/ideogram-4-6` | yes, black = edit | 4 / 3 | schema tab did not render: field names from the README (`images`, `size`, `mask`, `context_window`); read the schema with the token before building |
+| Comfy Cloud | partner node `IdeogramPreciseEditApi`, `model: ideogram-4.6` | `IdeogramTextToImageApi` | `model.mask`, **white = edit** | `model.images.image_2..5`, named `@Image2`... in the prompt | `context_window` `none`/`auto`/`custom` |
+| Comfy Router | not checked | not checked | | | 4.5 is `ideogram/ideogram-4-5`; read the Router's model list (`comfy.models`) for a 4.6 id |
+| WaveSpeedAI, OpenRouter | nothing found 2026-12-10 | | | | |
+| Local | Ideogram 4.6 Dev (open weights, non-commercial) | | | | `ideogram-oss/ComfyUI-Ideogram4`; not looked at further |
+
+## 2. What changes against 4.5
+
+- A **new recipe** `recipes/ideogram_4_6.json`; 4.5 stays as it is (`recipes/ideogram_4_5.json`).
+- **Bigger crops.** 4.5's Replicate variant sends a crop and gets it back at its size, new images at seven fixed sizes
+  around 1K. 4.6 edits up to 4096 x 4096 whole (16.7 MP), larger with `context_window: auto` around the mask. The recipe's
+  `limits` become `{ ratio: 6, pixels: 16777216 }` (check against `stitch.js`'s limits handling).
+- **New images up to 4K**: exact `WxH` (multiples of 32, ratio up to 6:1) instead of the fixed list; a Size row
+  `auto` / 2K / 4K; Very low refuses 4K.
+- **Boxes**: 4.6 reads Ideogram 4.0's structured JSON caption, so `options.boxes: "ideogram4"` (`boxes.js`
+  `captionIdeogram4`, item 28) applies on every host that passes the prompt through unchanged.
+- **Quality** keeps very low / low / medium / high (4.6 has `very_low` on the text route too, so no
+  `text_values` mapping). The note gives the 2K / 4K prices.
+
+## 3. Build steps
+
+- **I1 - fal** (the adapter exists): the variant on `ideogram/v4.6/edit` with `edit_precision: "high"`, `mask_url`
+  inverted to black = edit (as 4.5 on Replicate does), `reference_image_urls`, `context_window: "auto"` when a mask
+  goes; the text route `ideogram/v4.6` with `image_size {width, height}`, `enable_prompt_expansion` off when boxes go.
+  `tools/ideogram46_test.js` in the `recipes` gate, held to fal's published schema.
+- **I2 - Replicate**: read both schemas first (`replicate.com/.../api/schema` or the API with the user's token), then
+  the variant like 4.5's with the 4.6 fields.
+- **I3 - Comfy Cloud**: `IdeogramPreciseEditApi` (mask white = edit, the crop as `image_1`, references as
+  `image_2..`, tokens `@Image2`), `IdeogramTextToImageApi` for Generate new. Check the Cloud recipe shape against
+  `cloud_ideogram_4.json` and `comfypartner.js`.
+- **I4 - Ideogram direct** (optional, on the user's word): `electron/main/providers/ideogram.js`, a key slot
+  "Ideogram" in Settings › API providers, multipart, the URL fetched before it expires, `is_image_safe` false as a
+  refusal with its own words. This is also what item 30 wanted for Ideogram 4.
+- **I5 - Comfy Router**: only if its model list has a 4.6 id.
+- Docs: `docs/RECIPES.md` "Ideogram 4.6", CHANGELOG, the manual's model list if it names Ideogram; close #18 with the
+  release. Never run live until the user runs it on a key (say so in public texts).
+
+## 4. Questions for the user
+
+1. Which host is the default: **fal** (adapter there, mask, 4K, references) or **Ideogram direct** (I4, a new key)?
+2. Build the direct adapter (I4) in this update at all?
+3. A local recipe for **Ideogram 4.6 Dev** (open weights, non-commercial licence, its own ComfyUI node pack)?

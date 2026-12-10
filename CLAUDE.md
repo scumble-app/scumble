@@ -575,7 +575,8 @@ planning it. A new item gets its number and a few lines here; its research goes 
   Replicate (`ideogram-ai/ideogram-4-5`, `-precise-edit`), WaveSpeedAI (`ideogram-ai/ideogram-v4.5`, `/edit`) and
   Comfy Router, never run live; Ideogram 4 also has Comfy Cloud (`cloud_ideogram_4.json`) and a local recipe. To read
   first: which hosts serve 4.6 and under which ids, whether it is a new recipe or a variant row of 4.5, its edit and
-  mask fields, sizes and the boxes in the prompt (item 28); then close #18 with the release.
+  mask fields, sizes and the boxes in the prompt (item 28); then close #18 with the release. **Researched 2026-12-10:**
+  `docs/PLAN_IDEOGRAM_46.md` (hosts: Ideogram direct, fal, Replicate, Comfy Cloud; steps I1-I5; three questions).
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
