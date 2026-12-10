@@ -139,3 +139,9 @@ Replicate and Comfy Cloud go where they stand in the other recipes). The test of
   none; `source_image_index` 0-based in `image_urls`, the crop 0; a removal without `target_box`). Rows Mode, Safety 2,
   Prompt expansion (off, fal's default). Schemas in `tools/refs/fal/blackforestlabs_flux-3.1_*.json` (the four routes,
   2026-12-10). Tests: `tools/flux31_hosts_test.js` section 5 (every input held to the stored schema).
+- **F3 Replicate (main loop).** **Differs from the plan:** no token was needed; the model's OpenAPI schema is embedded
+  in its public page (`tools/refs/replicate/black-forest-labs_flux-3.1-image.json`, 2026-12-10). It is BFL's own body:
+  `replicate.js` `flux31Input` (`options.schema: "flux31"`) takes `flux3.body` and sends its pictures through `fileUrl`
+  (inline up to 256 kB, else the Files API) as `images` and `mask`, `bounding_boxes` as the JSON string the schema
+  types, no seed (`omit`); `layout` / `textLayout` name `input.images[i]` and `input.mask`. Variant after `wavespeed`,
+  BFL's rows. Tests: `tools/flux31_hosts_test.js` section 6 (each input held to the stored schema).

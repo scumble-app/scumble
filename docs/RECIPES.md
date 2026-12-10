@@ -1939,6 +1939,12 @@ widened to fal's 14 presets (`sizing: "flux3"`, as FLUX 3 there), ten pictures 2
 without `target_box`. Rows Mode, Safety tolerance (2), Prompt expansion (off). Schemas in
 `tools/refs/fal/blackforestlabs_flux-3.1_*.json`.
 
+**Replicate** (F3): `black-forest-labs/flux-3.1-image`, one model for edits and new images, BFL's own body
+(`options.schema: "flux31"`, `replicate.js` `flux31Input` over `flux3.body`): `images` and `mask` uploaded through
+`fileUrl`, `bounding_boxes` as a JSON string (the schema's type), `aspect_ratio` `match_first_image` on an edit,
+`resolution` 1k / 2k / 4k, mode, grounding, safety, png, no seed. Schema in
+`tools/refs/replicate/black-forest-labs_flux-3.1-image.json`.
+
 ### Nano Banana 3
 
 `recipes/nano_banana_3.json` (2026-12-08, the day of Google's release), id `nano_banana_3`, family Google, one variant

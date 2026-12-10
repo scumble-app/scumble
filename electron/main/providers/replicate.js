@@ -28,10 +28,15 @@
 // else the preset closest to the asked size. It never keeps the edit's "match_input_image", which would follow the
 // first reference's shape or none at all.
 // layout(req) and textLayout(req) declare where each picture goes (docs/PLAN_REFS.md C3).
+// FLUX 3.1 Image (black-forest-labs/flux-3.1-image, item 81 F3; its schema of 2026-12-10 in tools/refs/replicate):
+// `options.schema: "flux31"` builds BFL's own body (flux3.js: the shape, the black-and-white mask beside nine pictures
+// while *Send the mask* is on, mode, grounding, safety, png, the boxes in BFL's shape) and sends its pictures through
+// fileUrl (data URIs or the Files API) as `images` and `mask`, `bounding_boxes` as the JSON string the schema asks for.
 "use strict";
 
 const { dataUri, downloadImage, pollJob, askStop, keyedUrl, isAbort, scrub, readError, num, closestAspect, closestSize, editAspect, seedOf, textShape, ideogramMask, checkRatio, withinBytes } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
+const flux3 = require("./flux3");
 
 const BASE = "https://api.replicate.com/v1";
 const DATA_URI_MAX = 256 * 1024;   // Replicate's guidance: data URLs up to 256 kB, larger files by URL
@@ -78,7 +83,31 @@ function tieredSize(req, sizes, quality) {
 }
 
 /** The input of a run; what the answer's info should say about it goes into `info`. */
+/**
+ * FLUX 3.1's input (`options.schema: "flux31"`): flux3.body's fields with each base64 picture uploaded (fileUrl, a JPEG
+ * flux3.js made for a large opaque picture keeps its type), the boxes as a JSON string; info gets the shape (fit).
+ */
+async function flux31Input(req, ctx, info) {
+    const b = await flux3.body(req, String(req.model || ""), ctx);
+    const input = { prompt: b.prompt };
+    const mimeOf = (buf) => (buf[0] === 0xff && buf[1] === 0xd8 ? "image/jpeg" : "image/png");
+    if (Array.isArray(b.images)) {
+        const list = [];
+        for (const [i, s] of b.images.entries()) {
+            const buf = Buffer.from(s, "base64"), mime = mimeOf(buf);
+            list.push(await fileUrl(buf, `${i === 0 && req.kind !== "text" ? "crop" : `reference_${i}`}.${mime === "image/jpeg" ? "jpg" : "png"}`, ctx, mime));
+        }
+        input.images = list;
+    }
+    if (b.mask) input.mask = await fileUrl(Buffer.from(b.mask, "base64"), "mask.png", ctx);
+    for (const k of ["aspect_ratio", "resolution", "mode", "grounding", "safety_tolerance", "output_format"]) if (b[k] !== undefined) input[k] = b[k];
+    if (Array.isArray(b.bounding_boxes) && b.bounding_boxes.length) input.bounding_boxes = JSON.stringify(b.bounding_boxes);
+    Object.assign(info, flux3.infoOf(req));
+    return input;
+}
+
 async function inputFor(req, ctx, info = {}) {
+    if (req.options && req.options.schema === "flux31") return flux31Input(req, ctx, info);
     const p = req.params;
     const o = req.options || {};
     const fields = { ...(req.fields || {}) };
@@ -178,6 +207,11 @@ async function inputFor(req, ctx, info = {}) {
  */
 function layout(req) {
     const fields = req.fields || {}, o = req.options || {};
+    // FLUX 3.1: the crop and the references in `images`, the mask in `mask` while it goes (nine pictures beside it)
+    if (o.schema === "flux31") {
+        const own = flux3.maskGoes(req) ? [["mask", "input.mask"]] : [];
+        return layoutOf({ seq: [["crop", "input.images[0]"], ...refRoles(req).map(([role, i]) => [role, `input.images[${i + 1}]`, i])], own, max: flux3.maxOf(req) });
+    }
     const max = +o.max_images > 0 ? +o.max_images : null;
     if (req.kind === "edit" && (fields.images || !fields.image)) {
         const F = `input.${fields.images || "image_input"}`;
@@ -199,6 +233,7 @@ function layout(req) {
  */
 function textLayout(req) {
     const fields = req.fields || {}, o = req.options || {};
+    if (o.schema === "flux31") return layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `input.images[${i}]`, i]), max: +o.max_images > 0 ? +o.max_images : 10 });
     if (!fields.images && fields.image) return layoutOf({ drops: "This endpoint takes no reference images for a new image" });
     const F = `input.${fields.images || "image_input"}`;
     return layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `${F}[${i}]`, i]), max: +o.max_images > 0 ? +o.max_images : null });

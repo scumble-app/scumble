@@ -813,13 +813,102 @@ async function falAi() {
     });
 }
 
+// ---- 6. Replicate (F3) ------------------------------------------------------------------------------------------------
+
+const replicate = require(path.join(PROV, "replicate.js"));
+const PKEY = "r8_" + "0123456789abcdef".repeat(2);
+const PSCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "replicate", "black-forest-labs_flux-3.1-image.json"), "utf8")).components.schemas.Input;
+function repProblems(input) {
+    const out = [];
+    for (const k of PSCHEMA.required || []) if (!(k in input)) out.push(`missing ${k}`);
+    for (const [k, v] of Object.entries(input)) {
+        const d = PSCHEMA.properties[k];
+        if (!d) { out.push(`unknown ${k}`); continue; }
+        if (d.enum && !d.enum.includes(v)) out.push(`${k} ${v}`);
+        if (d.type === "integer" && (!Number.isInteger(v) || v < d.minimum || v > d.maximum)) out.push(`${k} ${v}`);
+        if (d.type === "string" && typeof v !== "string") out.push(`${k} not a string`);
+        if (d.type === "array" && (!Array.isArray(v) || v.length > 10)) out.push(`${k} length`);
+    }
+    if (input.bounding_boxes !== undefined) { try { if (!Array.isArray(JSON.parse(input.bounding_boxes))) out.push("bounding_boxes not a list"); } catch { out.push("bounding_boxes not JSON"); } }
+    return out;
+}
+async function runReplicate(req) {
+    let input = null, route = null;
+    const calls = [], uploads = new Map();
+    const fetch = async (url, init = {}) => {
+        const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+        calls.push(`${method} ${u.origin}${u.pathname}`);
+        if (method === "POST" && u.pathname === "/v1/files") {
+            const f = init.body.get("content"), id = "f" + uploads.size;
+            uploads.set(`https://api.replicate.com/v1/files/${id}`, Buffer.from(await f.arrayBuffer()));
+            return json(200, { id, urls: { get: `https://api.replicate.com/v1/files/${id}` } });
+        }
+        if (method === "POST" && /\/predictions$/.test(u.pathname)) {
+            input = JSON.parse(init.body).input; route = u.pathname;
+            return json(201, { id: "p1", status: "succeeded", output: ["https://replicate.delivery/p1.png"], urls: { get: "https://api.replicate.com/v1/predictions/p1" } });
+        }
+        if (u.hostname === "replicate.delivery") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+        return json(404, { detail: "not played" });
+    };
+    const ctx = { key: PKEY, fetch, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap, resizePng, log: () => {}, sleep: async () => {} };
+    let out = null, err = null;
+    try { out = await (req.kind === "text" ? replicate.generate(req, ctx) : replicate.edit(req, ctx)); } catch (e) { err = String((e && e.message) || e); ERRORS.push(err); }
+    const bytesOf = (v) => (typeof v !== "string" ? null : v.startsWith("data:") ? Buffer.from(v.split(",")[1], "base64") : uploads.get(v) || null);
+    return { out, err, input: input || {}, route, calls, uploads, bytesOf };
+}
+
+async function replicateAi() {
+    const V = R.providers.replicate;
+    const e = (extra) => editReq(V, "replicate", extra);
+    const t = (extra) => textReq(V, "replicate", extra);
+    await section("6a. Replicate: the variant", async () => {
+        check("a replicate variant on black-forest-labs/flux-3.1-image (an edit), after wavespeed", V && V.model === "black-forest-labs/flux-3.1-image" && V.input === "edit" && R.providerIds.indexOf("replicate") === R.providerIds.indexOf("wavespeed") + 1, short(V && { model: V.model, ids: R.providerIds }));
+        check("options: schema flux31, ten pictures, no seed, boxes in BFL's shape", V.options.schema === "flux31" && V.options.max_images === 10 && eq(V.options.omit, ["seed"]) && V.options.boxes === "flux3" && boxes.boxFieldOf({ options: V.options }) === "bfl", short(V.options));
+        check("rows as BFL's: Mode, Send the mask, Safety, Grounding", eq(V.settings.map((s) => s.key), BFL.settings.map((s) => s.key)) && eq(V.text.settings.map((s) => s.key), BFL.text.settings.map((s) => s.key)));
+        check("the note says it has not run live; the description says Also on Replicate", /not run against the live API yet/.test(V.note) && /Also on Replicate\./.test(R.description));
+    });
+    await section("6b. Replicate: an edit with the mask", async () => {
+        let x = await runReplicate(e({ references: [REF[0]] }));
+        check("one prediction on /v1/models/black-forest-labs/flux-3.1-image/predictions, the input holds against the stored schema", !x.err && x.route === "/v1/models/black-forest-labs/flux-3.1-image/predictions" && !repProblems(x.input).length, x.err || short(repProblems(x.input)));
+        check("the input: prompt, images, mask, aspect match_first_image, resolution 1k, mode, safety, grounding off, png; no seed",
+            eq(keysOf(x.input), ["aspect_ratio", "grounding", "images", "mask", "mode", "output_format", "prompt", "resolution", "safety_tolerance"]) && x.input.aspect_ratio === "match_first_image" && x.input.resolution === "1k" && x.input.mode === "quality" && x.input.grounding === "off" && x.input.safety_tolerance === 2 && x.input.output_format === "png", short({ ...x.input, images: undefined, mask: undefined }));
+        check("images: the crop, then the reference", x.input.images.length === 2 && tagOf(x.bytesOf(x.input.images[0])) === "CROP" && tagOf(x.bytesOf(x.input.images[1])) === "REF0", short(x.input.images.map((v) => v.slice(0, 40))));
+        const bad = notHard(x.bytesOf(x.input.mask));
+        check("mask: black and white, white where the stitch repaints, every pixel", bad === null, bad);
+        check("no seed reported (none is sent)", x.out && x.out.seed === undefined, short(x.out && x.out.seed));
+        x = await runReplicate(e({ references: REF.slice(0, 8) }));
+        check("the crop and eight references beside the mask", !x.err && x.input.images.length === 9 && "mask" in x.input, x.err);
+        x = await runReplicate(e({ references: REF.slice(0, 9) }));
+        check("nine references beside the mask are refused before any upload", /at most 9 pictures with the mask/.test(x.err || "") && !x.calls.length, x.err);
+        x = await runReplicate(e({ params: { ...defaults(V.settings), use_mask: false }, references: REF.slice(0, 9) }));
+        check("Send the mask off: no mask, ten pictures", !x.err && !("mask" in x.input) && x.input.images.length === 10 && !repProblems(x.input).length, x.err || short(keysOf(x.input)));
+        x = await runReplicate(e({ params: { ...defaults(V.settings), mode: "fast", grounding: "force", safety_tolerance: 4 } }));
+        check("Mode fast, Grounding force, Safety 4 go as written", !x.err && x.input.mode === "fast" && x.input.grounding === "force" && x.input.safety_tolerance === 4, x.err || short(x.input));
+        x = await runReplicate(e({ references: [tagPng(640, 480, "BIGREF", 400 * 1024)] }));
+        check("a picture over 256 kB goes through the Files API (the reference, and the fake codec's uncompressed mask), the small crop inline", !x.err && x.uploads.size === 2 && /^https:\/\/api\.replicate\.com\/v1\/files\//.test(x.input.mask) && /^https:\/\/api\.replicate\.com\/v1\/files\//.test(x.input.images[1]) && x.input.images[0].startsWith("data:image/png;base64,"), x.err || short({ n: x.uploads.size, calls: x.calls }));
+        const lay = refsLib.checkLayout(replicate.layout(e({ references: [REF[0]] })), e({ references: [REF[0]] }));
+        check("layout: input.images[0] the crop, input.images[1] the reference, the mask in input.mask, nine at most", eq(lay.pictures.map((p) => [p.role, p.field]), [["crop", "input.images[0]"], ["reference", "input.images[1]"], ["mask", "input.mask"]]) && lay.max === 9, short(lay));
+    });
+    await section("6c. Replicate: boxes and Generate new", async () => {
+        const base = e({ references: [REF[0]] });
+        let x = await runReplicate(withBoxes(base, replicate.layout(base)));
+        const bb = x.input.bounding_boxes ? JSON.parse(x.input.bounding_boxes) : [];
+        check("the boxes go as a JSON string in BFL's shape (id, bbox / from, src_bbox, tgt_bbox, desc)", !x.err && bb.length === 5 && eq(bb[0], { id: "cat_1", from: "target", tgt_bbox: [0.4, 0.1, 0.9, 0.5], desc: "a ginger cat" }) && bb[4].from === "ref_image_1" && !repProblems(x.input).length, x.err || short(bb.slice(0, 2)));
+        x = await runReplicate(t());
+        check("a new image: prompt, the nearest preset 16:9, 1k, mode, safety, grounding, png; no images, no mask", !x.err && eq(keysOf(x.input), ["aspect_ratio", "grounding", "mode", "output_format", "prompt", "resolution", "safety_tolerance"]) && x.input.aspect_ratio === "16:9" && !repProblems(x.input).length, x.err || short(x.input));
+        x = await runReplicate(t({ references: [REF[0], REF[1]], width: 2048, height: 2048 }));
+        check("a new image with two reference layers: images [ref, ref], 2k", !x.err && x.input.images.map((v) => tagOf(x.bytesOf(v))).join() === "REF0,REF1" && x.input.resolution === "2k" && !("mask" in x.input), x.err || short(keysOf(x.input)));
+    });
+}
+
 async function main() {
     await comfyRouter();
     await openRouter();
     await waveSpeed();
     await oxenAi();
     await falAi();
-    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY) || m.includes(FKEY)), `${ERRORS.length} errors`);
+    await replicateAi();
+    check("no key appears in an error of the run", !ERRORS.some((m) => m.includes(RKEY) || m.includes(OKEY) || m.includes(WKEY) || m.includes(XKEY) || m.includes(FKEY) || m.includes(PKEY)), `${ERRORS.length} errors`);
     const failed = results.filter((r) => !r).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");

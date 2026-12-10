@@ -6,7 +6,7 @@
   "refs": {
     "name": "image {n}"
   },
-  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02. Also on fal.ai (no mask). Also on WaveSpeedAI. Also on OpenRouter. Also on Comfy Router. Also on Oxen.ai.",
+  "description": "Black Forest Labs' FLUX 3.1 Image: edits of the crop with its mask (only the selection is repainted) and up to eight more pictures, new images from the prompt with up to ten reference images. Checked against BFL's published docs (2026-12-04); an edit with the mask ran live on 2026-12-02. Also on fal.ai (no mask). Also on WaveSpeedAI. Also on Replicate. Also on OpenRouter. Also on Comfy Router. Also on Oxen.ai.",
   "default": "bfl",
   "providers": {
     "bfl": {
@@ -365,6 +365,126 @@
               ],
               {
                 "default": "quality"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "replicate": {
+      "model": "black-forest-labs/flux-3.1-image",
+      "input": "edit",
+      "options": {
+        "schema": "flux31",
+        "max_images": 10,
+        "omit": [
+          "seed"
+        ],
+        "boxes": "flux3"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "mode",
+          "label": "Mode",
+          "spec": [
+            [
+              "quality",
+              "fast"
+            ],
+            {
+              "default": "quality"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "use_mask",
+          "label": "Send the mask (repaint only the selection)",
+          "spec": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "safety_tolerance",
+          "label": "Safety tolerance",
+          "spec": [
+            "INT",
+            {
+              "default": 2,
+              "min": 0,
+              "max": 4
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "key": "grounding",
+          "label": "Grounding (web and image search)",
+          "spec": [
+            [
+              "off",
+              "auto",
+              "force"
+            ],
+            {
+              "default": "off"
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Replicate under Black Forest Labs' own name there (black-forest-labs/flux-3.1-image); written from the model's published schema (2026-12-10), not run against the live API yet. The same request as Black Forest Labs' own API: the crop is image 1, the mask (black and white, white repainted) says where to repaint, then the Original and the reference layers (image 2 ..), nine pictures at most with the mask, ten without it, each at least 256 px a side; small pictures go inline, larger ones through Replicate's file upload (kept 24 hours). The answer takes the crop's shape (match_first_image); the size is a tier picked from the crop (1k about 1 MP, 2k about 4 MP, 4k about 16 MP). Mode fast is quicker, quality is the full model. There is no seed, so two runs differ. Grounding lets it search the web and images first (off by default). The Boxes switch under the prompt sends the document's boxes in the bounding_boxes field, and the prompt names each as <id>.",
+      "text": {
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "refs": {},
+        "settings": [
+          {
+            "index": 1,
+            "key": "mode",
+            "label": "Mode",
+            "spec": [
+              [
+                "quality",
+                "fast"
+              ],
+              {
+                "default": "quality"
+              }
+            ]
+          },
+          {
+            "index": 2,
+            "key": "safety_tolerance",
+            "label": "Safety tolerance",
+            "spec": [
+              "INT",
+              {
+                "default": 2,
+                "min": 0,
+                "max": 4
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "key": "grounding",
+            "label": "Grounding (web and image search)",
+            "spec": [
+              [
+                "off",
+                "auto",
+                "force"
+              ],
+              {
+                "default": "off"
               }
             ]
           }

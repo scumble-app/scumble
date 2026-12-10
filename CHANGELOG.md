@@ -10,7 +10,7 @@ the section for its version; `docs/` and the commit history hold the technical d
   beside it; the answer comes back at the crop's size. Generate new makes the picture at
   the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
   Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
-- **FLUX 3.1 Image on Comfy Router, OpenRouter, WaveSpeedAI, Oxen.ai and fal.ai**, beside Black Forest Labs' own
+- **FLUX 3.1 Image on Comfy Router, OpenRouter, Replicate, WaveSpeedAI, Oxen.ai and fal.ai**, beside Black Forest Labs' own
   API. Where the host takes a mask (all but fal.ai), the selection goes as a black-and-white mask (*Send the mask*, on
   by default; nine pictures beside it, ten without); on fal.ai the crop is edited by instruction and your selection
   limits what lands. The Mode row (on fal.ai it picks the fast endpoint), the boxes (as a field on every host but
