@@ -83,7 +83,7 @@ code.
   chain, the post's shape, and the Vercel trap (commit the website with its own identity, never the `DenRakEiw`
   noreply address of this repo, and no `Co-Authored-By` trailer: a second author blocks a Hobby deploy).
 
-## Where things stand (2026-12-08: 0.1.62 released; the Store update and the MCP Registry open)
+## Where things stand (2026-12-10: 0.1.63 released; the Store update and the MCP Registry open)
 
 The hand-overs of 2026-10-13 to 2026-11-19 (0.1.47 to 0.1.58) are in `docs/HISTORY.md`, verbatim, under "Where things
 stand, 2026-10-13 to 2026-11-19" (moved on 2026-11-19; the user: "kannst du nochmal die claude.md aufräumen"). Read a
@@ -165,14 +165,28 @@ written down anywhere.
   the user's device code, then `mcp-publisher publish` from the repo root; the CLI lay in session `c3b38224`'s
   scratchpad `mcppub/`). Built: `dist/Scumble-0.1.62.msix`, `dist/store-listing/whats-new-0.1.62.txt`.
 
+- **0.1.63 is out** (2026-12-10, tag v0.1.63 on `dc4d8640`, published 06:42:22Z; the user: "ja"): the MIT licence,
+  the clean .abr reader, Nano Banana 3 with the mask at 4K / 8K (Google refuses above 2K beside the mask, live
+  2026-12-09: a masked edit renders at 2K and goes through the upsampler, `gemini.js` `editSizes`), Google's error
+  `details[]` in the message, Nano Banana 3 on fal.ai (the hard mask, `fal.js` `maskSent`, `options.hard_mask`),
+  Replicate, WaveSpeedAI and OpenRouter (none run live). Exe gates `rel63-exe` side by side: `openrouter` a real
+  failure of the recipe (OpenRouter has to stand last before Comfy Router; fixed `4ca200f5`), `clip`, `log`,
+  `layered` green serially, `comfyview` (the control step) red on both serial reruns while the user worked
+  (`docs/TESTING.md`). The post `v0-1-63` is live (`Portfolio_vercel` `2de5116`, Vercel success, with the website's
+  MIT texts: `scumble-seo.ts`, `content.ts`, `geo.ts`, `llms.txt`, the hub page; the manual sync found nothing
+  changed), `gh-pages` `9682d54a` (MIT in the GitHub card). No node build (the node keeps the old .abr reader under
+  GPL-3.0). Push note: the Windows credential manager answers as Dukestar69 first: push with
+  `-c credential.helper= -c credential.helper='!gh auth git-credential'`. Built: `dist/Scumble-0.1.63.msix`,
+  `dist/store-listing/whats-new-0.1.63.txt`.
+
 **Open: the user's step or word**
-- **The MIT licence (2026-12-09, committed, unreleased) at the next release:** the website's `lib/scumble-seo.ts` (the FAQ
-  answer, the Price row, `license` to the MIT text; the old post of the first release stays as written), `gh-pages`
-  `index.html` ("GPL-3.0" in the GitHub card), and in Partner Center the Copyright field, the description and the
-  runFullTrust text (`docs/STORE_LISTING.md` has the new texts). The node Inpaint Canvas stays GPL-3.0.
-- **The Store update for 0.1.62:** `dist/Scumble-0.1.62.msix` with `dist/store-listing/whats-new-0.1.62.txt` (the
-  user's upload; it replaces the never uploaded 0.1.58 to 0.1.61 packages).
-- **The MCP Registry for 0.1.62** (above: the user's device login).
+- **The Store update for 0.1.63:** `dist/Scumble-0.1.63.msix` with `dist/store-listing/whats-new-0.1.63.txt` (the
+  user's upload; it replaces the never uploaded 0.1.58 to 0.1.62 packages), and in Partner Center the MIT texts: the
+  Copyright field, the description and the runFullTrust text (`docs/STORE_LISTING.md`).
+- **The MCP Registry for 0.1.63:** `server.json` is set and validated (0.1.62 was never published there; the
+  registry's latest is 0.1.61); the stored token expired and the device code of 2026-12-10 timed out:
+  `mcp-publisher login github` (the user's code), then `mcp-publisher publish` from the repo root (the CLI in session
+  `2d41a0a1`'s scratchpad `mcppub/`).
 - **The live node folder** to `6371e0c` (a fast-forward from `f7f278f`; it reloads the node in the running ComfyUI).
 - **Node 0.4.2** (`ming_caption`, item 78): `dist/node_ming` `029744d`, unpushed; its push publishes to the Comfy
   Registry (the `pyproject.toml` bump), so only on the user's word, best with the next app release.
@@ -543,7 +557,7 @@ planning it. A new item gets its number and a few lines here; its research goes 
   else refused). Not built: layer decomposition (a *Split into layers* route), segmentation, depth / normal maps,
   layered SVG. **Ran live 2026-12-09** (the user, Google direct, 0.1.62 installed): an edit with the mask, four references
   and two pictures sent as JPEG, 2K, 34 s, a good result. Then a 6.1 MP crop came back 400 "invalid argument" on auto
-  (4K) and on 4K picked, and ran on 2K: Google takes 2K at most beside the mask. **Fixed, unreleased:** a masked edit
+  (4K) and on 4K picked, and ran on 2K: Google takes 2K at most beside the mask. **Fixed in 0.1.63:** a masked edit
   above 2K renders at 2K and goes through the upsampler to the asked class (`gemini.js` `editSizes`, two billed calls);
   `util.js` `jsonError` adds Google's `details[]` (field violations, reasons) to the message.
 - 85: OpenCode Zen for the assistant (a user's request, 2026-12-09: "if you could add opencode api for the assistant";
