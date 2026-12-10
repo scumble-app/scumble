@@ -2,7 +2,7 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
-## Unreleased
+## 0.1.64 - 2026-12-11
 
 - **Ideogram 4.6** on Comfy Router (the default, with your Comfy Cloud key and credits), on Comfy Cloud (its
   Ideogram nodes, a paid plan), on fal.ai, on Replicate and on Ideogram's own API, with a new key row *Ideogram* in
