@@ -2,6 +2,13 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## Unreleased
+
+- **Ideogram 4.6** on Comfy Router, with your Comfy Cloud key. Generate repaints your selection as a real mask, with
+  up to three reference images beside it; the answer comes back at the crop's size. Generate new makes the picture at
+  the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
+  Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
+
 ## 0.1.63 - 2026-12-09
 
 - **Scumble is MIT licensed from this version on.** You may use, change and pass it on, also in closed or commercial

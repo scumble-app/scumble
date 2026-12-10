@@ -1158,6 +1158,7 @@ of the request, and each family has its own word for it (the vendors' prompting 
   | `ideogram_4_5` · Replicate | 4 | https://replicate.com/ideogram-ai/ideogram-4-5-precise-edit (`reference_images` up to 4, 3 with a mask; read 2026-10-02) |
   | `ideogram_4_5` · WaveSpeed | 4 | https://wavespeed.ai/docs/docs-api/ideogram-ai/ideogram-ai-ideogram-v4.5-edit (`reference_images` up to 4, 3 with `mask_url`; read 2026-10-02) |
   | `ideogram_4_5` · Comfy Router | 4 | https://docs.comfy.org/router-schemas/ideogram/ideogram-4-5.json (`reference_images` up to 4, 3 with a mask; read 2026-10-02, saved in `tools/refs/comfyrouter/`) |
+  | `ideogram_4_6` · Comfy Router | 4 | https://docs.comfy.org/router-schemas/ideogram/ideogram-4-6.json (`reference_images` up to 4, 3 with a mask; read 2026-12-10, saved in `tools/refs/comfyrouter/`) |
   | `gpt_image_2` · fal | 16 | https://fal.ai/models/openai/gpt-image-2/edit/api |
   | `gpt_image_2_5_*`, `gpt_image_2_6_*` · fal | 16 | `image_urls` `maxItems: 16` in the saved schemas (`tools/refs/fal/openai_gpt-image-2.*`, read 2026-11-06) |
   | `gpt_image_2_6_*` · WaveSpeed, OpenAI | 16 | `images` `maxItems: 16` (`tools/refs/wavespeed/openai_gpt-image-2.6-*`); OpenAI's `image` `maxItems: 16` (`tools/refs/openai/images_gpt-image-2.6.json`) |
@@ -1420,7 +1421,7 @@ shown reference layers along; one without makes pictures from the prompt alone.
   | Qwen Image 2.1 | Oxen.ai | - |
   | HY Image 3.5 | Comfy Partner API | - |
   | Grok Imagine | OpenRouter; fal (`/edit`), Oxen.ai (`xai-grok-imagine-image-edit`) | Comfy Router |
-  | Ideogram 4, Ideogram 4.5, Krea 2, Recraft V4, Z-Image, Z-Image Turbo, Mystic, Reve | - | every variant with a text shape |
+  | Ideogram 4, Ideogram 4.5, Ideogram 4.6, Krea 2, Recraft V4, Z-Image, Z-Image Turbo, Mystic, Reve | - | every variant with a text shape |
 
   Comfy Cloud has no text shape, nor do Oxen.ai's Seedream 5 lite, FLUX.1 Fill on any host (its endpoints require
   the picture and the mask) and the expand, inpaint and LaMa recipes (`text: false`). The caps for a new image: FLUX.2 8 (Replicate flex 10, Comfy Router 9, WaveSpeed 3, Magnific 4), klein 4
@@ -2027,6 +2028,39 @@ is a `TemplatePrefix` counted from 0 (`nodes_krea.py`, `comfy_api/latest/_io.py`
 
 Not on ToAPIs (its model catalog, read 2026-11-09), Magnific (its OpenAPI document) or BytePlus ModelArk (its model
 list). Krea's own API is early access through sales: no adapter.
+
+### Ideogram 4.6
+
+`recipes/ideogram_4_6.json` (item 86, issue #18; `docs/PLAN_IDEOGRAM_46.md`), id `ideogram_4_6`, family Ideogram. A
+recipe of its own beside Ideogram 4.5, which stays as it is. **Written from the Router's published schema and
+Ideogram's pages (2026-12-10), never run against the live API.** The first variant, and the default (the user,
+2026-12-10: "comfy router oder cloud"), is **Comfy Router** on `ideogram/ideogram-4-6`; Comfy Cloud, fal, Replicate,
+Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-I6).
+
+- **Generate** is Precise Edit, as 4.5's (`comfyrouter.js` `ideogram45Edit`, the dialect `ideogram` with
+  `IDEOGRAM_EDITS`): the crop as `image` (its presence selects the operation), the selection as `mask` inverted to
+  Ideogram's black = edit (none for a selection over the whole crop), up to three references as unnumbered
+  `reference_images`, `quality`, `seed`, `num_images` 1. New in 4.6: `context_window: "auto"` beside a mask (the Router's
+  default, sent so the request says it: Ideogram edits around the mask and answers the whole crop at its size); none
+  without a mask. No `size`, `magic_prompt` or `background` (generate only).
+- **`limits`** `{ max: 4096, step: 32, pixels: 4194304, ratio: 6 }`. Ideogram takes 4096 x 4096 whole, but an edit's
+  output above 2048 x 2048 pixels bills as 4K (High $0.22 against $0.60), and Highres fix *Max* pushes every crop to
+  the variant's limit: so the area stays in the 2K class and the long side may reach 4096 for a steep crop. 4K edits are
+  a change of `pixels` to 16777216.
+- **Generate new** (`ideogram46Text`): the prompt alone with the asked size as an exact `WxH`: `fitPixels` on a 32 px
+  grid, at most 16,777,216 pixels and 8192 a side, 6:1, at least 256 a side; *Very low* at most 2048 x 2048 ("very_low
+  renders up to 2K"); no size when the request names none (the Router's auto, about 2K). The size classes are 1K, 2K
+  and 4K (`text.sizes`). 4.6 takes `very_low` on a new image, so no `text_values` swap. `magic_prompt` off
+  (`text.fixed`), so the prompt and a boxes caption go as written; *Background* (auto, not sent; transparent; opaque)
+  goes on a new image only. A new image takes no reference: the generate operation would edit the first picture.
+- **Boxes**: `options.boxes: "ideogram4"`, Ideogram 4.0's JSON caption (`boxes.js` `captionIdeogram4`), which 4.6
+  reads; New, Text and Keep boxes.
+- **The answer**: `data[]` of `{url, resolution, is_image_safe, seed}` as 4.5's; `is_image_safe` false is a refusal.
+- `tools/ideogram46_test.js` (in the `recipes` gate) holds every body to the saved schema
+  (`tools/refs/comfyrouter/ideogram_ideogram-4-6.json`) plus what its descriptions say in words (Precise Edit and
+  generate fields apart, the size grid, very_low at 2K), the inverted mask pixel for pixel, the sizes of twelve asks,
+  and 4.5's bodies as before. `tools/comfyrouter_test.js` / `.py` know the Router as this recipe's default
+  (`ROUTER_DEFAULT`).
 
 ### Upscale recipes (`task: "upscale"`)
 

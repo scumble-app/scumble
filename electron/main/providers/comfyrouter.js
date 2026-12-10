@@ -36,6 +36,8 @@
 //   freepik/*    Magnific Precision V2 (upscale): image (base64), scale_factor 2..16 -> data.generated[0] (a URL)
 //   ideogram/ideogram-4-5   Ideogram 4.5: an edit is Precise Edit (image, reference_images, mask black = edit, all
 //                data URLs; `image` selects the operation), a new image the prompt with a 1K / 2K size -> data[0].url
+//   ideogram/ideogram-4-6   Ideogram 4.6: the same Precise Edit plus context_window auto beside a mask; a new image the
+//                prompt with an exact WxH on a 32 px grid up to 16.7 MP (2K for very_low), background -> data[0].url
 //   xai/*, ideogram/ideogram-v4, krea/krea-2*   text to image only (the Router's schemas for them take no input picture)
 //   krea/krea-3  Krea 3: prompt, resolution (required), thinking_mode, model, aspect_ratio, seed, image_urls -> result.urls.
 //                The pictures go up first to POST /proxy/krea/assets (multipart `file`, the key as X-API-Key; the Router's
@@ -48,7 +50,7 @@
 // declares a drop (FLUX.1 Fill) sends the crop alone. textLayout(req) does the same for Generate new with reference
 // layers (26f): the same fields without the crop, the references numbered from 1, the edit cap as the reference cap
 // (the crop's slot becomes a reference slot); xai, ideogram and Krea 2 take no picture for a new image and declare the
-// drop (Ideogram 4.5 would edit a picture it is given, so its new image is the prompt alone too).
+// drop (Ideogram 4.5 and 4.6 would edit a picture they are given, so their new image is the prompt alone too).
 //
 // The host is api.comfy.org and never a URL from a recipe; settings.comfyrouter.base may name a loopback mock for
 // the tests, and then only a key that starts with "test-" goes there, while such a key never goes to Comfy. Answer
@@ -273,13 +275,21 @@ const editable = (d, model) => (typeof d.edit === "function" ? !!d.edit(model) :
 
 const NO_TEXT_REFS = "this model takes no reference images for a new image";
 
-// Ideogram 4.5: the one Ideogram id with an edit (the Router's body picks the operation: `image` selects Precise Edit)
+// Ideogram 4.5 and 4.6: the Ideogram ids with an edit (the Router's body picks the operation: `image` selects Precise Edit)
 const IDEOGRAM_45 = "ideogram-4-5";
+const IDEOGRAM_46 = "ideogram-4-6";
+const IDEOGRAM_EDITS = new Set([IDEOGRAM_45, IDEOGRAM_46]);
+// Ideogram 4.6's size for a new image (the Router's schema, tools/refs/comfyrouter/ideogram_ideogram-4-6.json):
+// "WIDTHxHEIGHT on a 32 pixel grid, up to 16,777,216 pixels with sides up to 8192 and a 6:1 ratio"; Ideogram's own
+// page adds a side of at least 256, and "very_low renders up to 2K" (at most 2048 x 2048 pixels)
+const IDEOGRAM46_SIZE = { step: 32, max: 8192, minPixels: 256 * 256, maxPixels: 16777216, maxRatio: 6 };
+const IDEOGRAM46_VERY_LOW = 2048 * 2048;
+const IDEOGRAM46_SIDE_MIN = 256;
 const IDEOGRAM_SEED_MAX = 2147483647;
 const IDEOGRAM_1K = 1024 * 1024;   // "up to 1024x1024 bills as 1K, above that as 2K" (Ideogram's 4.5 generate page)
 
 /**
- * Ideogram 4.5's Precise Edit body: the crop as `image` (its presence selects the operation), the references as
+ * Ideogram 4.5's and 4.6's Precise Edit body: the crop as `image` (its presence selects the operation), the references as
  * `reference_images` (only when there are any), the selection as `mask` inverted to Ideogram's black = edit (none for
  * a selection over the whole crop: Ideogram refuses a mask without both colours, so the whole crop is edited and the
  * stitch keeps the selection), the quality, the seed under Ideogram's cap, one picture. No `size` or `magic_prompt`:
@@ -299,8 +309,42 @@ function ideogram45Edit(req, o, pics, model, ctx) {
         if (mask.length > limit) throw new Error(`${who}: the mask is ${(mask.length / unit).toFixed(1)} MB, more than the ${(limit / unit).toFixed(0)} MB a picture may have. Set Highres fix lower.`);
         if (total > PICTURES_BYTES_MAX) throw new Error(`${who}: the pictures and the mask are ${(total / 1024 / 1024).toFixed(1)} MB together, more than the 64 MB one request may carry. Set Highres fix lower or hide reference layers.`);
         body.mask = dataUri(mask, "image/png");
+        // 4.6: edit around the mask and answer the whole crop at its size (the Router's default, sent so the run says
+        // what it asked for); without a mask nothing is sent, and Ideogram edits the whole crop
+        if (model === IDEOGRAM_46) body.context_window = "auto";
     }
     if (setting(p, "quality")) body.quality = p.quality;
+    const seed = seedOf(req, +o.seed_max > 0 ? +o.seed_max : IDEOGRAM_SEED_MAX);
+    if (seed !== undefined) body.seed = seed;
+    body.num_images = 1;
+    return body;
+}
+
+/**
+ * Ideogram 4.6's new image: the prompt alone with the asked size as an exact WxH (IDEOGRAM46_SIZE: a 32 px grid, at
+ * most 16.7 MP, 6:1; very_low held to 2048 x 2048 pixels, which it renders at most), no size (the Router's auto, about
+ * 2K) when the request names none. 4.6 takes very_low on a new image too, so no value is swapped; `magic_prompt` and
+ * `background` go when set (the recipe's text.fixed sends magic_prompt off, so the prompt and a boxes caption go as
+ * written; background "auto" is the Router's default and is not sent).
+ */
+function ideogram46Text(req, o) {
+    const p = req.params || {};
+    const body = { prompt: String(req.prompt || "") };
+    if (+req.width > 0 && +req.height > 0) {
+        const low = p.quality === "very_low";
+        let [w, h] = fitPixels(+req.width, +req.height, { ...IDEOGRAM46_SIZE, maxPixels: low ? IDEOGRAM46_VERY_LOW : IDEOGRAM46_SIZE.maxPixels });
+        // a side under 256 (only a very steep shape at the area floor): the short side up to 256, the long one with it
+        // and held to the ratio, both on the grid
+        if (Math.min(w, h) < IDEOGRAM46_SIDE_MIN) {
+            const k = IDEOGRAM46_SIDE_MIN / Math.min(w, h), step = IDEOGRAM46_SIZE.step;
+            const long = (v) => Math.min(IDEOGRAM46_SIDE_MIN * IDEOGRAM46_SIZE.maxRatio, Math.ceil(v * k / step) * step);
+            [w, h] = w < h ? [IDEOGRAM46_SIDE_MIN, long(h)] : [long(w), IDEOGRAM46_SIDE_MIN];
+        }
+        body.size = `${w}x${h}`;
+    }
+    if (setting(p, "quality")) body.quality = p.quality;
+    if (setting(p, "magic_prompt")) body.magic_prompt = p.magic_prompt;
+    if (setting(p, "background")) body.background = p.background;
     const seed = seedOf(req, +o.seed_max > 0 ? +o.seed_max : IDEOGRAM_SEED_MAX);
     if (seed !== undefined) body.seed = seed;
     body.num_images = 1;
@@ -625,22 +669,23 @@ const DIALECTS = {
     },
 
     ideogram: {
-        // Ideogram 4.0 (ideogram-v4) takes no input picture; 4.5 edits through Precise Edit
-        edit: (model) => model === IDEOGRAM_45,
+        // Ideogram 4.0 (ideogram-v4) takes no input picture; 4.5 and 4.6 edit through Precise Edit
+        edit: (model) => IDEOGRAM_EDITS.has(model),
         body(req, o, pics, model, ctx) {
             const p = req.params || {};
-            if (model === IDEOGRAM_45) return req.kind === "text" ? ideogram45Text(req, o) : ideogram45Edit(req, o, pics, model, ctx);
+            if (model === IDEOGRAM_46 && req.kind === "text") return ideogram46Text(req, o);
+            if (IDEOGRAM_EDITS.has(model)) return req.kind === "text" ? ideogram45Text(req, o) : ideogram45Edit(req, o, pics, model, ctx);
             // the 2K sizes of the Router's schema, as "WxH"; the one closest to the asked aspect
             const res = closestAspect(req.width || 1, req.height || 1, (o.resolutions || ["2048x2048"]).map((s) => s.replace("x", ":")));
             const body = { text_prompt: String(req.prompt || ""), resolution: res.replace(":", "x") };
             if (setting(p, "rendering_speed")) body.rendering_speed = p.rendering_speed;
             return body;
         },
-        // 4.5's edit: the crop in `image`, the mask and the references in fields of their own, the references
+        // 4.5's and 4.6's edit: the crop in `image`, the mask and the references in fields of their own, the references
         // unnumbered (no host documents how a prompt names one, so `style`: a prompt that names one is refused); a new
         // image is the prompt alone, since a picture in that call would become the picture edited
         layout(req, o, model) {
-            if (model !== IDEOGRAM_45 || req.kind === "text") return layoutOf({ drops: NO_TEXT_REFS });
+            if (!IDEOGRAM_EDITS.has(model) || req.kind === "text") return layoutOf({ drops: NO_TEXT_REFS });
             const mask = req.mask && req.mask.length ? [["mask", "mask"]] : [];
             const refs = refRoles(req).map(([role, i]) => [role, `reference_images[${i}]`, i]);
             return layoutOf({ seq: [["crop", "image"]], own: [...mask, ...refs], max: picturesMax(o), style: true });

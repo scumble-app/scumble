@@ -94,3 +94,21 @@ Ideogram API is built** (I4) and **a local recipe on Ideogram 4.6 Dev** (I6), bo
 3. A local recipe on Ideogram 4.6 Dev (I6): yes.
 
 Order: I0, I3, I1, I2, I4, I6, one step per session with its commit.
+
+## 5. As built
+
+**I0, Comfy Router (2026-12-10).** `recipes/ideogram_4_6.json` with the `comfyrouter` variant alone, the default.
+`comfyrouter.js`: `IDEOGRAM_46`, `IDEOGRAM_EDITS` (4.5 and 4.6 edit), `ideogram45Edit` adds `context_window: "auto"`
+beside a mask for 4.6, `ideogram46Text` (the asked size as an exact WxH on a 32 px grid, 16.7 MP, 6:1, sides 256..8192,
+very_low at 2048 x 2048; `background` and `magic_prompt` when set). Rows: Quality, Background. `text.sizes` 1K / 2K /
+4K, `text.fixed` magic_prompt off, `options.boxes` ideogram4.
+- **Changed against section 2:** the edit's `limits` are `{ max: 4096, step: 32, pixels: 4194304, ratio: 6 }`, not
+  16.7 MP. `stitch.js` `emitTarget` pushes every crop to `limits.max` on Highres fix *Max* (the default), and an edit
+  whose output is above 2048 x 2048 bills as 4K (High $0.60 instead of $0.22): with 16.7 MP every edit would have been
+  a 4K edit. 4K edits are one number in the recipe (`pixels: 16777216`), on the user's word.
+- Tests: `tools/ideogram46_test.js` (46 checks, the `recipes` gate), the Router's saved schema plus the rules its
+  descriptions give in words. `tools/comfyrouter_test.js` / `.py`: `ROUTER_DEFAULT` (the Router first and the default
+  for this recipe), and the "Also on Comfy Router." check now takes a longer list that ends with it (Nano Banana 3's
+  description names the Router at the end of a list and failed it). `tools/recipes_test.js`: ideogram_4_6 takes no reference on a
+  new image.
+- Not run live.

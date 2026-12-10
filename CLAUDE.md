@@ -577,6 +577,14 @@ planning it. A new item gets its number and a few lines here; its research goes 
   first: which hosts serve 4.6 and under which ids, whether it is a new recipe or a variant row of 4.5, its edit and
   mask fields, sizes and the boxes in the prompt (item 28); then close #18 with the release. **Researched 2026-12-10:**
   `docs/PLAN_IDEOGRAM_46.md` (hosts: Ideogram direct, fal, Replicate, Comfy Cloud; steps I1-I5; three questions).
+  **I0 built 2026-12-10, unreleased, not run** (the user: "Punkt 86 und den Plan und kann direkt loslegen"):
+  `recipes/ideogram_4_6.json` with the Comfy Router variant alone, the default; `comfyrouter.js` `IDEOGRAM_46` /
+  `IDEOGRAM_EDITS` (Precise Edit as 4.5's plus `context_window: "auto"` beside a mask), `ideogram46Text` (the asked size
+  as an exact WxH, 32 px grid, 16.7 MP, 6:1, very_low at 2K; Background); the edit's `limits.pixels` is 2048 x 2048,
+  not the plan's 16.7 MP, since Highres fix Max would make every edit a 4K-billed one (asked: 4K edits on the user's
+  word); `tools/ideogram46_test.js` in the `recipes` gate; the comfyrouter gates know a Router default
+  (`ROUTER_DEFAULT`) and now list `nano_banana_3` (missing since 0.1.62). Next: I3 (Comfy Cloud).
+  `tools/manual_test.js` fails on `main` since the Mac merge (`Cmd+,` in the menu, not in the shortcuts chapter).
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

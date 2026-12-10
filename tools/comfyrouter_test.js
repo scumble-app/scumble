@@ -317,8 +317,11 @@ const VARIANTS = {
     seedream_5_lite: "byteplus/seedream-5-0-260128", seedream_5_pro: "byteplus/seedream-5-0-pro-260628", seedream_5_5: "byteplus/seedream-5-5-261028",
     qwen_image_edit: "qwen/qwen-image-3.0", magnific_precision: "freepik/ai-image-upscaler-precision-v2",
     krea_2: "krea/krea-2-large", krea_3: "krea/krea-3", grok_imagine: "xai/grok-imagine-image-2.0", ideogram_4: "ideogram/ideogram-v4",
-    ideogram_4_5: "ideogram/ideogram-4-5", flux3: "bfl/flux-3-image",
+    ideogram_4_5: "ideogram/ideogram-4-5", ideogram_4_6: "ideogram/ideogram-4-6", flux3: "bfl/flux-3-image",
 };
+// the recipes whose default the Router is (the user, 2026-12-10, Ideogram 4.6: "comfy router oder cloud"): the Router
+// first in the list, the default in the file, and no "Also on Comfy Router" in the description
+const ROUTER_DEFAULT = new Set(["ideogram_4_6"]);
 
 async function main() {
     // ---- 1. the queue ----
@@ -689,7 +692,7 @@ async function main() {
     await section("6. recipes and schemas", async () => {
         const recipes = loadRecipes();
         const served = recipes.filter((r) => r.providers && r.providers.comfyrouter).map((r) => r.id).sort();
-        check("twenty shipped recipes carry a comfyrouter variant", eq(served, Object.keys(VARIANTS).sort()), served.join(", "));
+        check("the shipped recipes that carry a comfyrouter variant are VARIANTS' list", eq(served, Object.keys(VARIANTS).sort()), served.join(", "));
         const bad = [];
         let bodies = 0;
         for (const r of recipes.filter((x) => x.providers && x.providers.comfyrouter)) {
@@ -698,9 +701,14 @@ async function main() {
             if (v.model !== VARIANTS[r.id]) bad.push(`${r.id}: model ${v.model}`);
             // Oxen.ai and Magnific (added later) may follow it, in that order
             const upToRouter = r.providerIds.filter((x) => x !== "oxen" && x !== "magnific");
-            if (upToRouter[upToRouter.length - 1] !== "comfyrouter") bad.push(`${r.id}: not the last provider before oxen / magnific (${r.providerIds})`);
-            if (r.default !== raw.default || r.default === "comfyrouter") bad.push(`${r.id}: the default moved to ${r.default}`);
-            if (!/Also on Comfy Router\./.test(r.description || "")) bad.push(`${r.id}: the description does not say Also on Comfy Router`);
+            if (ROUTER_DEFAULT.has(r.id)) {
+                if (r.providerIds[0] !== "comfyrouter" || r.default !== "comfyrouter" || raw.default !== "comfyrouter") bad.push(`${r.id}: the Router is not first and the default (${r.providerIds}; ${r.default})`);
+            } else {
+                if (upToRouter[upToRouter.length - 1] !== "comfyrouter") bad.push(`${r.id}: not the last provider before oxen / magnific (${r.providerIds})`);
+                if (r.default !== raw.default || r.default === "comfyrouter") bad.push(`${r.id}: the default moved to ${r.default}`);
+                // "Also on Comfy Router." or a longer list that ends with it (Nano Banana 3: "Also on fal.ai (...), ... and Comfy Router.")
+                if (!/Also on (?:[^\n]*?\b)?Comfy Router\./.test(r.description || "")) bad.push(`${r.id}: the description does not say Also on Comfy Router`);
+            }
             // the live status, true per model: GPT Image 2 and Nano Banana 2 ran through the Router on 2026-09-23, FLUX 3
             // Image on 2026-10-03, the rest not
             const ranOn = { gpt_image_2: "2026-09-23", nano_banana_2: "2026-09-23", flux3: "2026-10-03" }[r.id];

@@ -51,8 +51,9 @@ NONET = os.path.join(ROOT, "tools", "nonet.js")
 KEY = "test-comfyrouter-gate-0123456789"
 REAL_KEY = "comfyui-0f1e2d3c4b5a69788796a5b4c3d2e1f0aabbccdd"   # the shape of a Comfy key; never a real one
 OTHER_RECIPES = ["hy_image_3_5"]   # put back by the cleanup too
+ROUTER_DEFAULT = ["ideogram_4_6"]   # the Router is the default and first (the user, 2026-12-10)
 RECIPES = ["flux1_fill", "flux2_max", "flux2_pro", "flux3", "gpt_image_2", "gpt_image_2_5_flare", "gpt_image_2_5_sunburst", "grok_imagine", "ideogram_4",
-           "ideogram_4_5", "krea_2", "krea_3", "magnific_precision", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_pro", "qwen_image_edit", "seedream_5_5", "seedream_5_lite", "seedream_5_pro"]
+           "ideogram_4_5", "ideogram_4_6", "krea_2", "krea_3", "magnific_precision", "nano_banana_2", "nano_banana_2_1", "nano_banana_2_lite", "nano_banana_3", "nano_banana_pro", "qwen_image_edit", "seedream_5_5", "seedream_5_lite", "seedream_5_pro"]
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PROMPT = "a red car in the rain"
 TEXT_PROMPT = "a lighthouse at dusk"
@@ -110,11 +111,15 @@ const withIt = rl.recipes.filter((r) => (r.providers || []).includes("comfyroute
 const ids = withIt.map((r) => r.id).sort();
 if (JSON.stringify(ids) !== JSON.stringify(__RECIPES__)) throw new Error("recipes that list comfyrouter: " + ids.join(", "));
 for (const r of withIt) {
-    // Oxen.ai and Magnific (added later) may follow it
-    const upTo = r.providers.filter((x) => x !== "oxen" && x !== "magnific");
-    if (upTo[upTo.length - 1] !== "comfyrouter") throw new Error(r.id + ": comfyrouter is not last before oxen / magnific: " + r.providers.join(", "));
     const raw = host.shell.recipes().find((x) => x.id === r.id);
-    if (raw.default === "comfyrouter") throw new Error(r.id + ": the file's default is comfyrouter");
+    if (__ROUTER_DEFAULT__.includes(r.id)) {
+        if (r.providers[0] !== "comfyrouter" || raw.default !== "comfyrouter") throw new Error(r.id + ": the Router is not first and the default: " + r.providers.join(", "));
+    } else {
+        // Oxen.ai and Magnific (added later) may follow it
+        const upTo = r.providers.filter((x) => x !== "oxen" && x !== "magnific");
+        if (upTo[upTo.length - 1] !== "comfyrouter") throw new Error(r.id + ": comfyrouter is not last before oxen / magnific: " + r.providers.join(", "));
+        if (raw.default === "comfyrouter") throw new Error(r.id + ": the file's default is comfyrouter");
+    }
     if (!remembered[r.id] && r.provider !== raw.default) throw new Error(r.id + ": the default moved to " + r.provider);
 }
 await shell.openSettings();
@@ -417,7 +422,7 @@ async def run_all(c):
             raise Stop()
 
         async def lists():
-            done("the_lists_before_the_key", await ev(LISTS_BEFORE_THE_KEY, __RECIPES__=recipes))
+            done("the_lists_before_the_key", await ev(LISTS_BEFORE_THE_KEY, __RECIPES__=recipes, __ROUTER_DEFAULT__=json.dumps(ROUTER_DEFAULT)))
         if not await step("the_lists_before_the_key", lists):
             raise Stop()
 
