@@ -83,7 +83,8 @@ async function main() {
         const chapter = manual.chapters.find((c) => c.keys && c.keys.length);
         const listed = new Set();
         for (const g of chapter.keys) for (const r of g.rows) for (const k of plain(r.key).split("·")) listed.add(k.trim().toLowerCase());
-        const accels = [...main.matchAll(/accelerator:\s*"([^"]+)"/g)].map((m) => m[1].replace(/CmdOrCtrl/g, "Ctrl"));
+        // the Mac's app menu writes Cmd ("Cmd+,"); the chapter's rule is "Ctrl is Cmd on a Mac"
+        const accels = [...new Set([...main.matchAll(/accelerator:\s*"([^"]+)"/g)].map((m) => m[1].replace(/CmdOrCtrl|Cmd/g, "Ctrl")))];
         const missing = accels.filter((a) => !listed.has(a.toLowerCase()));
         if (missing.length) throw new Error(`the menu has ${missing.join(", ")}, the chapter "${chapter.title}" does not`);
         return `${accels.length} menu accelerators, all listed`;
