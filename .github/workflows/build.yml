@@ -3,6 +3,8 @@
 # to it (electron-builder --publish: the installer, its blockmap and latest.yml; the AppImage, the
 # .deb and latest-linux.yml; gh release upload: Scumble-<version>-portable-win-x64.zip and scumble-<version>.mcpb); on
 # other pushes and pull requests the files are kept as workflow artifacts only (the zip and the .mcpb on every run).
+# The `mac-dev` job builds an unsigned Apple Silicon development package ("Scumble Dev") on every run but a tag, as
+# a workflow artifact only (docs/MACOS.md); the signed Mac release is not built here yet (docs/PLAN_MACOS.md MAC-07).
 # After both builds, the `sizes` job writes the draft's body again with each file's size in its "Get Scumble" table.
 name: build
 
@@ -202,6 +204,55 @@ jobs:
             dist/*.deb
             dist/latest-linux.yml
           if-no-files-found: error
+
+  # the macOS development build (docs/PLAN_MACOS.md MAC-06, docs/MACOS.md): Apple Silicon only (the locked ONNX
+  # package has no darwin/x64 that is shipped), ad-hoc signed, no notarization, no update feed, its own app id and
+  # data folder ("Scumble Dev"). No secrets and no write token: it never touches a release, a tag builds nothing here.
+  # The DMG, the ZIP, build-info.json, SHA256SUMS and the smoke report are kept as workflow artifacts.
+  mac-dev:
+    if: "!startsWith(github.ref, 'refs/tags/v')"
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # plain Node: the Mac input rules and app discovery, the ONNX options per platform, the Unix socket
+      - name: Unit tests
+        run: |
+          node tools/mac_platform_test.js
+          node tools/onnx_runtime_test.js
+          node tools/local_test.js
+
+      - name: Build the development DMG and ZIP
+        run: npm run dist:mac:dev
+
+      # the packaged app without a window: signatures, the ONNX binding, no update feed, then over MCP a canvas, a
+      # filter layer, a PNG export and a .scumble save and reopen (tools/mac_dev_smoke.js); no API, no model download
+      - name: Smoke test the packaged app
+        run: node tools/mac_dev_smoke.js
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Scumble-mac-dev-arm64
+          path: |
+            dist/mac-dev/*.dmg
+            dist/mac-dev/*.zip
+            dist/mac-dev/build-info.json
+            dist/mac-dev/SHA256SUMS
+            dist/mac-dev/smoke/**/report.json
+            dist/mac-dev/smoke/**/app.log
+          compression-level: 0
+          if-no-files-found: warn
 
   # the draft's body once more, now with each file's size in its "Get Scumble" table (tools/release_notes.py
   # --assets reads them from the release); only after both builds uploaded their files, only for a draft, and only
