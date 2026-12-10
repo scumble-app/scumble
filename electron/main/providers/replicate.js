@@ -57,6 +57,26 @@ function firstUrl(out) {
     return null;
 }
 
+/**
+ * `options.size_tiers` (Ideogram 4.6, whose sizes come in 1K, 2K and 4K classes of the same shapes): the size of
+ * `sizes` whose shape is closest to the asked one, and of those the one closest to the asked area; Very low takes none
+ * above 2048 x 2048 ("very_low renders up to 2K").
+ */
+function tieredSize(req, sizes, quality) {
+    const [w, h] = textShape(req);
+    const want = Math.log(w / h);
+    const area = +req.width > 0 && +req.height > 0 ? +req.width * +req.height : 2048 * 2048;
+    const cap = quality === "very_low" ? 2048 * 2048 : Infinity;
+    let best = null, bestD = Infinity, bestA = Infinity;
+    for (const s of sizes) {
+        const [sw, sh] = String(s).split("x").map(Number);
+        if (!(sw > 0 && sh > 0) || sw * sh > cap) continue;
+        const d = Math.abs(Math.log(sw / sh) - want), a = Math.abs(Math.log((sw * sh) / area));
+        if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && a < bestA)) { best = s; bestD = d; bestA = a; }
+    }
+    return best || sizes[0];
+}
+
 /** The input of a run; what the answer's info should say about it goes into `info`. */
 async function inputFor(req, ctx, info = {}) {
     const p = req.params;
@@ -136,7 +156,7 @@ async function inputFor(req, ctx, info = {}) {
         if (sized) {
             // a model of fixed sizes: the preset closest to the asked shape, and no aspect_ratio beside it
             const [w, h] = textShape(req);
-            input.size = closestSize(w, h, o.sizes);
+            input.size = o.size_tiers ? tieredSize(req, o.sizes, input.quality) : closestSize(w, h, o.sizes);
             delete input.aspect_ratio;
         }
         // the asked aspect wins over the variant's fixed "match_input_image" (the edit's, which reaches a text run

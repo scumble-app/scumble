@@ -19,6 +19,7 @@ const PROV = path.join(ROOT, "electron", "main", "providers");
 const router = require(path.join(PROV, "comfyrouter.js"));
 const cloud = require(path.join(PROV, "comfycloud.js"));
 const fal = require(path.join(PROV, "fal.js"));
+const replicate = require(path.join(PROV, "replicate.js"));
 const boxes = require(path.join(PROV, "boxes.js"));
 
 const KEY = "comfyui-" + "0f1e2d3c4b5a6978".repeat(3);   // the shape of a Comfy key; never a real one
@@ -421,6 +422,50 @@ async function main() {
         check("... 8192 x 4096 held to fal's 4096 a side on the grid (4096 x 2048)", eq(x.body.image_size, { width: 4096, height: 2048 }), short(x.body.image_size));
         x = await runFal(treq({ width: 4096, height: 4096, params: { ...defaults(F.text.settings, F.text.fixed), quality: "very_low", background: "transparent" } }));
         check("... Very low at 2048 x 2048, Background transparent goes", eq(x.body.image_size, { width: 2048, height: 2048 }) && x.body.background === "transparent" && x.body.quality === "very_low", short(x.body));
+    });
+
+    // ---- 10. Replicate (I2) ----
+    await section("10. Replicate", async () => {
+        const P = R.providers.replicate;
+        const schemaOf = (f) => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "replicate", f), "utf8")); return d.components.schemas; };
+        const ES = schemaOf("ideogram-ai_ideogram-4-6-precise-edit.json"), TS = schemaOf("ideogram-ai_ideogram-4-6.json");
+        const unknown = (body, sc) => Object.keys(body).filter((k) => !(k in sc.Input.properties));
+        const SIZES = (TS.size || TS[TS.Input.properties.size.allOf[0].$ref.split("/").pop()]).enum.filter((x) => /x/.test(x));
+        const runRep = async (req) => {
+            let body = null, url0 = null;
+            const fetch = async (url, init = {}) => {
+                const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+                if (method === "POST" && u.hostname === "api.replicate.com" && !u.pathname.endsWith("/files")) {
+                    url0 = String(url); body = JSON.parse(init.body);
+                    return new Response(JSON.stringify({ id: "p1", status: "succeeded", output: ["https://replicate.delivery/p1.png"] }), { status: 201, headers: { "content-type": "application/json" } });
+                }
+                if (method === "POST" && u.pathname.endsWith("/files")) return new Response(JSON.stringify({ urls: { get: "https://api.replicate.com/v1/files/f" + Math.random().toString(36).slice(2) } }), { status: 201, headers: { "content-type": "application/json" } });
+                if (u.hostname === "replicate.delivery") return new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } });
+                return new Response("{}", { status: 404 });
+            };
+            const c = { key: "r8_test", fetch, log() {}, sleep: async () => {}, bitmap: codec.bitmap, fromBitmap: codec.fromBitmap };
+            let out = null, err = null;
+            try { out = await (req.kind === "text" ? replicate.generate(req, c) : replicate.edit(req, c)); } catch (e) { err = String(e && e.message || e); }
+            return { out, err, input: (body && body.input) || {}, url: url0 };
+        };
+        const ereq = (extra = {}) => ({ provider: "replicate", model: P.model, kind: "fill", prompt: "a red door", negative: "blurry", seed: 7, width: W, height: H, aspect: null, image: IMAGE, mask: MASK, maskAlpha: null, references: [], original: 0, fields: P.fields, options: P.options, params: defaults(P.settings, P.fixed), ...extra });
+        const treq = (extra = {}) => ({ provider: "replicate", model: P.text.model, kind: "text", prompt: "a lighthouse", negative: "", seed: 7, width: 2048, height: 1536, aspect: null, image: null, mask: null, maskAlpha: null, references: [], original: 0, fields: P.fields, options: P.options, params: defaults(P.text.settings, P.text.fixed), ...extra });
+        check("the variant: a fill on ideogram-4-6-precise-edit, Generate new on ideogram-4-6, the sizes are the schema's exact ones", P.model === "ideogram-ai/ideogram-4-6-precise-edit" && P.text.model === "ideogram-ai/ideogram-4-6" && eq(P.options.sizes, SIZES), short(P.options.sizes && P.options.sizes.length));
+        let x = await runRep(ereq({ references: REF.slice(0, 3) }));
+        check("an edit with a mask and three references: only fields of the precise-edit schema, to its model route", !x.err && /models\/ideogram-ai\/ideogram-4-6-precise-edit\/predictions$/.test(x.url || "") && !unknown(x.input, ES).length, x.err || short({ url: x.url, bad: unknown(x.input, ES) }));
+        check("... image the crop, the mask inverted to black = edit, three reference_images, quality medium, seed 7, one image, no negative", sameBytes(x.input.image, IMAGE) && notInverted(x.input.mask, W, H, RECT) === null && (x.input.reference_images || []).length === 3 && x.input.quality === "medium" && x.input.seed === 7 && x.input.num_images === 1 && !("negative_prompt" in x.input), short(keysOf(x.input)));
+        x = await runRep(ereq({ mask: greyPng(W, H, () => 255) }));
+        check("a selection over the whole crop sends no mask", !x.err && !("mask" in x.input), x.err || short(keysOf(x.input)));
+        x = await runRep(treq());
+        check("a new image: only fields of the text schema, 2048 x 1536 asked goes as 2304x1728 (4:3 at 2K)", !x.err && !unknown(x.input, TS).length && x.input.size === "2304x1728" && !("aspect_ratio" in x.input), x.err || short(x.input));
+        x = await runRep(treq({ width: 4096, height: 3072 }));
+        check("... 4096 x 3072 goes as 4608x3456 (4:3 at 4K)", x.input.size === "4608x3456", short(x.input.size));
+        x = await runRep(treq({ width: 1024, height: 1024 }));
+        check("... 1024 x 1024 goes as 1024x1024 (the 1K class)", x.input.size === "1024x1024", short(x.input.size));
+        x = await runRep(treq({ width: 4096, height: 4096, params: { quality: "very_low" } }));
+        check("... Very low at 4096 x 4096 goes as 2048x2048 and very_low", x.input.size === "2048x2048" && x.input.quality === "very_low", short(x.input));
+        x = await runRep(treq({ width: 6000, height: 1000 }));
+        check("... 6000 x 1000 picks the steepest shape of the list, at 2K (3328x1248, nearer 6 MP than 4K)", SIZES.includes(x.input.size) && x.input.size === "3328x1248", short(x.input.size));
     });
 
     check("the key appears in no error of the run", !ERRORS.some((m) => m.includes(KEY)), `${ERRORS.length} errors`);

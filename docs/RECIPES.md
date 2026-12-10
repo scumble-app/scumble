@@ -2076,6 +2076,13 @@ Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-
   `enable_prompt_expansion` false (`text.fixed`; fal's default is true), Background transparent / opaque or not sent
   (fal takes no "auto"). `options.omit` keeps `output_format` and `negative_prompt` home (not in either schema). Schemas
   saved as `tools/refs/fal/ideogram_v4.6_edit.json` and `ideogram_v4.6.json` (2026-12-10).
+- **Replicate** (I2, the fourth variant): `ideogram-ai/ideogram-4-6-precise-edit` as 4.5's (`fields.references`
+  `reference_images`, `options.mask: "black"`, `seed_max`, no negative; the model's own `context_window` default is auto,
+  so none is sent). Generate new on `ideogram-ai/ideogram-4-6`: `size` is one of the schema's 43 exact sizes in 1K / 2K
+  / 4K classes (no free WxH there); `options.size_tiers` (`replicate.js` `tieredSize`) takes the shape closest to the
+  asked one, then the class closest to the asked area, none above 2K on Very low. No Background on Replicate. Schemas
+  saved as `tools/refs/replicate/ideogram-ai_ideogram-4-6-precise-edit.json` and `ideogram-ai_ideogram-4-6.json`
+  (read from the model pages' API tab without a token, 2026-12-10).
 - `tools/ideogram46_test.js` (in the `recipes` gate) holds every body to the saved schema
   (`tools/refs/comfyrouter/ideogram_ideogram-4-6.json`) plus what its descriptions say in words (Precise Edit and
   generate fields apart, the size grid, very_low at 2K), the inverted mask pixel for pixel, the sizes of twelve asks,

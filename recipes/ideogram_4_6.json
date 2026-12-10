@@ -224,6 +224,117 @@
         ]
       },
       "note": "Runs on fal.ai with the fal key; not run against the live API yet. Written from fal's published schemas (ideogram/v4.6/edit and ideogram/v4.6, 2026-12-10). Generate is Ideogram's Precise Edit (edit_precision high): the crop at up to 2048 x 2048 pixels (4096 on the long side; Ideogram bills an edit above 2048 x 2048 as 4K, so the crop stays in the 2K class), the selection as the mask (inverted to Ideogram's black = edit, with context_window auto, so Ideogram edits around it and returns the crop at its size; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers as unnumbered references, which the prompt cannot name. Generate new: the prompt alone at the asked size on Ideogram's 32 px grid, at most 4096 a side on fal (Very low at most 2048 x 2048), prompt expansion off so the prompt goes as written; Background (transparent or opaque) is for Generate new only. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10); fal's own price was not read."
+    },
+    "replicate": {
+      "model": "ideogram-ai/ideogram-4-6-precise-edit",
+      "input": "fill",
+      "fields": {
+        "image": "image",
+        "mask": "mask",
+        "references": "reference_images"
+      },
+      "options": {
+        "mask": "black",
+        "max_images": 4,
+        "max_ratio": 6,
+        "seed_max": 2147483647,
+        "negative": false,
+        "sizes": [
+          "1024x1024",
+          "2048x2048",
+          "1440x2880",
+          "2880x1440",
+          "1664x2496",
+          "2496x1664",
+          "1792x2240",
+          "2240x1792",
+          "1440x2560",
+          "2560x1440",
+          "1600x2560",
+          "2560x1600",
+          "1728x2304",
+          "2304x1728",
+          "1280x3136",
+          "3136x1280",
+          "1152x2944",
+          "2944x1152",
+          "1248x3328",
+          "3328x1248",
+          "1280x3072",
+          "3072x1280",
+          "4096x4096",
+          "2880x5760",
+          "5760x2880",
+          "3328x4992",
+          "4992x3328",
+          "3584x4480",
+          "4480x3584",
+          "2880x5120",
+          "5120x2880",
+          "3200x5120",
+          "5120x3200",
+          "3456x4608",
+          "4608x3456",
+          "2560x6272",
+          "6272x2560",
+          "2304x5888",
+          "5888x2304",
+          "2496x6656",
+          "6656x2496",
+          "2560x6144",
+          "6144x2560"
+        ],
+        "size_tiers": true,
+        "boxes": "ideogram4"
+      },
+      "fixed": {
+        "num_images": 1
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "quality",
+          "label": "Quality",
+          "spec": [
+            [
+              "very_low",
+              "low",
+              "medium",
+              "high"
+            ],
+            {
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "text": {
+        "model": "ideogram-ai/ideogram-4-6",
+        "sizes": [
+          1024,
+          2048,
+          4096
+        ],
+        "settings": [
+          {
+            "index": 1,
+            "key": "quality",
+            "label": "Quality",
+            "spec": [
+              [
+                "very_low",
+                "low",
+                "medium",
+                "high"
+              ],
+              {
+                "default": "medium"
+              }
+            ]
+          }
+        ]
+      },
+      "note": "Runs on Replicate with the Replicate token; written from Replicate's schemas (ideogram-ai/ideogram-4-6-precise-edit and ideogram-ai/ideogram-4-6, 2026-12-10), not run against the live API yet. Generate: Ideogram's Precise Edit; the crop at up to 2048 x 2048 pixels (Ideogram bills an edit above that as 4K), the selection as the mask (inverted to Ideogram's black = edit; Replicate fits the region around it by itself; a selection over the whole crop sends none, so the whole crop is edited) and up to three reference layers as unnumbered references, which the prompt cannot name; the answer has the crop's size. Generate new: the prompt alone at the size of Replicate's list (1K, 2K or 4K) closest to the asked shape and then to the asked size (Very low at most 2K); no Background setting on Replicate. Ideogram's own prices per image, 2K / 4K: a new image Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.12, High $0.10 / $0.20; an edit Very low $0.008 / -, Low $0.03 / $0.06, Medium $0.06 / $0.20, High $0.22 / $0.60 (ideogram.ai, 2026-12-10); Replicate's own price was not read."
     }
   }
 }

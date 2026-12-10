@@ -133,3 +133,12 @@ false sent (its default is true); 4.6 on fal has no `magic_prompt`. Tests: secti
 against the saved schemas. Found on the way: `tools/refs_layout_test.js` failed on `main` for Ideogram 4.6 on the Router
 (its fixture did not know a 4.6 mask is inverted) and for Nano Banana 3 on fal (no count; now on the undocumented
 list); both fixed. Not run live.
+
+**I2, Replicate (2026-12-10).** The schemas were readable without a token after all (the model page's API tab embeds
+`openapi_schema`); saved under `tools/refs/replicate/`. The precise-edit model is 4.5's shape with 4.6's id
+(`image`, `mask` black = edit, `reference_images` 4 / 3 with a mask, `context_window` default auto, `quality`, `seed`).
+**Differs from section 1:** the text model takes no free size, only 43 exact sizes plus auto / auto_2k / auto_4k /
+source, and no Background; `replicate.js` `tieredSize` (`options.size_tiers`) picks the closest shape, then the closest
+class by area, at most 2K on Very low. The text model's `images` (up to 5, an edit of source images) is not used for
+Generate new (no references there, as on the other hosts). Tests: section 10 of `tools/ideogram46_test.js` (83 checks).
+Not run live.

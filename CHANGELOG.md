@@ -5,7 +5,7 @@ the section for its version; `docs/` and the commit history hold the technical d
 ## Unreleased
 
 - **Ideogram 4.6** on Comfy Router (the default, with your Comfy Cloud key and credits), on Comfy Cloud (its
-  Ideogram nodes, a paid plan) and on fal.ai. Generate repaints your selection as a real mask, with up to three reference images
+  Ideogram nodes, a paid plan), on fal.ai and on Replicate. Generate repaints your selection as a real mask, with up to three reference images
   beside it; the answer comes back at the crop's size. Generate new makes the picture at
   the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
   Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
