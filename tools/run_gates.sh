@@ -158,7 +158,7 @@ for g in "$@"; do
     shadow) timeout 120 node tools/shadow_test.js > "$OUT/shadow.log" 2>&1; rc=$? ;;
     # the main process's small parts in plain Node (item 73's nice ones): the ONNX sessions' release during a run, the
     # prompt templates' Remove, the brush tips' store, the settings after a store that could not be read, curl's switch
-    mainunit) { timeout 120 node tools/onnx_runtime_test.js && timeout 120 node tools/prompts_test.js && timeout 120 node tools/brushtips_test.js && timeout 120 node tools/settings_migration_test.js && timeout 300 node tools/curlfetch_test.js; } > "$OUT/mainunit.log" 2>&1; rc=$? ;;
+    mainunit) { timeout 120 node tools/onnx_runtime_test.js && timeout 120 node tools/mac_platform_test.js && timeout 120 node tools/prompts_test.js && timeout 120 node tools/brushtips_test.js && timeout 120 node tools/settings_migration_test.js && timeout 300 node tools/curlfetch_test.js; } > "$OUT/mainunit.log" 2>&1; rc=$? ;;
     # Scumble --run (electron/main/cli_run.js): tools/cli_run_test.js in plain Node, then seven batches, each starting
     # and quitting its own headless instance (--no-comfy, a profile under $OUT/cli, no DevTools port), so no app of the
     # runner's

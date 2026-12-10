@@ -97,7 +97,7 @@ function find(explicit, deps = defaultDeps()) {
     const given = isSet(explicit) ? String(explicit).trim() : (isSet(deps.env.SCUMBLE_EXE) ? String(deps.env.SCUMBLE_EXE).trim() : "");
     if (given) {
         if (deps.platform === "darwin") {
-            const exe = given.endsWith(".app") ? path.join(given, "Contents", "MacOS", path.basename(given, ".app")) : given;
+            const exe = given.endsWith(".app") ? path.posix.join(given, "Contents", "MacOS", path.posix.basename(given, ".app")) : given;
             if (!deps.lstat(exe)) return { missing: given };
             return { exe, store: false, mac: true, how: "explicit" };
         }
@@ -105,10 +105,10 @@ function find(explicit, deps = defaultDeps()) {
         return { exe: given, store: isStorePath(given), how: "explicit" };
     }
     if (deps.platform === "darwin") {
-        for (const base of ["/Applications", path.join(deps.home || os.homedir(), "Applications")]) {
-            const app = path.join(base, "Scumble.app", "Contents");
-            const exe = path.join(app, "MacOS", "Scumble");
-            if (deps.exists(exe) && deps.exists(path.join(app, "Resources", "app.asar"))) {
+        for (const base of ["/Applications", path.posix.join(deps.home || os.homedir(), "Applications")]) {
+            const app = path.posix.join(base, "Scumble.app", "Contents");
+            const exe = path.posix.join(app, "MacOS", "Scumble");
+            if (deps.exists(exe) && deps.exists(path.posix.join(app, "Resources", "app.asar"))) {
                 return { exe, store: false, mac: true, how: "installer" };
             }
         }
@@ -137,7 +137,7 @@ function plan(found, extra = [], launcher = "") {
     const env = { ELECTRON_RUN_AS_NODE: "1" };
     if (found.store) return { command: found.exe, args: ["-e", STORE_LAUNCH, "--", ...extra, "--mcp"], env };
     const l = launcher || (found.mac
-        ? path.join(path.dirname(found.exe), "..", "Resources", "app.asar", "electron", "main", "mcp", "launch.js")
+        ? path.posix.join(path.posix.dirname(found.exe), "..", "Resources", "app.asar", "electron", "main", "mcp", "launch.js")
         : path.win32.join(path.win32.dirname(found.exe), ...LAUNCHER));
     return { command: found.exe, args: [l, ...extra, "--mcp"], env };
 }
