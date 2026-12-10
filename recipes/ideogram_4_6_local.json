@@ -1,0 +1,317 @@
+{
+  "id": "ideogram_4_6_local",
+  "name": "Ideogram 4.6 Dev (ComfyUI)",
+  "description": "Ideogram 4.6 Dev, the open weights of Ideogram 4.6, on your own ComfyUI (0.48 or newer, which runs it on its own nodes; Comfy's template image_ideogram_4_6_text_to_image): makes new pictures with Generate new, strong at lettering, posters and layouts, and takes no picture to edit (Generate on a selection is refused; the Edit recipe does that). The picture is about 2 MP by default (the Megapixels row, sides on a 32 px grid; 4 MP still keeps type crisp). The Magic prompt row, on by default as in Comfy's template, lets Qwen3-VL-8B with Ideogram's rewriter LoRA turn your prompt into the caption the model was trained on; turn it off when your own words have to be sampled as written. The rewriter is why the same seed does not give the same picture. 12 steps on Ideogram's scheduler (mu 1.25, std 2.25, alpha 0.25), euler. It needs four files: the model (int8 fits a 24 GB card, bf16 wants 80 GB; swap the text encoder with it), the Qwen3-VL-8B text encoder, the rewriter LoRA and the FLUX.2 VAE. The weights are under the Ideogram 4.6 non-commercial licence (the Hugging Face repository is gated: accept its terms before the download); pictures made with them are for non-commercial use under that licence. Built from Comfy's template; not run from Scumble yet.",
+  "mode": "local",
+  "canvas": "canvas",
+  "result": "decode:0",
+  "loras": false,
+  "edit": false,
+  "needs": [
+    "InpaintCanvas",
+    "ImageFromBatch",
+    "ImageScaleToTotalPixels",
+    "GetImageSize",
+    "UNETLoader",
+    "CLIPLoader",
+    "VAELoader",
+    "LoraLoader",
+    "Ideogram46MagicPrompt",
+    "ComfySwitchNode",
+    "CLIPTextEncode",
+    "EmptyFlux2LatentImage",
+    "Ideogram4Scheduler",
+    "KSamplerSelect",
+    "RandomNoise",
+    "BasicGuider",
+    "SamplerCustomAdvanced",
+    "VAEDecode"
+  ],
+  "settings": [
+    {
+      "index": 1,
+      "node": "unet",
+      "input": "unet_name",
+      "label": "Model"
+    },
+    {
+      "index": 2,
+      "node": "clip",
+      "input": "clip_name",
+      "label": "Text encoder"
+    },
+    {
+      "index": 3,
+      "node": "vae",
+      "input": "vae_name",
+      "label": "VAE"
+    },
+    {
+      "index": 4,
+      "node": "sigmas",
+      "input": "steps",
+      "label": "Steps"
+    },
+    {
+      "index": 5,
+      "node": "scale0",
+      "input": "megapixels",
+      "label": "Megapixels"
+    },
+    {
+      "index": 6,
+      "node": "switch",
+      "input": "switch",
+      "label": "Magic prompt"
+    }
+  ],
+  "models": {
+    "diffusion_models": [
+      "ideogram_4.6_int8_convrot.safetensors (https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors)",
+      "ideogram_4.6_bf16.safetensors (https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_bf16.safetensors)"
+    ],
+    "text_encoders": [
+      "qwen3vl_8b_int8_convrot.safetensors (https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors)",
+      "qwen3vl_8b_bf16.safetensors (https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors)"
+    ],
+    "loras": [
+      "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors (https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors)"
+    ],
+    "vae": [
+      "flux2-vae.safetensors (https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors)"
+    ]
+  },
+  "prompt": {
+    "canvas": {
+      "class_type": "InpaintCanvas",
+      "inputs": {
+        "padding": 64,
+        "target_size": 1024,
+        "feather": 16,
+        "multiple_of": 64
+      }
+    },
+    "img0": {
+      "class_type": "ImageFromBatch",
+      "inputs": {
+        "image": [
+          "canvas",
+          0
+        ],
+        "batch_index": 0,
+        "length": 1
+      }
+    },
+    "scale0": {
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "img0",
+          0
+        ],
+        "upscale_method": "lanczos",
+        "megapixels": 2,
+        "resolution_steps": 32
+      }
+    },
+    "size": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "scale0",
+          0
+        ]
+      }
+    },
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "ideogram_4.6_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+        "type": "ideogram4",
+        "device": "default"
+      }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    "lora": {
+      "class_type": "LoraLoader",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "clip": [
+          "clip",
+          0
+        ],
+        "lora_name": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+        "strength_model": 0,
+        "strength_clip": 1
+      }
+    },
+    "magic": {
+      "class_type": "Ideogram46MagicPrompt",
+      "inputs": {
+        "clip": [
+          "lora",
+          1
+        ],
+        "prompt": [
+          "canvas",
+          7
+        ],
+        "seed": [
+          "canvas",
+          10
+        ],
+        "max_length": 8192,
+        "temperature": 0.7,
+        "top_k": 20,
+        "top_p": 0.8,
+        "width": [
+          "size",
+          0
+        ],
+        "height": [
+          "size",
+          1
+        ]
+      }
+    },
+    "switch": {
+      "class_type": "ComfySwitchNode",
+      "inputs": {
+        "switch": true,
+        "on_false": [
+          "canvas",
+          7
+        ],
+        "on_true": [
+          "magic",
+          0
+        ]
+      }
+    },
+    "pos": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "clip",
+          0
+        ],
+        "text": [
+          "switch",
+          0
+        ]
+      }
+    },
+    "latent": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": [
+          "size",
+          0
+        ],
+        "height": [
+          "size",
+          1
+        ],
+        "batch_size": 1
+      }
+    },
+    "sigmas": {
+      "class_type": "Ideogram4Scheduler",
+      "inputs": {
+        "steps": 12,
+        "width": [
+          "size",
+          0
+        ],
+        "height": [
+          "size",
+          1
+        ],
+        "mu": 1.25,
+        "std": 2.25,
+        "alpha": 0.25
+      }
+    },
+    "sampler": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "euler"
+      }
+    },
+    "noise": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": [
+          "canvas",
+          10
+        ]
+      }
+    },
+    "guider": {
+      "class_type": "BasicGuider",
+      "inputs": {
+        "model": [
+          "unet",
+          0
+        ],
+        "conditioning": [
+          "pos",
+          0
+        ]
+      }
+    },
+    "run": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "noise",
+          0
+        ],
+        "guider": [
+          "guider",
+          0
+        ],
+        "sampler": [
+          "sampler",
+          0
+        ],
+        "sigmas": [
+          "sigmas",
+          0
+        ],
+        "latent_image": [
+          "latent",
+          0
+        ]
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "run",
+          0
+        ],
+        "vae": [
+          "vae",
+          0
+        ]
+      }
+    }
+  }
+}

@@ -33,8 +33,9 @@ const isLink = (v) => Array.isArray(v) && v.length === 2 && (typeof v[0] === "st
  * @returns {[string, number][]}
  */
 const byRank = (node) => {
-    const keys = Object.keys(node.inputs || {}).filter((k) => /^images\.image_\d+$/.test(k) && isLink(node.inputs[k]));
-    keys.sort((a, b) => +a.slice(13) - +b.slice(13));
+    const keys = Object.keys(node.inputs || {}).filter((k) => /^images\.image_?\d+$/.test(k) && isLink(node.inputs[k]));
+    const num = (k) => +k.slice(12).replace(/^_/, "");
+    keys.sort((a, b) => num(a) - num(b));
     return keys.map((k, i) => [k, i + 1]);
 };
 
@@ -50,7 +51,9 @@ const byRank = (node) => {
  * and so does TextEncodeFibo2 (Fibo 2.0: its 1-based `images.image_1` ... sorted by number, named <image_1>, <image_2> ...
  * in the instruction; ComfyUI 0.44 comfy_extras/nodes_fibo2.py), and so does TextEncodeMingImageEdit (Ming Image: its
  * 1-based `images.image_1` ... sorted by number, each a picture block ahead of the text with no name in it, so a plain
- * "image {n}"; ComfyUI 0.38 comfy_extras/nodes_ming.py),
+ * "image {n}"; ComfyUI 0.38 comfy_extras/nodes_ming.py), and so do Ideogram 4.6's two (ComfyUI 0.48): ReferenceMultiLatent
+ * (`images.image0` ..., the reference latents) and Ideogram46MagicPrompt (`images.image1` ..., the pictures the prompt
+ * rewriter reads), wired to the same pictures in the same order; no name enters the text, so a plain "image {n}",
  * TextEncodeQwenImageEditPlus by input ("Picture 1" .. "Picture 3", whether or not the ones before are present), a
  * ReferenceLatent chain by its place in the chain (FLUX.2's "image 1").
  * @type {Record<string, { name: string, inputs: (node: any, prompt: any) => [string, number][] }>}
@@ -62,6 +65,8 @@ const ENCODERS = {
     TextEncodeMOSSImageEdit: { name: "image {n}", inputs: byRank },
     TextEncodeFibo2: { name: "<image_{n}>", inputs: byRank },
     TextEncodeMingImageEdit: { name: "image {n}", inputs: byRank },
+    ReferenceMultiLatent: { name: "image {n}", inputs: byRank },
+    Ideogram46MagicPrompt: { name: "image {n}", inputs: byRank },
     TextEncodeQwenImageEditPlus: {
         name: "Picture {n}",
         inputs: (node) => ["image1", "image2", "image3"].filter((k) => isLink((node.inputs || {})[k])).map((k) => [k, +k.slice(5)]),
@@ -154,8 +159,9 @@ function pickedBatches(prompt, canvasId) {
 
 /**
  * What a ComfyUI recipe calls its pictures and how many it reads: `{ name, slots, guess, trim }`.
- * - The trace is an *identity* when the batch indices its encoder inputs read are exactly 0 .. k-1, one encoder class
- *   reads them all, each input's number is its batch index + 1, no other node takes the whole batch (a prompt
+ * - The trace is an *identity* when the batch indices its encoder inputs read are exactly 0 .. k-1, the encoder classes
+ *   that read them all name pictures alike (one class, or Ideogram 4.6's two that read the same list), each input's
+ *   number is its batch index + 1, no other node takes the whole batch (a prompt
  *   upsampler's nodes aside), and no picker
  *   outside the encoders reads an index past k - 1 (else a reference that node reads would be cut off).
  * - `name`: the recipe's `refs.name` when valid, else the class's wording when an identity, else "image {n}".
@@ -173,7 +179,7 @@ export function comfyRefSpec(recipe) {
     const batches = new Set(slots.map((s) => s.batch));
     const k = batches.size;
     const upsampler = new Set(((recipe && recipe.upsampler && recipe.upsampler.nodes) || []).map(String));
-    const identity = slots.length > 0 && classes.size === 1 && !readsWholeBatch(prompt, canvasId, upsampler)
+    const identity = slots.length > 0 && new Set([...classes].map((c) => ENCODERS[c].name)).size === 1 && !readsWholeBatch(prompt, canvasId, upsampler)
         && slots.every((s) => s.batch != null && s.batch === s.num - 1)
         && [...batches].every((b) => b != null && b < k)
         && pickedBatches(prompt, canvasId).every((b) => b != null && b < k);

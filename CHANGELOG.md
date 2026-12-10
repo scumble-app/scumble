@@ -10,6 +10,11 @@ the section for its version; `docs/` and the commit history hold the technical d
   beside it; the answer comes back at the crop's size. Generate new makes the picture at
   the exact size you ask for, up to 4K (Very low up to 2K), with *Background* transparent or opaque; boxes go as
   Ideogram's layout caption. Edits stay in Ideogram's 2K price class. Not run yet.
+- **Ideogram 4.6 Dev on your own ComfyUI** (0.48 or newer), two recipes from Comfy's templates: *Ideogram 4.6 Dev*
+  makes new pictures with Generate new, *Ideogram 4.6 Dev Edit* renders the crop again from an instruction with up to
+  three more pictures (named image 2 to 4 in the prompt) and puts back every pixel the edit did not change. A *Magic
+  prompt* row, on by default, lets the model's own rewriter turn your prompt into its caption. The weights are under
+  Ideogram's non-commercial licence. Not run yet.
 
 ## 0.1.63 - 2026-12-09
 

@@ -151,3 +151,13 @@ idempotency key, so the POST is never retried; a dropped answer says it may be b
 refusal. Tests: section 11 of `tools/ideogram46_test.js` (99 checks), held to the field lists of the two reference
 pages; `tools/refs_layout_test.js` reads `reference_images` as a list even with one entry (`FORM_LISTS`). This is also
 the adapter item 30 asked for; Ideogram 4 / 4.5 on it is not built (their v1 / v3 endpoints differ). Not run live.
+
+**I6, Ideogram 4.6 Dev on the user's ComfyUI (2026-12-10).** **Differs from section 1:** the pack
+`ideogram-oss/ComfyUI-Ideogram4` is Ideogram 4.0's only; 4.6 Dev runs on ComfyUI 0.48 core nodes (Comfy's docs
+tutorial `ideogram-4-6` and two templates), weights from the gated `ideogram-ai/Ideogram-4.6-dev-Comfy`. Two recipes,
+`ideogram_4_6_local` (Generate new) and `ideogram_4_6_edit_local` (instruction edit, no mask, Snapback), as in
+docs/RECIPES.md. `renderer/editor/comfyrefs.js`: `ReferenceMultiLatent` and `Ideogram46MagicPrompt` in `ENCODERS`,
+`byRank` for `images.imageN`, and the identity rule now allows several encoder classes when they name pictures alike
+(the edit wires the same pictures into both). `loras: false`. Tests: `tools/comfyrefs_test.js` (four checks),
+`tools/recipes_test.js` (detach table, text-only list), `tools/loras_test.js`. The user's ComfyUI is v0.45.2: the
+recipes need 0.48 and the four files (about 19 GB in int8), the user's step. Not run.

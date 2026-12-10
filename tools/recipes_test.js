@@ -697,6 +697,8 @@ async function main() {
             moss_image_edit_local: { pictures: 4, values: ["negative", "prompt", "seed"] },
             ming_image_local: { pictures: 1, values: ["prompt", "seed"] },
             ming_image_edit_local: { pictures: 4, values: ["prompt", "seed"] },
+            ideogram_4_6_local: { pictures: 1, values: ["prompt", "seed"] },
+            ideogram_4_6_edit_local: { pictures: 4, values: ["prompt", "seed"] },
             fibo2_edit_turbo_local: { pictures: 4, values: ["prompt", "seed"] },
             p_h3_image_local: { pictures: 8, values: ["prompt", "seed"] },
             minimax_h3_image_local: { pictures: 16, values: ["prompt", "seed"] },
@@ -1180,9 +1182,10 @@ async function main() {
             // MOSS-Image: the layout node ComfyUI's MOSSImageLayoutPrompt is, wired to the node's elements by a run that sends boxes
             const MOSS = { schema: "moss", input: "pos|text", layout: "layout" };
             const mo = all.find((r) => r.id === "moss_image_local");
-            // (Ming Image Design, item 78: a text-to-image recipe too, without boxes)
-            check("moss_image_local keeps its boxes with the layout node and edit false through list(), ming_image_local edit false; every other ComfyUI recipe edits",
-                !!mo && eq(mo.boxes, MOSS) && mo.edit === false && all.find((r) => r.id === "ming_image_local").edit === false && all.filter((r) => r.kind !== "provider" && r.id !== "moss_image_local" && r.id !== "ming_image_local").every((r) => r.edit === true),
+            // (Ming Image Design, item 78, and Ideogram 4.6 Dev, item 86: text-to-image recipes too, without boxes)
+            const TEXT_ONLY = ["moss_image_local", "ming_image_local", "ideogram_4_6_local"];
+            check("moss_image_local keeps its boxes with the layout node and edit false through list(), ming_image_local and ideogram_4_6_local edit false; every other ComfyUI recipe edits",
+                !!mo && eq(mo.boxes, MOSS) && mo.edit === false && TEXT_ONLY.slice(1).every((id) => all.find((r) => r.id === id).edit === false) && all.filter((r) => r.kind !== "provider" && !TEXT_ONLY.includes(r.id)).every((r) => r.edit === true),
                 short({ boxes: mo && mo.boxes, edit: mo && mo.edit }));
             const rawM = rawFile("moss_image_local.json");
             const withMoss = (boxes, prompt) => ({ ...JSON.parse(JSON.stringify(rawM)), kind: "comfy", boxes, ...(prompt ? { prompt } : {}) });

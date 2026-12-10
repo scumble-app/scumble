@@ -2100,6 +2100,21 @@ Ideogram's own API and a local recipe on Ideogram 4.6 Dev follow (the plan's I1-
   and 4.5's bodies as before. `tools/comfyrouter_test.js` / `.py` know the Router as this recipe's default
   (`ROUTER_DEFAULT`).
 
+**Ideogram 4.6 Dev on the user's ComfyUI** (I6): `recipes/ideogram_4_6_local.json` (`edit: false`, Generate new) and
+`recipes/ideogram_4_6_edit_local.json`, from Comfy's templates `image_ideogram_4_6_text_to_image` and
+`image_ideogram_4_6_image_edit` (ComfyUI 0.48 core nodes; node specs read from Comfy Cloud's live list, 2026-12-10).
+The crop is scaled to 2 MP on a 32 px grid (`scale0`, the Megapixels row), the other pictures to 1 MP. The prompt goes
+through `Ideogram46MagicPrompt` (Qwen3-VL-8B with the rewriter LoRA, `LoraLoader` strength_model 0) and a
+`ComfySwitchNode` (the *Magic prompt* row, `switch.switch`, on as in the templates) into `CLIPTextEncode` on the encoder
+without the LoRA; `Ideogram4Scheduler` 12 steps, mu 1.25, std 2.25, alpha 0.25, euler. New images sample an
+`EmptyFlux2LatentImage`; the edit sends the crop and up to three more pictures both to the rewriter (`images.image1..4`)
+and to `ReferenceMultiLatent` (`images.image0..3`, keep resolution, its `empty_latent` sampled), then `Ideogram46Snapback`
+(threshold 15, blur 8, feather 60, shade match) against the scaled crop; `result` is `snap:0`. `comfyrefs.js` knows both
+classes (`byRank` takes `images.imageN` without the underscore; an identity may span classes that name pictures alike),
+so `@img` tokens read "image N" and unfilled slots are trimmed on both nodes. `loras: false` (the graph has the
+rewriter's LoRA loader, as `cloud_ideogram_4`). No boxes. The weights are non-commercial (Ideogram 4.6 licence); the
+four files and their links are in `models`.
+
 ### Upscale recipes (`task: "upscale"`)
 
 An upscale recipe is a provider recipe with `"task": "upscale"` (the default task is `edit`). It runs through the

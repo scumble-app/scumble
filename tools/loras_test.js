@@ -113,6 +113,9 @@ const EXPECT = {
     "cloud_flux2_klein_9b/comfycloud.text": ["75:70", ["75:63.model"]],
     "cloud_flux2_klein_9b_multi/comfycloud": ["92:106", ["92:114.model"]],
     "cloud_ideogram_4/comfycloud": "none",   // declared false (two loaders: section 2's last check)
+    // Ideogram 4.6 Dev (item 86, I6): declared false too, its graph has the rewriter's LoRA loader already
+    "ideogram_4_6_local/prompt": "none",
+    "ideogram_4_6_edit_local/prompt": "none",
     "cloud_krea_2_turbo/comfycloud": ["30:10", ["30:15.model", "30:22.on_false"]],
     "cloud_mage_flow/comfycloud": ["12:1", ["12:6.model"]],
     "cloud_mage_flow_edit_turbo/comfycloud": ["12:1", ["12:6.model"]],
@@ -275,9 +278,11 @@ async function main() {
         for (const id of ["flux2_klein_local", "flux3_klein_local", "moss_image_local", "moss_image_edit_local", "p_h3_image_local", "minimax_h3_image_local", "qwen_image_edit_2_1_local", "qwen_image_edit_2_1_turbo_local"]) kept.push(`${id}=${JSON.stringify(byId(id).loras)}`);
         check("the seven local edit / generate recipes declare their family through list() (P-H3-Image and MOSS-Image Edit their own LoRA node as the source too)",
             eq(kept, ['flux2_klein_local={"family":"flux2_klein"}', 'flux3_klein_local={"family":"flux3"}', 'moss_image_local={"family":"moss_image"}', 'moss_image_edit_local={"model":"lora","family":"moss_image"}', 'p_h3_image_local={"model":"lora","family":"p_h3_image"}', 'minimax_h3_image_local={"family":"minimax_h3_image"}', 'qwen_image_edit_2_1_local={"family":"qwen_image_2_1"}', 'qwen_image_edit_2_1_turbo_local={"family":"qwen_image_2_1"}']), short(kept));
-        const others = listed.filter((r) => r.loras !== undefined && !/^(flux2_klein|flux3_klein|moss_image|moss_image_edit|p_h3_image|minimax_h3_image|qwen_image_edit_2_1(_turbo)?)_local$/.test(r.id)).map((r) => r.id);
+        const others = listed.filter((r) => r.loras !== undefined && !/^(flux2_klein|flux3_klein|moss_image|moss_image_edit|p_h3_image|minimax_h3_image|qwen_image_edit_2_1(_turbo)?|ideogram_4_6(_edit)?)_local$/.test(r.id)).map((r) => r.id);
         const variants = listed.flatMap((r) => Object.entries(r.providers || {}).filter(([, v]) => v.loras !== undefined).map(([p]) => `${r.id}/${p}`));
-        check("no other recipe declares loras at the top; of the variants only cloud_ideogram_4's", !others.length && eq(variants, ["cloud_ideogram_4/comfycloud"]), short({ others, variants }));
+        // Ideogram 4.6 Dev (item 86) declares false at the top: its graph loads the rewriter's LoRA already
+        const ideo46 = ["ideogram_4_6_local", "ideogram_4_6_edit_local"].every((id) => byId(id).loras === false);
+        check("no other recipe declares loras at the top (Ideogram 4.6 Dev false); of the variants only cloud_ideogram_4's", !others.length && ideo46 && eq(variants, ["cloud_ideogram_4/comfycloud"]), short({ others, variants, ideo46 }));
         const ideo = byId("cloud_ideogram_4").providers.comfycloud;
         check("cloud_ideogram_4: loras false on the variant and on its text route (which runs the same graph)", ideo.loras === false && ideo.text && ideo.text.loras === false && "none" in L.modelSource(ideo.options.graph, { loras: ideo.text.loras }, info), short({ v: ideo.loras, t: ideo.text && ideo.text.loras }));
         const bad = [
@@ -518,6 +523,7 @@ async function main() {
             "cloud_moss_image_edit/comfycloud": "moss_image", "cloud_moss_image_edit/comfycloud.text": "moss_image",
             // Ming Image: its encoder type is qwen_image in Comfy's templates; the model files and the edit encoder say Ming
             "ming_image_local/prompt": "ming_image", "ming_image_edit_local/prompt": "ming_image", "cloud_ming_image/comfycloud": "ming_image", "cloud_ming_image/comfycloud.text": "ming_image",
+            "ideogram_4_6_local/prompt": null, "ideogram_4_6_edit_local/prompt": null,
         };
         const rf = {};
         for (const r of listed) for (const [route, g, rr] of graphsOf(r, true)) rf[`${r.id}/${route}`] = L.recipeFamily(route === "prompt" ? r : { loras: rr.loras, options: { graph: g } });

@@ -263,6 +263,23 @@ async function main() {
             C.resolveMarkers("put {@ref:1} here, keep {@ref:0}", mgOrig.pictures, mgSpec.name).text === "put image 3 here, keep image 2" && mgOrig.kept === 2 && mgOrig.drops === 1 && mgOrig.pictures[1].field === "pos.images.image_2",
             short({ orig: mgOrig.pictures, kept: mgOrig.kept }));
         check("Ming Image Design Edit: the recipe's own graph was not touched", eq(MGE.prompt, rawFile("ming_image_edit_local.json").prompt));
+        // Ideogram 4.6 Dev Edit (item 86, I6): ReferenceMultiLatent's 0-based images.image0..3 and Ideogram46MagicPrompt's
+        // 1-based images.image1..4 read the same four pictures; both classes name them "image {n}", so the trace is an identity
+        const [IDE, idWarn] = shipped("ideogram_4_6_edit_local.json");
+        const idSpec = C.comfyRefSpec(IDE);
+        const idTrim = (spec) => spec.trim ? spec.trim.map((t) => `${t.node}.${t.input}@${t.batch}`).sort() : null;
+        const idWant = [...range(1, 4).map((k) => `magic.images.image${k}@${k - 1}`), ...range(1, 4).map((k) => `refs.images.image${k - 1}@${k - 1}`)].sort();
+        check("Ideogram 4.6 Dev Edit: image {n}, 4 slots, not a guess, both nodes' inputs in the trim, read without a warning",
+            idSpec.name === "image {n}" && idSpec.slots === 4 && idSpec.guess === false && eq(idTrim(idSpec), idWant) && !idWarn.length, short({ ...idSpec, trim: idTrim(idSpec), warned: idWarn }));
+        const idBare = clone(IDE);
+        delete idBare.refs;
+        check("Ideogram 4.6 Dev Edit without refs: the identity trace derives the same spec from the two classes", eq(C.comfyRefSpec(idBare), idSpec));
+        const id2 = clone(IDE.prompt), id2Removed = C.trimSlots(id2, idSpec, 2);
+        check("Ideogram 4.6 Dev Edit: trimSlots with two pictures leaves out the third and fourth of both nodes, never the crop's",
+            eq([...id2Removed].sort(), ["magic.images.image3", "magic.images.image4", "refs.images.image2", "refs.images.image3"]) && eq(id2.refs.inputs["images.image0"], ["scale0", 0]) && eq(id2.magic.inputs["images.image1"], ["scale0", 0]), short(id2Removed));
+        const mixed = clone(IDE);
+        mixed.prompt.magic.inputs["images.image2"] = ["scale2", 0];
+        check("Ideogram 4.6 Dev Edit with the two nodes wired differently is no identity", C.comfyRefSpec(mixed).trim === null, short(C.comfyRefSpec(mixed)));
 
         const before = JSON.stringify(QWEN) + JSON.stringify(KLEIN);
         C.comfyRefSpec(QWEN); C.comfyRefSpec(KLEIN);
