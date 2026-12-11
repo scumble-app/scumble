@@ -34,7 +34,7 @@
 | **Windows** | [Installer](https://github.com/scumble-app/scumble/releases/latest): `Scumble-Setup-<version>.exe` | Updates itself; not code-signed yet, so SmartScreen asks once |
 | **Windows, portable** | [Zip](https://github.com/scumble-app/scumble/releases/latest): `Scumble-<version>-portable-win-x64.zip` | No install; keeps its data in a folder beside it |
 | **Linux** (x64) | [AppImage or .deb](https://github.com/scumble-app/scumble/releases/latest) | Early builds made by CI, not run by the author yet; reports welcome |
-| **macOS** | coming soon | In the works |
+| **macOS** (Apple Silicon) | [DMG](https://github.com/scumble-app/scumble/releases/latest): `Scumble-<version>-mac-arm64.dmg` | Signed and notarized, updates itself; M1 or newer |
 
 Scumble is free and needs no account of its own. The details, and what it needs to render, are under
 [Installation](#installation).
@@ -142,7 +142,13 @@ have not been run by the author yet; reports are welcome** in the
 
 ### macOS
 
-Coming soon.
+`Scumble-<version>-mac-arm64.dmg` from the [latest release](https://github.com/scumble-app/scumble/releases/latest),
+for Macs with Apple Silicon (M1 or newer). The app is signed and notarized by Apple, so it opens after the usual
+question about an app from the internet. Open the DMG and **drag Scumble into Applications before the first start**.
+Without admin rights, make a folder `Applications` in your home folder (`~/Applications`) and drag it there instead.
+Started from Downloads or straight from the DMG, macOS keeps the app read-only and its update fails with "Cannot
+update while running on a read-only volume". From Applications it downloads its own updates and asks before it
+restarts into a new version. API keys are kept in the macOS Keychain. Shortcuts use Cmd where Windows uses Ctrl.
 
 ### What you need to render
 

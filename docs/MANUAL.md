@@ -13,7 +13,7 @@
 ## Install and first start
 
 <!-- slug: install -->
-_The Microsoft Store or the download, the SmartScreen warning, and what Scumble needs on your machine._
+_The Microsoft Store or the download, the SmartScreen warning, the Mac, and what Scumble needs on your machine._
 
 ![Scumble at first start: one empty tab, the tool column on the left, the side panel on the right, and the hint to load, paste or drop an image](https://www.denrakeiw.com/projects/scumble/manual/install.jpg "1600x946")
 
@@ -23,13 +23,15 @@ Microsoft signs the Store copy, so it installs without a warning. The installer 
 
 There is also a portable copy for Windows, Scumble-\<version\>-portable-win-x64.zip in the same release. Unpack it into a plain folder you can write to, such as C:\\Tools (not Program Files, and not a folder OneDrive syncs): the zip holds one folder, Scumble, and you start the Scumble.exe in it. The file portable.txt beside it makes Scumble keep everything it stores — settings, keys, autosave, the local files, plugins, recipes, helper models, logs — in a data folder next to it, so nothing lands in %APPDATA%\\Scumble and it runs beside an installed Scumble. The Store copy and the installer stay the recommended ways.
 
-On Linux the same release carries an AppImage and a .deb. Fair warning: they are built by CI and have not been run by me, because I have no Linux machine here. If you try one, tell me what breaks. A macOS build is coming soon.
+On Linux the same release carries an AppImage and a .deb. Fair warning: they are built by CI and have not been run by me, because I have no Linux machine here. If you try one, tell me what breaks.
+
+On a Mac with Apple Silicon (M1 or newer) the release carries Scumble-\<version\>-mac-arm64.dmg. Apple has checked and notarized it, so macOS asks only the usual question about an app from the internet. Open the DMG and drag Scumble into Applications before you start it the first time. Without admin rights, make a folder named Applications in your home folder and drag it there. Started from Downloads or from the DMG itself, macOS keeps the app read-only, and its updates fail with "Cannot update while running on a read-only volume". Your API keys go into the macOS Keychain, and the shortcuts in this manual use Cmd where it says Ctrl.
 
 The app alone can do a great deal — open, paint, select, layer, filter, save, export — but it generates nothing until it has somewhere to render. That is the next chapter.
 
 ### Steps
 
-1. **Get it.** On Windows: Scumble in the Microsoft Store, or `winget install scumble`; or Scumble-Setup-\<version\>.exe from the latest release on GitHub. On Linux: the .AppImage (chmod +x, start it) or the .deb.
+1. **Get it.** On Windows: Scumble in the Microsoft Store, or `winget install scumble`; or Scumble-Setup-\<version\>.exe from the latest release on GitHub. On a Mac: the .dmg, Scumble dragged into Applications. On Linux: the .AppImage (chmod +x, start it) or the .deb.
 2. **Run it.** The Store installs it by itself. The installer from GitHub: More info, then Run anyway, when SmartScreen asks. Either way the app installs per user, no admin rights needed.
 3. **Start it.** First start opens an empty tab. Nothing is configured yet and nothing has to be.
 

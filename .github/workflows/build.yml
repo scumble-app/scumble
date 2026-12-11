@@ -335,13 +335,13 @@ jobs:
           if-no-files-found: error
 
   # the draft's body once more, now with each file's size in its "Get Scumble" table (tools/release_notes.py
-  # --assets reads them from the release); only after both builds uploaded their files, only for a draft, and only
+  # --assets reads them from the release); only after the builds uploaded their files (a failed Mac build leaves its size a dash), only for a draft, and only
   # while the body is still the one the draft job wrote (one edited by hand, or given sizes by an earlier run, is left
   # alone; docs/RELEASING.md says how to redo it). It never fails the release: every failure ends the step with a
   # warning, and the job may fail on its own (continue-on-error).
   sizes:
-    needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, mac]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:

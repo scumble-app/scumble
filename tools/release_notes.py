@@ -5,8 +5,9 @@
     python tools/release_notes.py v0.1.3 --assets    # the block with each file's size, read from the release
 
 The block on top is a heading "### Get Scumble", a table of the ways to get this version (the Microsoft Store and
-winget, the Windows installer, the portable zip, the Linux AppImage and .deb, each with its direct link), one line
-saying that latest.yml, latest-linux.yml and the .blockmap are for the app's updater, and a horizontal rule. It is a
+winget, the Windows installer, the portable zip, the Mac .dmg, the Linux AppImage and .deb, each with its direct
+link), one line saying that latest.yml, latest-linux.yml, latest-mac.yml, the Mac .zip and the .blockmap are for the
+app's updater, and a horizontal rule. It is a
 table and never a bulleted list: the app's update question takes every top-level bullet's bold lead of the release
 body as a change (electron/main/updater.js releaseHeadlines), and the app drops this block, from its heading to the
 rule after it, before it shows the notes (updater.js withoutDownloads). The block is not part of CHANGELOG.md.
@@ -101,6 +102,7 @@ def files(version):
         "zip": f"Scumble-{version}-portable-win-x64.zip",
         "appimage": f"scumble-{version}.AppImage",
         "deb": f"scumble-{version}.deb",
+        "dmg": f"Scumble-{version}-mac-arm64.dmg",
         "mcpb": f"scumble-{version}.mcpb",
     }
 
@@ -149,6 +151,9 @@ def block(version, sizes=None):
         ("**Windows portable**", f"[{f['zip']}]({base}{f['zip']})", f["zip"],
          "No install: unpack and start `Scumble.exe`; keeps its data in a folder beside it and does not update "
          "itself."),
+        ("**macOS** (Apple Silicon)", f"[{f['dmg']}]({base}{f['dmg']})", f["dmg"],
+         "Signed and notarized, updates itself; M1 or newer. Drag it to Applications (or `~/Applications` without "
+         "admin rights) before the first start: run from Downloads, macOS keeps it read-only and the update fails."),
         ("**Linux AppImage**", f"[{f['appimage']}]({base}{f['appimage']})", f["appimage"], early),
         ("**Linux .deb**", f"[{f['deb']}]({base}{f['deb']})", f["deb"], early),
         ("**Claude Desktop extension**", f"[{f['mcpb']}]({base}{f['mcpb']})", f["mcpb"],
@@ -164,8 +169,8 @@ def block(version, sizes=None):
                 for name, link, asset, note in rows]
     out += [
         "",
-        "The other files of this release (`latest.yml`, `latest-linux.yml` and the `.blockmap`) are for the app's "
-        "updater; you do not need to download them.",
+        "The other files of this release (`latest.yml`, `latest-linux.yml`, `latest-mac.yml`, the Mac `.zip` and the "
+        "`.blockmap`) are for the app's updater; you do not need to download them.",
         "",
         "---",
         "",
