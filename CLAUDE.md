@@ -193,9 +193,10 @@ written down anywhere.
   **The Mac update test passed** (2026-12-11, the user on the company MacBook: the 0.1.63 preview updated to 0.1.64).
   First it failed with "Cannot update while running on a read-only volume": the app ran from Downloads, so macOS ran a
   translocated read-only copy; the user has no admin rights for /Applications, so it went to `~/Applications` (made by
-  hand, moved in Finder), and from there the update ran. Item 88 is the fix. The public texts still say "coming soon"
-  (README 37 / 145, `docs/MANUAL.md` 26, `gh-pages` footer, the website's `content.ts`, `scumble-seo.ts`, `scumble.ts`
-  platform row); changing them, and a Mac row in `tools/release_notes.py`, only on the user's word.
+  hand, moved in Finder), and from there the update ran. Item 88 is the fix. **macOS is public since 2026-12-11** (the
+  user: "wir haben ja jetzt macos release"): the Mac row in `tools/release_notes.py` (and v0.1.64's body), the `sizes`
+  job waits for the `mac` job, README, `docs/MANUAL.md` (install chapter), `gh-pages` `95b14dcc`, the website
+  (`Portfolio_vercel` `293c928`: the hub's macOS card, the FAQ, the facts, JSON-LD, `content.ts`; Vercel success).
 
 **Open: the user's step or word**
 - **The Store update for 0.1.64 was submitted by the user on 2026-12-11** ("store update ist erledigt"; Partner Center
@@ -638,7 +639,7 @@ planning it. A new item gets its number and a few lines here; its research goes 
   which needs write access to /Applications; without admin rights offer `~/Applications` or explain the drag), and turn
   the updater's read-only error into a plain sentence with the way out. Not built.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
-  releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
+  releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
 
 **Shipped** (the release in brackets; what stayed open of an item is in the list above)
