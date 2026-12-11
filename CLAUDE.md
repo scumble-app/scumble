@@ -83,7 +83,7 @@ code.
   chain, the post's shape, and the Vercel trap (commit the website with its own identity, never the `DenRakEiw`
   noreply address of this repo, and no `Co-Authored-By` trailer: a second author blocks a Hobby deploy).
 
-## Where things stand (2026-12-11: 0.1.64 released; the Store update and the MCP Registry open)
+## Where things stand (2026-12-11: 0.1.64 released, on the MCP Registry; the Store update open)
 
 The hand-overs of 2026-10-13 to 2026-11-19 (0.1.47 to 0.1.58) are in `docs/HISTORY.md`, verbatim, under "Where things
 stand, 2026-10-13 to 2026-11-19" (moved on 2026-11-19; the user: "kannst du nochmal die claude.md aufräumen"). Read a
@@ -185,7 +185,8 @@ written down anywhere.
   and `latest-mac.yml` beside Windows and Linux, published as they came. Exe gates `rel64-exe` (53 gates, both
   backends): three listed flakes, green serially (`docs/TESTING.md` 2026-12-10). The post `v0-1-64` is live
   (`Portfolio_vercel` `74806bf`, Vercel success, manual synced, hub 0.1.64), issue #18 closed with a note naming
-  0.1.64, `server.json` set to 0.1.64 and validated (**the publish is open**: the registry token expired, 401). No
+  0.1.64, the MCP Registry has 0.1.64 as latest (published 2026-12-11 after a new device login; 0.1.62 and 0.1.63
+  were never published there). No
   node build: the Mac merge changed shipped editor files (`inpaint_platform.js`, the keys in `inpaint_ed_pointer.js`
   and others), so the node's next build takes them; a node build only on the user's word. Built:
   `dist/Scumble-0.1.64.msix`, `dist/store-listing/whats-new-0.1.64.txt` (the user's upload).
@@ -194,10 +195,6 @@ written down anywhere.
 - **The Store update for 0.1.64:** `dist/Scumble-0.1.64.msix` with `dist/store-listing/whats-new-0.1.64.txt` (the
   user's upload; it replaces the never uploaded 0.1.58 to 0.1.63 packages), and in Partner Center the MIT texts: the
   Copyright field, the description and the runFullTrust text (`docs/STORE_LISTING.md`).
-- **The MCP Registry for 0.1.64:** `server.json` is set and validated (0.1.62 and 0.1.63 were never published there;
-  the registry's latest is 0.1.61); the stored token expired (401 on 2026-12-11):
-  `mcp-publisher login github` (the user's code), then `mcp-publisher publish` from the repo root (the CLI in session
-  `2d41a0a1`'s scratchpad `mcppub/`).
 - **The live node folder** to `6371e0c` (a fast-forward from `f7f278f`; it reloads the node in the running ComfyUI).
 - **Node 0.4.2** (`ming_caption`, item 78): `dist/node_ming` `029744d`, unpushed; its push publishes to the Comfy
   Registry (the `pyproject.toml` bump), so only on the user's word, best with the next app release.
@@ -613,6 +610,22 @@ planning it. A new item gets its number and a few lines here; its research goes 
   weights are gated and non-commercial). Edits stay in the 2K class (the plan's default; 4K edits on the user's word).
   `tools/ideogram46_test.js` (the `recipes` gate). As built in the plan's §5. Close #18 with the release.
   `tools/manual_test.js` green again (`a9b110b6`: the Mac menu's `Cmd+,` read as `Ctrl+,`).
+- 87: **the board** (the user, 2026-12-11, a brainstorm: an endless black board to arrange images, mark several, use
+  them as references for new images and iterate; "send to scumble" for deep edits). **Decided:** integrated, not a
+  second app ("scumble ist das main tool das board second / feature"): a window of Scumble, JavaScript / Electron, Rust
+  only as wasm kernels (thumbnails, packing); a separate Rust app was weighed and dropped. The window **frameless and
+  freely resizable**, always on top optional; a slow cold start is acceptable (no lazy editor needed). Wanted: batch
+  runs (N images at once), several images with different prompts, **agentic prompting** (a chat field in the board:
+  "erstelle 8 images unterschiedliche posen" -> the assistant writes the prompts, shows the plan and the cost, runs
+  them), and **a fresher UI / UX concept** than the editor's. Sketched in chat (not a plan yet): a floating prompt dock
+  (reference chips, Prompt / Agent switch, model, count), a context pill over the selection, each batch as a frame
+  with stars and "keep stars", a hover card with each picture's origin (prompt, model, seed, parents), Send to Scumble
+  with a version stack back on the board, `board_*` MCP commands. To check at the plan: local ComfyUI recipes go
+  through the canvas node (`queueGenerate`), so a board run likely needs a hidden temporary document per run; item 60
+  (variants) may fold into the board. Open questions: own iteration or also client moodboards (sharing, export);
+  video on the board; item 60 folded in or kept apart. **Next:** the plan `docs/PLAN_BOARD.md` in a Fable session
+  (the user's rule: plans with Fable, builds with Opus), starting with a B0 spike (500 images, memory and fps). In public
+  texts describe what it does, never another product's name.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
