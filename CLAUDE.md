@@ -190,6 +190,12 @@ written down anywhere.
   node build: the Mac merge changed shipped editor files (`inpaint_platform.js`, the keys in `inpaint_ed_pointer.js`
   and others), so the node's next build takes them; a node build only on the user's word. Built:
   `dist/Scumble-0.1.64.msix`, `dist/store-listing/whats-new-0.1.64.txt` (the user's upload).
+  **The Mac update test passed** (2026-12-11, the user on the company MacBook: the 0.1.63 preview updated to 0.1.64).
+  First it failed with "Cannot update while running on a read-only volume": the app ran from Downloads, so macOS ran a
+  translocated read-only copy; the user has no admin rights for /Applications, so it went to `~/Applications` (made by
+  hand, moved in Finder), and from there the update ran. Item 88 is the fix. The public texts still say "coming soon"
+  (README 37 / 145, `docs/MANUAL.md` 26, `gh-pages` footer, the website's `content.ts`, `scumble-seo.ts`, `scumble.ts`
+  platform row); changing them, and a Mac row in `tools/release_notes.py`, only on the user's word.
 
 **Open: the user's step or word**
 - **The Store update for 0.1.64 was submitted by the user on 2026-12-11** ("store update ist erledigt"; Partner Center
@@ -626,6 +632,11 @@ planning it. A new item gets its number and a few lines here; its research goes 
   video on the board; item 60 folded in or kept apart. **Next:** the plan `docs/PLAN_BOARD.md` in a Fable session
   (the user's rule: plans with Fable, builds with Opus), starting with a B0 spike (500 images, memory and fps). In public
   texts describe what it does, never another product's name.
+- 88: the Mac app outside /Applications (the user's update test, 2026-12-11): from Downloads macOS runs a translocated
+  read-only copy and electron-updater fails with "Cannot update while running on a read-only volume". To build: at start
+  on macOS, when `app.isInApplicationsFolder()` is false, offer once to move it (`app.moveToApplicationsFolder()`,
+  which needs write access to /Applications; without admin rights offer `~/Applications` or explain the drag), and turn
+  the updater's read-only error into a plain sentence with the way out. Not built.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; the public texts say "coming soon"). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
