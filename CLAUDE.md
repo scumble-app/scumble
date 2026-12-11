@@ -83,7 +83,7 @@ code.
   chain, the post's shape, and the Vercel trap (commit the website with its own identity, never the `DenRakEiw`
   noreply address of this repo, and no `Co-Authored-By` trailer: a second author blocks a Hobby deploy).
 
-## Where things stand (2026-12-11: 0.1.64 released, on the MCP Registry; the Store update open)
+## Where things stand (2026-12-11: 0.1.64 released, on the MCP Registry, submitted to the Store)
 
 The hand-overs of 2026-10-13 to 2026-11-19 (0.1.47 to 0.1.58) are in `docs/HISTORY.md`, verbatim, under "Where things
 stand, 2026-10-13 to 2026-11-19" (moved on 2026-11-19; the user: "kannst du nochmal die claude.md aufräumen"). Read a
@@ -192,9 +192,9 @@ written down anywhere.
   `dist/Scumble-0.1.64.msix`, `dist/store-listing/whats-new-0.1.64.txt` (the user's upload).
 
 **Open: the user's step or word**
-- **The Store update for 0.1.64:** `dist/Scumble-0.1.64.msix` with `dist/store-listing/whats-new-0.1.64.txt` (the
-  user's upload; it replaces the never uploaded 0.1.58 to 0.1.63 packages), and in Partner Center the MIT texts: the
-  Copyright field, the description and the runFullTrust text (`docs/STORE_LISTING.md`).
+- **The Store update for 0.1.64 was submitted by the user on 2026-12-11** ("store update ist erledigt"; Partner Center
+  is blocked for Claude in Chrome by the extension's site permissions). Certification takes hours to about three
+  working days; until then the Store's live version stays 0.1.57.
 - **The live node folder** to `6371e0c` (a fast-forward from `f7f278f`; it reloads the node in the running ComfyUI).
 - **Node 0.4.2** (`ming_caption`, item 78): `dist/node_ming` `029744d`, unpushed; its push publishes to the Comfy
   Registry (the `pyproject.toml` bump), so only on the user's word, best with the next app release.
