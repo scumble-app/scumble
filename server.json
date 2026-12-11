@@ -3,7 +3,7 @@
   "name": "io.github.DenRakEiw/scumble",
   "title": "Scumble",
   "description": "Agents drive a layered AI inpainting editor: select by text, inpaint, mask, layers, PSD/ORA export.",
-  "version": "0.1.63",
+  "version": "0.1.64",
   "websiteUrl": "https://github.com/scumble-app/scumble/blob/main/docs/MCP.md",
   "repository": {
     "url": "https://github.com/scumble-app/scumble",
@@ -21,8 +21,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/scumble-app/scumble/releases/download/v0.1.63/scumble-0.1.63.mcpb",
-      "fileSha256": "0d7408147de44ae6f4fdac9c6d8f59d2521794cc9427e98733fcf8f304a6be2b",
+      "identifier": "https://github.com/scumble-app/scumble/releases/download/v0.1.64/scumble-0.1.64.mcpb",
+      "fileSha256": "86732f3b8e9b559aa4f0758a7187b10fd691b25761decbcb5e3461a1b82facac",
       "transport": {
         "type": "stdio"
       }
