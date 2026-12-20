@@ -69,6 +69,8 @@ const PROVIDERS = {
     oxen: require("./oxen"),
     magnific: require("./magnific"),
     ideogram: require("./ideogram"),
+    pixeldojo: require("./pixel").pixeldojo,
+    pixelrouter: require("./pixel").pixelrouter,
     compatimage: require("./compatimage"),   // any OpenAI-compatible image endpoint (issue #16); its Base URL in Settings
     comfyrouter: require("./comfyrouter"),   // no key row: the Comfy Cloud key (keyName)
     comfypartner: require("./comfypartner"), // no key row either: HY Image 3.5 through Comfy's Partner Node proxy

@@ -1,0 +1,28 @@
+{
+  "id": "p_image",
+  "kind": "provider",
+  "name": "P-Image",
+  "family": "Pruna",
+  "description": "Generate a new image from text with your PixelDojo or PixelRouter key. The provider chooses the output dimensions at the closest supported aspect ratio. No edits or reference layers.",
+  "default": "pixeldojo",
+  "providers": {
+    "pixeldojo": {
+      "model": "p-image",
+      "edit": false,
+      "text": {
+        "sizes": [1024],
+        "aspects": ["1:1", "16:9", "9:16"],
+        "note": "Uses PixelDojo credits at the current P-Image rate."
+      }
+    },
+    "pixelrouter": {
+      "model": "pruna/p-image",
+      "edit": false,
+      "text": {
+        "sizes": [1024],
+        "aspects": ["1:1", "16:9", "9:16"],
+        "note": "Up to US$0.25 per live image. A PixelRouter test key returns sample media."
+      }
+    }
+  }
+}
