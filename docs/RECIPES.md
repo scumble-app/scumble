@@ -4294,6 +4294,12 @@ a new image), and `options.label` is the model's name in the words:
 - *Z-Image Turbo* and *Z-Image [base]*, variant `civitai`: `sdcpp` / `zImage` / `turbo` (Steps 9, CFG 1) or `base`
   (Steps 20, CFG 4), createImage only (`edit: false`), 64-2048 on 16 px; `text_refs: false` declares the drop of the
   reference layers.
+- *SDXL (hosted)* (`recipes/sdxl.json`, Civitai alone, C5): `sdcpp` / `sdxl` (no `model` field: the checkpoint is
+  an AIR in `checkpointModel`, the Checkpoint row, default Civitai's `urn:air:sdxl:checkpoint:civitai:101055@128078`);
+  Generate is `createVariant` (`options.edit_op`) of the crop alone in `image` at its size, the 1.5 MP class
+  (`limits.pixels` 1572864) on 16 px, with Strength (0.7; `variant_only` keeps it off a new image); Generate new is
+  createImage; Sampler and Schedule rows hold sdcpp's enums. A Checkpoint that is no AIR, or a link, is refused before
+  anything is sent (C6 resolves civitai.com links).
 Steps and CFG are Settings rows on each; the negative prompt goes as `negativePrompt`.
 
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit

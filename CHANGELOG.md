@@ -21,6 +21,9 @@ the section for its version; `docs/` and the commit history hold the technical d
   (no mask: the stitch keeps your selection), new images from the prompt (Qwen Image) or from reference pictures, Steps
   and CFG. **Z-Image Turbo and Z-Image [base] on Civitai** for Generate new. Paid in Buzz like FLUX.2 [klein] there.
   Not run yet.
+- **SDXL (hosted) on Civitai**, a new recipe: any SDXL checkpoint from civitai.com by its AIR (the Checkpoint row),
+  Generate as an image-to-image of the crop at the Strength you set, Generate new from the prompt, Sampler and
+  Schedule. Not run yet.
 
 ## 0.1.65 - 2026-12-18
 

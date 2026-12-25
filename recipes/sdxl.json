@@ -1,0 +1,152 @@
+{
+  "id": "sdxl",
+  "kind": "provider",
+  "name": "SDXL (hosted)",
+  "family": "SDXL",
+  "description": "Stable Diffusion XL hosted on Civitai, with any SDXL checkpoint from civitai.com by its AIR: Generate varies the crop (an image-to-image at the Strength you set; no mask, the stitch keeps the selection), Generate new makes a picture from the prompt. Civitai only; written from Civitai's documentation, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64,
+    "pixels": 1572864
+  },
+  "providers": {
+    "civitai": {
+      "model": "sdxl",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64,
+        "pixels": 1572864
+      },
+      "options": {
+        "engine": "sdcpp",
+        "ecosystem": "sdxl",
+        "label": "SDXL",
+        "edit_op": "createVariant",
+        "text_refs": false,
+        "air_fields": [
+          "checkpointModel"
+        ],
+        "air_example": "urn:air:sdxl:checkpoint:civitai:101055@128078",
+        "max_images": 1,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "variant_only": [
+          "strength"
+        ]
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "checkpointModel",
+          "label": "Checkpoint",
+          "spec": [
+            "STRING",
+            {
+              "default": "urn:air:sdxl:checkpoint:civitai:101055@128078"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "strength",
+          "label": "Strength",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 0.7,
+              "min": 0.05,
+              "max": 1,
+              "step": 0.05
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 60
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 7,
+              "min": 1,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "key": "sampleMethod",
+          "label": "Sampler",
+          "spec": [
+            [
+              "euler",
+              "euler_a",
+              "heun",
+              "dpm2",
+              "dpm++2s_a",
+              "dpm++2m",
+              "dpm++2mv2",
+              "ipndm",
+              "ipndm_v",
+              "ddim_trailing",
+              "lcm",
+              "res_multistep",
+              "res_2s",
+              "tcd",
+              "er_sde"
+            ],
+            {
+              "default": "euler"
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "key": "schedule",
+          "label": "Schedule",
+          "spec": [
+            [
+              "discrete",
+              "karras",
+              "exponential",
+              "simple",
+              "ays",
+              "bong_tangent",
+              "gits",
+              "sgm_uniform",
+              "smoothstep",
+              "kl_optimal",
+              "lcm"
+            ],
+            {
+              "default": "discrete"
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz (blue, green or yellow; Scumble asks for safe-for-work results only, so a result Civitai rates as mature is withheld). Written from Civitai's documentation and OpenAPI file (2026-12-25); not run against the live API yet. Generate is an image-to-image of the crop alone at the Strength row's value (0.7: much of the crop changes; lower keeps more), at the crop's size in SDXL's own scale (about 1.5 megapixels, 64 to 2048 pixels a side on a 16 px grid); reference layers are left out and there is no mask input, so the stitch keeps the selection. Generate new makes a picture from the prompt at the asked size. The Checkpoint row takes a model's AIR from its page at civitai.com (urn:air:sdxl:checkpoint:civitai:<model>@<version>); the default is Civitai's own SDXL base checkpoint. The negative prompt is sent. About 8 Buzz a picture at 1024 x 1024 and 20 steps (Civitai's formula: 8 x pixels / 1024² x Steps / 20).",
+      "text": {}
+    }
+  }
+}

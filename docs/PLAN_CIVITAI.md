@@ -445,3 +445,18 @@ What differs from the plan:
   whether Civitai keeps the crop's size.
 - No Negative prompt row: the editor's negative prompt already goes with every Civitai run.
 - LoRA rows wait for C6, as planned.
+
+**C5 built 2026-12-25** (not run live):
+- `recipes/sdxl.json` *SDXL (hosted)*, Civitai alone: Generate = `createVariant` of the crop (`image`, at the crop's
+  size, `limits.pixels` 1572864 as Q9's default), Strength 0.7; Generate new = createImage; rows Checkpoint (an AIR,
+  default the schema's `urn:air:sdxl:checkpoint:civitai:101055@128078`), Strength, Steps 20, CFG 7, Sampler (euler)
+  and Schedule (discrete), the schema's defaults.
+- `civitai.js`: `options.edit_op: "createVariant"`, `variant_only` (Strength off a new image), `air_fields` (an AIR
+  checked against the schema's pattern, a link refused), no `model` field when the recipe names none; `layout`
+  declares the references dropped for a variant.
+- The schema excerpt holds the SDXL inputs. `tools/civitai_test.js` section 12 (11 checks, 139 in all); five mutations,
+  all caught.
+
+What differs from the plan:
+- The docs' default checkpoint carries `+92696`; the OpenAPI file's default has none, and the recipe takes the file's.
+- A Schedule row beside the Sampler row (sdcpp's SDXL default schedule is `discrete`, not Qwen's `simple`).

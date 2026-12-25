@@ -518,6 +518,38 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("the recipes load: Qwen 2511 named in the recipes folder, both Z-Image recipes list civitai", fs.existsSync(path.join(ROOT, "recipes", "qwen_image_edit_2511.json")) && !!ZT && !!ZB && /TEXT_PROVIDERS = new Set\(\[[^\]]*"civitai"/.test(idx));
     });
 
+    await section("12. SDXL (hosted): a variant of the crop, a new image, the Checkpoint by its AIR (C5)", async () => {
+        const SR = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "sdxl.json"), "utf8"));
+        const X = SR.providers.civitai;
+        const sv = merged("SdxlVariantImageGenInput").props, sc = merged("SdxlCreateImageGenInput").props;
+        const sreq = (extra = {}) => ereq({ model: X.model, options: X.options, params: defaults(X.settings), image: png(1152, 896, 1), width: 1152, height: 896, ...extra });
+        const streq = (extra = {}) => treq({ model: X.model, options: X.options, params: defaults(X.settings), ...extra });
+        const rows = Object.fromEntries(X.settings.map((r) => [r.key, r]));
+        check("the recipe: Civitai alone and its default, sdcpp / sdxl, the 1.5 MP class on a 16 px grid",
+            SR.default === "civitai" && eq(Object.keys(SR.providers), ["civitai"]) && X.options.engine === "sdcpp" && X.options.ecosystem === "sdxl" && X.limits.pixels === 1572864 && X.options.step === 16 && X.options.min === sv.width.minimum && X.options.max === sv.width.maximum);
+        check("... every row a field of the variant input; Strength, Steps and CFG inside the schema; the Sampler and Schedule lists the schema's enums",
+            X.settings.every((r) => r.key in sv) && rows.strength.spec[1].default === deref(sv.strength).default && rows.strength.spec[1].max <= sv.strength.maximum && rows.steps.spec[1].max <= deref(sv.steps).maximum && rows.cfgScale.spec[1].max <= deref(sv.cfgScale).maximum
+            && rows.sampleMethod.spec[0].every((m) => S.SdCppSampleMethod.enum.includes(m)) && rows.sampleMethod.spec[0].length === S.SdCppSampleMethod.enum.length && rows.schedule.spec[0].every((m) => S.SdCppSchedule.enum.includes(m)) && rows.schedule.spec[1].default === sv.schedule.default && rows.sampleMethod.spec[1].default === sv.sampleMethod.default, short(X.settings.map((r) => [r.key, r.spec[1]])));
+        check("... the Checkpoint's default is the schema's and an AIR", rows.checkpointModel.spec[1].default === sv.checkpointModel.default && new RegExp(sv.checkpointModel.pattern.replace(/\?<\w+>/g, "")).test(rows.checkpointModel.spec[1].default));
+        let x = await run(sreq({ negative: "lowres" }));
+        check("Generate: createVariant of the crop alone (image, not images) at its size, Strength 0.7, the Checkpoint, only SdxlVariantImageGenInput fields",
+            !x.err && x.input.operation === "createVariant" && same(x.input.image, png(1152, 896, 1)) && !("images" in x.input) && x.input.width === 1152 && x.input.height === 896 && x.input.strength === 0.7 && x.input.checkpointModel === rows.checkpointModel.spec[1].default && x.input.negativePrompt === "lowres" && !("version" in x.input) && !problems(x.input, "SdxlVariantImageGenInput").length,
+            x.err || short(problems(x.input, "SdxlVariantImageGenInput")));
+        const lay = civitai.layout(sreq({ references: [REF[0]] }));
+        check("... reference layers are declared dropped (the variant takes the crop alone)", /SDXL varies the crop alone: reference images are left out/.test(lay.drops || "") && lay.pictures.length === 1 && lay.pictures[0].field === "steps[0].input.image", short(lay));
+        x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "urn:air:pony:checkpoint:civitai:257749@290640" } }));
+        check("another checkpoint's AIR goes as given", !x.err && x.input.checkpointModel === "urn:air:pony:checkpoint:civitai:257749@290640", x.err);
+        x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "https://civitai.com/models/101055" } }));
+        check("a civitai.com link (C6 resolves those) or any other text is refused in plain words, nothing sent", x.err && /the Checkpoint row takes an AIR such as urn:air:sdxl:checkpoint:civitai:101055@128078/.test(x.err) && !x.quotes.length && !x.posts.length, x.err);
+        x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "  " } }));
+        check("an empty Checkpoint row sends none (Civitai's default)", !x.err && !("checkpointModel" in x.input), x.err);
+        x = await run(streq({ width: 1216, height: 832, references: [REF[0]] }));
+        check("Generate new: createImage at the asked size, no picture even with references shown, no Strength, only SdxlCreateImageGenInput fields",
+            !x.err && x.input.operation === "createImage" && x.input.width === 1216 && x.input.height === 832 && !("image" in x.input) && !("images" in x.input) && !("strength" in x.input) && !("model" in x.input) && !problems(x.input, "SdxlCreateImageGenInput").length,
+            x.err || short(problems(x.input, "SdxlCreateImageGenInput")));
+        check("... the info names SDXL without a model", x.out && x.out.info.model === "sdxl", short(x.out && x.out.info));
+    });
+
     const failed = results.filter((x) => !x).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");

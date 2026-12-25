@@ -47,6 +47,8 @@ const WAIT_MS = 15 * 60 * 1000;
 const POLL_MS = [2000, 5000, 10000, 15000];   // the docs' cadence, then every 30 s
 const POLL_LATER_MS = 30000;
 const TERMINAL = new Set(["succeeded", "failed", "expired", "canceled"]);
+// Civitai's AIR, a model's address (the OpenAPI file's pattern without its group names)
+const AIR = /^(?:urn:)?(?:air:)?(?:[a-zA-Z0-9_\-/]+:)?(?:[a-zA-Z0-9_\-/]+:)?[a-zA-Z0-9_\-/]+:[a-zA-Z0-9_\-/.]+(?:@[a-zA-Z0-9_\-/.=,%+:]+)?(?:\.[a-zA-Z0-9_-]+)?$/;
 // words in a failure that name Civitai's moderation: such a run is never sent again
 const BLOCKED = /\bblock|moderat|prohibit|policy|not allowed|violat/i;
 const BUY_URL = "https://civitai.com/purchase/buzz";
@@ -127,7 +129,8 @@ function inputFor(req, ctx, info) {
     const input = { engine: String(o.engine || "") };
     // sdcpp's models name their family (`ecosystem`: qwen, zImage, sdxl) beside the model (C4)
     if (o.ecosystem) input.ecosystem = String(o.ecosystem);
-    input.model = String(o.model || "");
+    // SDXL names its checkpoint by AIR and has no `model` field
+    if (o.model) input.model = String(o.model);
     // a model's release: Qwen 20B edits on 2511 (`version`), makes a new image on `text_version` (latest)
     const versionOf = (edit) => (edit ? o.version : (o.text_version || o.version));
     // an edit whose size the engine takes from its first picture (Qwen: width and height are read-only on editImage)
@@ -165,10 +168,18 @@ function inputFor(req, ctx, info) {
         // the stitch sends the crop on the variant's grid (limits); one off it is refused here rather than by Civitai
         const [lo, hi, st] = [+o.min > 0 ? +o.min : 512, +o.max > 0 ? +o.max : 2048, +o.step > 0 ? +o.step : 16];
         if (size.some((v) => v < lo || v > hi || v % st)) throw new Error(`${who} takes ${lo} to ${hi} pixels a side in steps of ${st}; the crop is ${size[0]} × ${size[1]}. Nothing was sent.`);
-        input.operation = "editImage";
-        if (sizeOnEdit) { input.width = size[0]; input.height = size[1]; }
-        if (versionOf(true)) input.version = String(versionOf(true));
-        input.images = [pic(req.image, "crop"), ...(req.references || []).map((b, i) => pic(b, `reference picture ${i + 1}`))];
+        if (o.edit_op === "createVariant") {
+            // SDXL (C5): an img2img of the crop alone at the Strength row's value, at the crop's size
+            input.operation = "createVariant";
+            input.width = size[0];
+            input.height = size[1];
+            input.image = pic(req.image, "crop");
+        } else {
+            input.operation = "editImage";
+            if (sizeOnEdit) { input.width = size[0]; input.height = size[1]; }
+            if (versionOf(true)) input.version = String(versionOf(true));
+            input.images = [pic(req.image, "crop"), ...(req.references || []).map((b, i) => pic(b, `reference picture ${i + 1}`))];
+        }
     }
     input.prompt = prompt;
     if (req.negative && String(req.negative).trim()) input.negativePrompt = String(req.negative);
@@ -176,6 +187,17 @@ function inputFor(req, ctx, info) {
     if (req.seed != null && req.seed !== "" && !p.random_seed) input.seed = Number(req.seed) >>> 0;
     for (const [k, v] of Object.entries(p)) {
         if (k === "random_seed" || v === "" || v == null) continue;
+        // a row only the variant of the crop takes (SDXL's Strength): not on a new image
+        if ((o.variant_only || []).includes(k) && input.operation !== "createVariant") continue;
+        // a model given by its AIR (SDXL's Checkpoint row, C5): one Civitai would refuse is refused here, nothing sent
+        if ((o.air_fields || []).includes(k)) {
+            const air = String(v).trim();
+            if (!air) continue;
+            // a link (https://civitai.com/models/...) fits the pattern's letters too: C6 resolves those, here it is none
+            if (!AIR.test(air) || /:\/\//.test(air)) throw new Error(`${who}: the ${k === "checkpointModel" ? "Checkpoint" : k} row takes an AIR such as ${o.air_example || "urn:air:sdxl:checkpoint:civitai:101055@128078"} (the "AIR" on the model's page at civitai.com); "${air.slice(0, 80)}" is none. Nothing was sent.`);
+            input[k] = air;
+            continue;
+        }
         input[k] = v;
     }
     input.quantity = 1;
@@ -195,9 +217,10 @@ function workflowOf(input, externalId) {
     };
 }
 
-/** An edit's pictures: the crop first, then the references, all in `images` (refs.js layoutOf). */
+/** An edit's pictures: the crop first, then the references, all in `images` (refs.js layoutOf); SDXL's variant the crop alone. */
 function layout(req) {
     const o = req.options || {};
+    if (o.edit_op === "createVariant") return layoutOf({ seq: [["crop", "steps[0].input.image"]], drops: `Civitai's ${o.label || o.model || "model"} varies the crop alone: reference images are left out` });
     const F = "steps[0].input.images";
     return layoutOf({ seq: [["crop", `${F}[0]`], ...refRoles(req).map(([role, i]) => [role, `${F}[${i + 1}]`, i])], max: +o.max_images > 0 ? +o.max_images : null });
 }
@@ -445,7 +468,7 @@ module.exports = {
     _estimateOf: estimateOf,
     async edit(req, ctx) {
         const o = req.options || {};
-        if (!o.engine || !o.model) throw new Error("This Civitai recipe names no engine and model (options.engine, options.model).");
+        if (!o.engine || !(o.model || o.ecosystem)) throw new Error("This Civitai recipe names no engine and model (options.engine, options.model or options.ecosystem).");
         const who = whoOf(req);
         const sent = {};
         const input = inputFor(req, ctx, sent);
@@ -558,6 +581,6 @@ module.exports = {
         }
         const cost = wf.cost && wf.cost.total != null && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
         const notes = [cost != null ? `Civitai charged ${cost} Buzz.` : sent.estimate != null ? `Civitai estimated about ${sent.estimate} Buzz.` : ""].filter(Boolean);
-        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.ecosystem || o.engine}/${o.model}${input.modelVersion ? " " + input.modelVersion : ""}${input.version ? " " + input.version : ""}`, id, buzz: cost, ...sent } };
+        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.ecosystem || o.engine}${o.model ? "/" + o.model : ""}${input.modelVersion ? " " + input.modelVersion : ""}${input.version ? " " + input.version : ""}`, id, buzz: cost, ...sent } };
     },
 };

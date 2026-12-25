@@ -1,5 +1,5 @@
 {
- "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein, Qwen 20B (C4) and Z-Image (C4); discriminator mappings cut to those. Held against by tools/civitai_test.js.",
+ "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein, Qwen 20B and Z-Image (C4), SDXL (C5); discriminator mappings cut to those. Held against by tools/civitai_test.js.",
  "info": {
   "title": "Civitai Orchestration Consumer API",
   "description": "The Civitai Orchestration API is a RESTful API that allows you to interact with the Civitai Orchestration system. The API is designed to be simple and easy to use, and is built on top of the OpenAPI specification.",
@@ -1621,7 +1621,8 @@
        "propertyName": "ecosystem",
        "mapping": {
         "qwen": "#/components/schemas/QwenImageGenInput",
-        "zImage": "#/components/schemas/ZImageImageGenInput"
+        "zImage": "#/components/schemas/ZImageImageGenInput",
+        "sdxl": "#/components/schemas/SdxlImageGenInput"
        }
       }
      }
@@ -2306,6 +2307,259 @@
      "category": "image",
      "hosting": "internal"
     }
+   },
+   "SdxlImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/SdCppImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampleMethod": {
+        "default": "euler",
+        "$ref": "#/components/schemas/SdCppSampleMethod"
+       },
+       "schedule": {
+        "default": "discrete",
+        "$ref": "#/components/schemas/SdCppSchedule"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 7
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "checkpointModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string",
+        "default": "urn:air:sdxl:checkpoint:civitai:101055@128078"
+       },
+       "ecosystem": {
+        "enum": [
+         "sdxl"
+        ],
+        "type": "string"
+       },
+       "vaeModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "loras": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "embeddings": {
+        "type": "array",
+        "items": {
+         "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+         "type": "string"
+        }
+       },
+       "clipSkip": {
+        "type": "integer",
+        "format": "int32",
+        "default": 2
+       },
+       "uCache": {
+        "default": "off",
+        "$ref": "#/components/schemas/SdCppUCacheMode"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/SdxlCreateImageGenInput",
+        "createVariant": "#/components/schemas/SdxlVariantImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "SdxlCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/SdxlImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "sdxl"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "SdxlVariantImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/SdxlImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "image",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "image": {
+        "type": "string",
+        "description": "Either A URL, A DataURL or a Base64 string",
+        "format": "source-image"
+       },
+       "strength": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 0.7
+       },
+       "operation": {
+        "enum": [
+         "createVariant"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "sdxl"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "SdCppUCacheMode": {
+    "enum": [
+     "off",
+     "normal"
+    ],
+    "type": "string"
    }
   }
  }
