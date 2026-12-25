@@ -1,0 +1,291 @@
+// Civitai's Orchestration API (electron/main/providers/civitai.js, recipes/flux2_klein.json's civitai variant; item 91,
+// docs/PLAN_CIVITAI.md C1) in plain Node, no Electron, no key and no network:
+//   node tools/civitai_test.js
+// A scripted fetch plays orchestration.civitai.com (the submit, the workflow reads, the DELETE of a Cancel) and the host
+// the answer's picture URL names. Every workflow body is held against the excerpt of Civitai's OpenAPI file saved in
+// tools/refs/civitai/v2-consumers.excerpt.json (read 2026-12-25): no field the schema lacks (it says
+// additionalProperties false), every enum, range and required field, the pictures read back from their data URLs.
+// The light tier (CLAUDE.md "Working rules"): request shapes written from Civitai's docs, never run against the live API.
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const PROV = path.join(ROOT, "electron", "main", "providers");
+const civitai = require(path.join(PROV, "civitai.js"));
+const SPEC = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "refs", "civitai", "v2-consumers.excerpt.json"), "utf8"));
+const S = SPEC.components.schemas;
+const RECIPE = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "flux2_klein.json"), "utf8"));
+const V = RECIPE.providers.civitai;
+
+const KEY = "civ_" + "7e3a9b1c5d2f4e60".repeat(2);   // the shape of a key; never a real one
+const API = "https://orchestration.civitai.com";
+const WF = "wf-0b1c2d3e";
+const OUT = "https://blobs.civitai.test/out/x.png";
+
+const results = [];
+function check(what, ok, detail) {
+    results.push(!!ok);
+    console.log(`[${ok ? "ok" : "FAIL"}] ${what}${detail ? ": " + detail : ""}`);
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const short = (v) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > 400 ? s.slice(0, 400) + " ..." : s; };
+async function section(name, fn) {
+    console.log(`\n--- ${name} ---`);
+    try { await fn(); } catch (err) { check(`${name}: ran through`, false, err && err.stack || String(err)); }
+}
+
+// ---- pictures: a PNG signature and IHDR, the rest bytes ----------------------------------------------------------
+
+function png(w, h, fill) {
+    const b = Buffer.alloc(64, fill);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(b);
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return b;
+}
+const CROP = png(1024, 768, 1);
+const REF = [png(300, 200, 2), png(400, 300, 3), png(500, 500, 4)];
+const RESULT = png(1024, 768, 9);
+const fromUri = (s) => { const m = /^data:image\/(?:png|jpeg);base64,(.*)$/s.exec(String(s)); return m ? Buffer.from(m[1], "base64") : null; };
+const same = (uri, buf) => { const b = fromUri(uri); return !!b && b.equals(buf); };
+
+// ---- the schema: allOf merged, enums and ranges held ----------------------------------------------------------------
+
+const deref = (x) => (x && x.$ref ? S[x.$ref.split("/").pop()] : x);
+/** Every property and required name of a schema with its allOf chain, the last definition of a property winning. */
+function merged(name) {
+    const props = {}, req = new Set();
+    (function walk(sc) {
+        sc = deref(sc);
+        if (!sc) return;
+        for (const part of sc.allOf || []) walk(part);
+        for (const [k, v] of Object.entries(sc.properties || {})) props[k] = v;
+        for (const k of sc.required || []) req.add(k);
+    })(S[name]);
+    return { props, req: [...req] };
+}
+/** What is wrong with `obj` against the merged schema `name` (one level; arrays of strings and enums held). */
+function problems(obj, name) {
+    const { props, req } = merged(name), bad = [];
+    for (const k of req) if (!(k in obj)) bad.push(`lacks ${k}`);
+    for (const [k, v] of Object.entries(obj)) {
+        const sc = props[k];
+        if (!sc) { bad.push(`${k} is no field of ${name}`); continue; }
+        const t = deref(sc);
+        const en = (t && t.enum) || (sc.enum);
+        if (en && !en.includes(v)) bad.push(`${k} ${short(v)} not in [${en.join(", ")}]`);
+        if (typeof v === "number") {
+            if (t.minimum != null && v < t.minimum) bad.push(`${k} ${v} < ${t.minimum}`);
+            if (t.maximum != null && v > t.maximum) bad.push(`${k} ${v} > ${t.maximum}`);
+            if (/integer/.test(JSON.stringify(t.type)) && !Number.isInteger(v)) bad.push(`${k} ${v} is no integer`);
+        }
+        if (Array.isArray(v) && t.maxItems != null && v.length > t.maxItems) bad.push(`${k} has ${v.length} > ${t.maxItems}`);
+        if (typeof v === "string" && t.pattern && !new RegExp(t.pattern).test(v)) bad.push(`${k} ${short(v)} fails ${t.pattern}`);
+        if (typeof v === "string" && t.maxLength != null && v.length > t.maxLength) bad.push(`${k} longer than ${t.maxLength}`);
+    }
+    return bad;
+}
+
+// ---- the scripted host --------------------------------------------------------------------------------------------
+
+const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const wfOf = (status, extra = {}) => ({ id: WF, status, steps: [{ $type: "imageGen", name: "0", status, ...extra }], cost: { base: 4, tips: {}, total: 4 } });
+const done = (images = [{ type: "image", id: "b1", available: true, url: OUT, nsfwLevel: "pg" }], extra = {}) => wfOf("succeeded", { output: { images }, ...extra });
+
+/**
+ * Runs `edit` / `generate` against a host whose answers come from `plan`: `submits` (an array of answers or functions
+ * throwing, one per POST), `reads` (one per GET of the workflow, the last repeated), `pictures` (per GET of a picture),
+ * `abortAt` (the read count at which the run is cancelled). Answers what was sent and what came back.
+ */
+async function run(req, plan = {}) {
+    const shot = { posts: [], reads: 0, deletes: [], pictureHeaders: [], sleeps: [], progress: [], logs: [], out: null, err: null, errObj: null };
+    const submits = plan.submits || [() => json(202, wfOf("unassigned"))];
+    const reads = plan.reads || [wfOf("processing", { estimatedProgressRate: 0.5 }), done()];
+    const pictures = plan.pictures || [() => new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } })];
+    const ac = new AbortController();
+    let pics = 0;
+    const fake = async (url, init = {}) => {
+        const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+        if (u.host === "orchestration.civitai.com" && method === "POST" && u.pathname === "/v2/consumer/workflows") {
+            shot.posts.push({ url: String(url), auth: init.headers && init.headers.Authorization, body: init.body });
+            const a = submits[Math.min(shot.posts.length - 1, submits.length - 1)];
+            return typeof a === "function" ? a() : a;
+        }
+        if (u.host === "orchestration.civitai.com" && method === "DELETE") { shot.deletes.push({ url: String(url), auth: init.headers && init.headers.Authorization }); return new Response(null, { status: 204 }); }
+        if (u.host === "orchestration.civitai.com" && method === "GET" && u.pathname === `/v2/consumer/workflows/${WF}`) {
+            shot.reads++;
+            if (plan.abortAt && shot.reads >= plan.abortAt) ac.abort();
+            const a = reads[Math.min(shot.reads - 1, reads.length - 1)];
+            return json(200, typeof a === "function" ? a() : a);
+        }
+        if (method === "GET" && (u.host === "blobs.civitai.test" || u.pathname.startsWith("/v2/consumer/blobs/"))) {
+            shot.pictureHeaders.push({ url: String(url), auth: (init.headers || {}).Authorization || null });
+            const a = pictures[Math.min(pics++, pictures.length - 1)];
+            return typeof a === "function" ? a() : a;
+        }
+        return json(404, { title: "no route " + u.pathname });
+    };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fake;   // askStop (the Cancel's DELETE) reads the global fetch, as in the app
+    const ctx = {
+        key: KEY, signal: ac.signal, log: (m) => shot.logs.push(String(m)), uuid: () => "fixed-uuid",
+        fetch: (url, init = {}) => (ac.signal.aborted ? Promise.reject(Object.assign(new Error("cancelled"), { name: "AbortError" })) : fake(url, init)),
+        sleep: async (ms) => { shot.sleeps.push(ms); if (ac.signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" }); },
+        progress: (f) => shot.progress.push(f), opaque: () => true, toJpeg: () => null,
+    };
+    try { shot.out = await (req.kind === "text" ? civitai.generate(req, ctx) : civitai.edit(req, ctx)); } catch (e) { shot.err = String(e && e.message || e); shot.errObj = e; } finally { globalThis.fetch = realFetch; }
+    shot.ctx = ctx;
+    shot.body = shot.posts.length ? JSON.parse(shot.posts[0].body) : null;
+    shot.input = shot.body ? shot.body.steps[0].input : null;
+    return shot;
+}
+
+function defaults(rows) {
+    const out = {};
+    for (const r of rows || []) { const [kind, o] = r.spec; out[r.key] = Array.isArray(kind) ? (o && o.default != null ? o.default : kind[0]) : o.default; }
+    return out;
+}
+const ereq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "edit", prompt: "make the door red", negative: "", seed: 7, width: 1024, height: 768, image: CROP, mask: null, references: [], original: 0, fields: null, options: V.options, params: defaults(V.settings), runId: "run-42", ...extra });
+const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text", prompt: "a lighthouse at dusk", negative: "", seed: 7, width: 1344, height: 768, aspect: null, image: null, mask: null, references: [], original: 0, fields: null, options: V.options, params: defaults(V.settings), runId: "run-43", ...extra });
+
+(async () => {
+    await section("1. the recipe's civitai variant against the schema", async () => {
+        const edit = merged("Flux2KleinEditImageInput").props;
+        check("the variant: input edit, engine flux2 / model klein, the size grid 512..2048 by 16 in limits and options", V.input === "edit" && V.options.engine === "flux2" && V.options.model === "klein" && eq(V.limits, { max: 2048, step: 16, min: 512 }) && V.options.min === 512 && V.options.max === 2048 && V.options.step === 16, short(V));
+        check("... the schema's width and height range is 512..2048", edit.width.minimum === 512 && edit.width.maximum === 2048 && edit.height.minimum === 512 && edit.height.maximum === 2048);
+        const rows = Object.fromEntries(V.settings.map((r) => [r.key, r]));
+        check("every Settings row is a field of the Klein input", V.settings.every((r) => r.key in edit), short(V.settings.map((r) => r.key)));
+        check("Model offers the schema's 9b and 4b, 9B by default", eq(rows.modelVersion.spec[0], ["9b", "4b"]) && rows.modelVersion.spec[1].default === "9b" && rows.modelVersion.spec[0].every((x) => edit.modelVersion.enum.includes(x)));
+        check("Steps and CFG stay inside the schema's ranges", rows.steps.spec[1].min >= edit.steps.minimum && rows.steps.spec[1].max <= edit.steps.maximum && rows.cfgScale.spec[1].min >= edit.cfgScale.minimum && rows.cfgScale.spec[1].max <= edit.cfgScale.maximum, short([rows.steps.spec, rows.cfgScale.spec]));
+        check("an edit takes 2 pictures (the docs' number; the schema allows 4 on 9B)", V.options.max_images === 2 && edit.images.maxItems >= 4, short(edit.images.description));
+        check("the variant takes references for a new image itself (text.refs {})", eq(V.text, { refs: {} }));
+        check("the recipe's default stays BFL", RECIPE.default === "bfl");
+        const src = fs.readFileSync(path.join(PROV, "index.js"), "utf8"), store = fs.readFileSync(path.join(ROOT, "electron", "main", "recipes_store.js"), "utf8");
+        check("providers/index.js lists civitai, recipes_store.js counts it as a text provider", /\n\s+civitai: require\("\.\/civitai"\),/.test(src) && /TEXT_PROVIDERS = new Set\(\[[^\]]*"civitai"/.test(store));
+    });
+
+    await section("2. an edit: the workflow, the poll, the picture", async () => {
+        const x = await run(ereq({ references: [REF[0]], negative: "blurry" }));
+        check("ran through", !x.err && x.out, x.err);
+        check("one POST to /v2/consumer/workflows?wait=0 with the Bearer key", x.posts.length === 1 && x.posts[0].url === `${API}/v2/consumer/workflows?wait=0` && x.posts[0].auth === "Bearer " + KEY, short(x.posts.map((p) => p.url)));
+        check("the workflow: only WorkflowTemplate fields", !problems(x.body, "WorkflowTemplate").length, short(problems(x.body, "WorkflowTemplate")));
+        check("... safe-for-work only, manual upgrade, externalId scumble-run-42", x.body.allowMatureContent === false && x.body.upgradeMode === "manual" && x.body.externalId === "scumble-run-42", short(x.body));
+        check("... one step, $type imageGen", x.body.steps.length === 1 && x.body.steps[0].$type === "imageGen" && !problems(x.body.steps[0], "ImageGenStepTemplate").length, short(problems(x.body.steps[0], "ImageGenStepTemplate")));
+        check("the input: only fields of Flux2KleinEditImageInput, each in its enum and range", !problems(x.input, "Flux2KleinEditImageInput").length, short(problems(x.input, "Flux2KleinEditImageInput")));
+        check("... editImage at the crop's 1024 x 768, png, one picture, 9b, 4 steps, CFG 1, seed 7, the negative prompt", x.input.operation === "editImage" && x.input.width === 1024 && x.input.height === 768 && x.input.outputFormat === "png" && x.input.quantity === 1 && x.input.modelVersion === "9b" && x.input.steps === 4 && x.input.cfgScale === 1 && x.input.seed === 7 && x.input.negativePrompt === "blurry", short({ ...x.input, images: undefined }));
+        check("... images: the crop, then the reference, as data URLs", x.input.images.length === 2 && same(x.input.images[0], CROP) && same(x.input.images[1], REF[0]));
+        check("the answer: the picture, the seed, the workflow id and the Buzz", x.out && x.out.bytes.equals(RESULT) && x.out.seed === 7 && x.out.info.id === WF && x.out.info.buzz === 4 && x.out.info.operation === "editImage", short(x.out && x.out.info));
+        check("the picture on another host goes without the key", x.pictureHeaders.length === 1 && x.pictureHeaders[0].auth === null, short(x.pictureHeaders));
+        check("the poll waits the docs' 2 s, then 5 s", eq(x.sleeps.slice(0, 2), [2000, 5000]), short(x.sleeps));
+        check("the step's estimated progress goes to the bar as a share", x.progress.some((f) => f.value === 0.5), short(x.progress));
+        check("no negative prompt when none is given", !("negativePrompt" in (await run(ereq())).input));
+        const r = await run(ereq({ params: { ...defaults(V.settings), random_seed: true } }));
+        check("Random seed on sends no seed", !("seed" in r.input), short(r.input && r.input.seed));
+        const k = await run(ereq({ params: { ...defaults(V.settings), modelVersion: "4b", steps: 8, cfgScale: 2.5 } }));
+        check("Model 4B, Steps 8 and CFG 2.5 go as set", k.input.modelVersion === "4b" && k.input.steps === 8 && k.input.cfgScale === 2.5);
+        const own = await run(ereq(), { reads: [done([{ type: "image", id: "b2", available: true, url: `${API}/v2/consumer/blobs/b2` }])] });
+        check("a picture on Civitai's own host goes with the key", !own.err && own.pictureHeaders[0].auth === "Bearer " + KEY, own.err || short(own.pictureHeaders));
+        const w = await run(ereq(), { reads: [done(undefined, { warnings: [{ code: "deprecated", message: "klein 9b retires soon" }] })] });
+        check("a step's warning goes to the log", w.logs.some((l) => /warning: klein 9b retires soon/.test(l)), short(w.logs));
+    });
+
+    await section("3. refusals before anything is sent", async () => {
+        let x = await run(ereq({ references: [REF[0], REF[1]] }));
+        check("the crop and two references (3 pictures, 2 taken): refused, nothing sent", x.err && /at most 2 pictures/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq({ image: png(1000, 750, 1) }));
+        check("a crop off the 16 px grid: refused, nothing sent", x.err && /512 to 2048 pixels a side in steps of 16/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq({ image: png(2064, 768, 1) }));
+        check("a crop above 2048: refused, nothing sent", x.err && !x.posts.length, x.err);
+        x = await run(ereq({ prompt: "x".repeat(1001) }));
+        check("a prompt of 1,001 characters: refused (never cut), nothing sent", x.err && /at most 1000 characters; this one has 1001/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq({ prompt: "x".repeat(1000) }));
+        check("... 1,000 characters go", !x.err && x.input.prompt.length === 1000, x.err);
+        x = await run(ereq({ prompt: "  " }));
+        check("an empty prompt: refused, nothing sent", x.err && /needs a prompt/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq({ options: { ...V.options, engine: "" } }));
+        check("a variant without engine: refused", x.err && /names no engine/.test(x.err) && !x.posts.length, x.err);
+    });
+
+    await section("4. a new image", async () => {
+        let x = await run(treq());
+        check("no references: createImage at the asked 1344 x 768, no images, only Flux2KleinCreateImageInput fields", !x.err && x.input.operation === "createImage" && x.input.width === 1344 && x.input.height === 768 && !("images" in x.input) && !problems(x.input, "Flux2KleinCreateImageInput").length, x.err || short(problems(x.input, "Flux2KleinCreateImageInput")));
+        x = await run(treq({ width: 4096, height: 4096 }));
+        check("4096 x 4096 asked goes as 2048 x 2048", x.input.width === 2048 && x.input.height === 2048, short([x.input.width, x.input.height]));
+        x = await run(treq({ width: 300, height: 300 }));
+        check("300 x 300 asked goes as 512 x 512", x.input.width === 512 && x.input.height === 512, short([x.input.width, x.input.height]));
+        x = await run(treq({ width: 0, height: 0, aspect: "16:9" }));
+        check("an aspect alone: 16:9 near 1024 x 1024's area, on the grid", x.input.width % 16 === 0 && x.input.height % 16 === 0 && Math.abs(x.input.width / x.input.height - 16 / 9) < 0.03 && x.input.width === 1360 && x.input.height === 768, short([x.input.width, x.input.height]));
+        x = await run(treq({ width: 3000, height: 600 }));
+        check("a steep 3000 x 600: long side 2048, short side held at 512", x.input.width === 2048 && x.input.height === 512, short([x.input.width, x.input.height]));
+        x = await run(treq({ references: [REF[0], REF[1]] }));
+        check("two references: editImage with the references alone, at the asked size", !x.err && x.input.operation === "editImage" && x.input.images.length === 2 && same(x.input.images[0], REF[0]) && same(x.input.images[1], REF[1]) && x.input.width === 1344, x.err || short({ ...x.input, images: x.input.images && x.input.images.length }));
+        x = await run(treq({ references: REF }));
+        check("three references: refused, nothing sent", x.err && /at most 2 reference pictures/.test(x.err) && !x.posts.length, x.err);
+    });
+
+    await section("5. the submit: the same externalId on a lost answer, refusals never sent again", async () => {
+        let x = await run(ereq(), { submits: [() => { throw new Error("socket hang up"); }, () => json(503, { title: "Service Unavailable" }, { "retry-after": "3" }), () => json(202, wfOf("unassigned"))] });
+        check("a dropped send, then a 503 with Retry-After 3, then 202: three POSTs of the same body, the run goes on", !x.err && x.posts.length === 3 && new Set(x.posts.map((p) => p.body)).size === 1 && x.out, x.err || short(x.posts.length));
+        check("... it waited 2 s after the drop and Retry-After's 3 s after the 503", x.sleeps[0] === 2000 && x.sleeps[1] === 3000, short(x.sleeps));
+        x = await run(ereq(), { submits: [() => json(429, { title: "Too Many Requests" }, { "retry-after": "1" }), () => json(200, wfOf("processing"))] });
+        check("a 429, then the workflow: two POSTs, one externalId", !x.err && x.posts.length === 2 && JSON.parse(x.posts[1].body).externalId === "scumble-run-42", x.err);
+        x = await run(ereq(), { submits: [() => json(503, {})] });
+        check("four 503s: four POSTs, then the words that a job may have started", x.posts.length === 4 && /got no answer after 4 tries .*may have started at Civitai and be charged/.test(x.err), x.err);
+        x = await run(ereq(), { submits: [() => json(401, { title: "Unauthorized", detail: "bad token " + KEY })] });
+        check("a 401: the key is named, sent once, the key itself scrubbed", x.posts.length === 1 && /refused the key/.test(x.err) && !x.err.includes(KEY) && x.err.includes("[key]"), x.err);
+        x = await run(ereq(), { submits: [() => json(400, { title: "One or more validation errors occurred.", status: 400, errors: { "steps[0].input.width": ["Must be between 512 and 2048."] } })] });
+        check("a 400 with field errors: one POST, the field and Civitai's words", x.posts.length === 1 && /HTTP 400: One or more validation errors occurred\. steps\[0\]\.input\.width: Must be between 512 and 2048\./.test(x.err) && /Nothing was charged/.test(x.err), x.err);
+        x = await run(ereq(), { submits: [() => json(400, { title: "Bad Request", detail: "The prompt was blocked by content moderation." })] });
+        check("a 400 that names moderation: one POST, blocked, the muting warning", x.posts.length === 1 && x.errObj && x.errObj.blocked === true && /moderation refused this run/.test(x.err) && /muted/.test(x.err), x.err);
+    });
+
+    await section("6. a workflow that ends without a picture", async () => {
+        let x = await run(ereq(), { reads: [wfOf("failed", { output: { images: [], errors: ["Prompt blocked by moderation: minor"] } })] });
+        check("failed with a moderation error: blocked, the muting warning, never sent again", x.errObj && x.errObj.blocked === true && /moderation refused this run \(Prompt blocked by moderation: minor\)/.test(x.err) && x.posts.length === 1, x.err);
+        x = await run(ereq(), { reads: [wfOf("failed", { output: { images: [], errors: ["no_provider_available"] } })] });
+        check("failed with no_provider_available: no worker free, try later", /no Civitai worker is free/.test(x.err) && !(x.errObj && x.errObj.blocked), x.err);
+        x = await run(ereq(), { reads: [wfOf("failed", { output: { images: [], errors: ["CUDA out of memory"] } })] });
+        check("failed otherwise: Civitai's words", /the job failed at Civitai \(CUDA out of memory\)/.test(x.err), x.err);
+        x = await run(ereq(), { reads: [wfOf("expired")] });
+        check("expired: it can be sent again", /expired at Civitai .*can be sent again/.test(x.err), x.err);
+        x = await run(ereq(), { reads: [wfOf("canceled")] });
+        check("canceled by Civitai: may have run out of Buzz", /Civitai canceled the job; it may have run out of Buzz/.test(x.err), x.err);
+        x = await run(ereq(), { reads: [done([{ type: "image", id: "b3", available: false, url: null, nsfwLevel: "r" }])] });
+        check("succeeded, the picture withheld as mature: plain words, no download", /withheld the result \(rated r\)/.test(x.err) && /safe-for-work/.test(x.err) && !x.pictureHeaders.length, x.err);
+        x = await run(ereq(), { reads: [done([{ type: "image", id: "b4", available: false, blockedReason: "ProhibitedContent" }])] });
+        check("succeeded, the picture blocked: blocked words, no download", x.errObj && x.errObj.blocked === true && /ProhibitedContent/.test(x.err) && !x.pictureHeaders.length, x.err);
+        x = await run(ereq(), { reads: [done([])] });
+        check("succeeded without a picture: the job failed", /the job failed at Civitai/.test(x.err), x.err);
+    });
+
+    await section("7. Cancel, an expired link", async () => {
+        let x = await run(ereq(), { reads: [wfOf("processing")], abortAt: 2 });
+        check("cancelled while it runs: a DELETE of the workflow with the key, cancelAsked", x.err && x.deletes.length === 1 && x.deletes[0].url === `${API}/v2/consumer/workflows/${WF}` && x.deletes[0].auth === "Bearer " + KEY && x.ctx.cancelAsked === true && x.ctx.jobSent === true, short({ err: x.err, d: x.deletes }));
+        x = await run(ereq(), { submits: [() => json(202, wfOf("unassigned"))], abortAt: 1 });
+        check("cancelled on the first read: a DELETE too", x.deletes.length === 1 && x.ctx.cancelAsked === true, short(x.deletes));
+        x = await run(ereq(), { submits: [() => { throw Object.assign(new Error("cancelled"), { name: "AbortError" }); }] });
+        check("cancelled before the submit had an answer: no DELETE (no id), jobSent false", x.err && !x.deletes.length && x.ctx.jobSent === false, short(x.ctx.jobSent));
+        x = await run(ereq(), { pictures: [() => new Response("expired", { status: 403 })], reads: [done(), done([{ type: "image", id: "b1", available: true, url: OUT + "?fresh" }])] });
+        // the first link answers 403 three times; the workflow read again names a new link, which also answers 403 (one picture plan)
+        check("an expired link: the workflow is read again for a fresh one", x.pictureHeaders.some((p) => /\?fresh$/.test(p.url)) && x.reads >= 2, short(x.pictureHeaders.map((p) => p.url)));
+        let n = 0;
+        x = await run(ereq(), { pictures: [() => (n++ < 3 ? new Response("expired", { status: 403 }) : new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } }))], reads: [done(), done([{ type: "image", id: "b1", available: true, url: OUT + "?fresh" }])] });
+        check("... and the fresh link brings the picture", !x.err && x.out && x.out.bytes.equals(RESULT), x.err);
+        x = await run(ereq(), { reads: [done(), done()], pictures: [() => new Response("expired", { status: 403 })] });
+        check("... a read that names the same link again ends with the download's error", x.err && /could not be downloaded/.test(x.err), x.err);
+    });
+
+    await section("8. the request's shape through the adapter's pieces", async () => {
+        check("gridSize keeps a size on the grid as it is", eq(civitai._gridSize(1024, 768, V.options), [1024, 768]));
+        check("problemText: title, detail, field errors; the key scrubbed", civitai._problemText({ title: "T", detail: "D " + KEY, errors: { f: ["a", "b"] } }, KEY) === "T D [key] f: a b");
+        const lay = civitai.layout({ kind: "edit", options: V.options, references: [REF[0]], original: 0 });
+        check("layout: the crop at images[0], the reference at images[1], max 2", lay.max === 2 && eq(lay.pictures.map((p) => [p.role, p.field]), [["crop", "steps[0].input.images[0]"], ["reference", "steps[0].input.images[1]"]]), short(lay));
+    });
+
+    const failed = results.filter((x) => !x).length;
+    console.log(`\n${results.length - failed} of ${results.length} checks passed`);
+    console.log(failed ? "FAIL" : "PASS");
+    process.exitCode = failed ? 1 : 0;
+})();

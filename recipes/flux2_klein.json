@@ -4,7 +4,7 @@
   "name": "FLUX.2 [klein] 9B (hosted)",
   "family": "Black Forest Labs",
   "refs": { "name": "image {n}" },
-  "description": "The small FLUX.2, hosted; the local recipe runs the same model on your ComfyUI. Also on WaveSpeedAI. Also on Oxen.ai. Adapter written from the provider's docs, not run against the live API yet.",
+  "description": "The small FLUX.2, hosted; the local recipe runs the same model on your ComfyUI. Also on WaveSpeedAI. Also on Oxen.ai. Also on Civitai. Adapter written from the provider's docs, not run against the live API yet.",
   "default": "bfl",
   "providers": {
     "bfl": {
@@ -136,6 +136,72 @@
         }
       },
       "note": "Runs on Oxen.ai (one key for many models); not run against the live API yet (written from Oxen's docs and model list, 2026-09-26). The pictures go inline (data URLs, which Oxen's docs allow but do not recommend for production) in the request to Oxen.ai, which runs the model or passes it on; Oxen keeps every generated image in your Oxen account, and its terms could not be read, so how long it keeps what you send is not stated. Instruction edit of the crop plus the reference layers, no mask input: the stitch keeps the selection. FLUX.2 [klein] 9B on Oxen takes five aspect presets and no \"match input\": the one closest to the crop is sent. An answer of another shape is centre-cropped. Oxen states no picture count (not verified). List price $0.02 (2026-09-26)."
+    },
+    "civitai": {
+      "model": "flux2/klein",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 512
+      },
+      "options": {
+        "engine": "flux2",
+        "model": "klein",
+        "max_images": 2,
+        "prompt_max": 1000,
+        "max_bytes": 8000000,
+        "min": 512,
+        "max": 2048,
+        "step": 16
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "modelVersion",
+          "label": "Model",
+          "spec": [
+            [
+              "9b",
+              "4b"
+            ],
+            {
+              "default": "9b"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 4,
+              "min": 4,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 1,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz (blue, green or yellow; Scumble asks for safe-for-work results only, so a result Civitai rates as mature is withheld). Written from Civitai's documentation (2026-12-25); not run against the live API yet. Instruction edit of the crop plus one reference layer (Civitai's docs name two pictures for an edit), no mask input: the stitch keeps the selection. For area-directed edits set Fill to green and Original on, and say \"fill the green area\". The crop goes at 512 to 2048 pixels a side, the prompt at most 1,000 characters. Model 9B runs on fal's workers for Civitai, 4B on Civitai's own. Buzz by Civitai's formula: 0.5 (9B) or 0.3 (4B) x Steps x pictures x (CFG 1: 1, else 2), so a 9B edit at 4 steps and CFG 1 with the crop alone is about 4 Buzz.",
+      "text": {
+        "refs": {}
+      }
     }
   },
   "limits": {

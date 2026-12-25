@@ -1479,6 +1479,7 @@ async function main() {
                 magnific: `${LOOP}/v1/ai/${req.model}`, comfyrouter: `${LOOP}/v2/models/${req.model}/requests`, comfypartner: `${LOOP}/proxy/tencent/v1/wand/hunyuan-image/v35-generation`,
                 comfycloud: "https://cloud.comfy.org/api/prompt",   // a partner node that makes a new image (Krea 3), on the legacy API
                 compatimage: `${LOOP}/images/edits`,   // the user's Base URL; a new image with references goes to /images/edits
+                civitai: "https://orchestration.civitai.com/v2/consumer/workflows?wait=0",   // one workflow, the step's editImage
             };
             if (!(s.provider in ENDPOINT)) bad.push(`no endpoint known for ${s.provider}: add it to this test`);
             else if (url !== ENDPOINT[s.provider]) bad.push(`POSTs to ${url}, not ${ENDPOINT[s.provider]}`);

@@ -1,0 +1,1598 @@
+{
+ "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein only; discriminator mappings cut to those. Held against by tools/civitai_test.js.",
+ "info": {
+  "title": "Civitai Orchestration Consumer API",
+  "description": "The Civitai Orchestration API is a RESTful API that allows you to interact with the Civitai Orchestration system. The API is designed to be simple and easy to use, and is built on top of the OpenAPI specification.",
+  "version": "v2"
+ },
+ "paths": {
+  "/v2/consumer/workflows": {
+   "post": {
+    "tags": [
+     "Workflows"
+    ],
+    "summary": "Submit workflow",
+    "operationId": "SubmitWorkflow",
+    "parameters": [
+     {
+      "name": "wait",
+      "in": "query",
+      "description": "Seconds to wait for the workflow to complete before returning. If it has not completed by then a 202 is\nreturned and the client should query the workflow by its id.",
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "default": 0
+      }
+     },
+     {
+      "name": "whatif",
+      "in": "query",
+      "description": "Whether to actually submit the workflow or return an estimate on what would happen upon submission",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     },
+     {
+      "name": "hideMatureContent",
+      "in": "query",
+      "description": "When set to true, any blob that has mature won't be available and won't have a URL",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowTemplate"
+       }
+      },
+      "text/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowTemplate"
+       }
+      },
+      "application/*+json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkflowTemplate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Workflow"
+        }
+       }
+      }
+     },
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Workflow"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Bad Request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ValidationProblemDetails"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthorized",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "Payment Required",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Too Many Requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  },
+  "/v2/consumer/workflows/{workflowId}": {
+   "get": {
+    "tags": [
+     "Workflows"
+    ],
+    "summary": "Get workflow",
+    "operationId": "GetWorkflow",
+    "parameters": [
+     {
+      "name": "workflowId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "wait",
+      "in": "query",
+      "description": "Seconds to wait for the workflow to complete before returning. If it has not completed by then a 202 is\nreturned and the client should query the workflow by its id.",
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "default": 0
+      }
+     },
+     {
+      "name": "until",
+      "in": "query",
+      "description": "What wait waits for: `completion` (the default) returns once the workflow reaches a\nfinal status, `change` as soon as its status or any of its steps changes.",
+      "schema": {
+       "description": "What a held read of a workflow waits for before it returns.",
+       "default": "completion",
+       "$ref": "#/components/schemas/WorkflowWaitUntil"
+      }
+     },
+     {
+      "name": "hideMatureContent",
+      "in": "query",
+      "description": "When set to true, any blob that has mature won't be available and won't have a URL",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Workflow"
+        }
+       }
+      }
+     },
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Workflow"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Unauthorized",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not Found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Workflows"
+    ],
+    "summary": "Delete workflow",
+    "description": "May trigger a refund if the work requested with this workflow has not yet started",
+    "operationId": "DeleteWorkflow",
+    "parameters": [
+     {
+      "name": "workflowId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "No Content"
+     },
+     "401": {
+      "description": "Unauthorized",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Not Found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProblemDetails"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "ImageGenInput": {
+    "required": [
+     "engine"
+    ],
+    "type": "object",
+    "properties": {
+     "engine": {
+      "type": "string"
+     },
+     "outputFormat": {
+      "default": "jpeg",
+      "$ref": "#/components/schemas/ImageGenOutputFormat"
+     },
+     "imageMetadata": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "External metadata that will be stored with the image"
+     }
+    },
+    "additionalProperties": false,
+    "discriminator": {
+     "propertyName": "engine",
+     "mapping": {
+      "flux2": "#/components/schemas/Flux2ImageGenInput"
+     }
+    }
+   },
+   "Flux2ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ImageGenInput"
+     },
+     {
+      "required": [
+       "engine",
+       "model",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "prompt": {
+        "minLength": 1,
+        "type": "string"
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "enhancePrompt": {
+        "type": "boolean",
+        "default": false
+       },
+       "engine": {
+        "enum": [
+         "flux2"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "klein": "#/components/schemas/Flux2KleinImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "Flux2KleinImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Flux2ImageGenInput"
+     },
+     {
+      "required": [
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "cfgScale": {
+        "maximum": 20,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 5
+       },
+       "steps": {
+        "maximum": 50,
+        "minimum": 4,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "sampleMethod": {
+        "default": "euler",
+        "$ref": "#/components/schemas/SdCppSampleMethod"
+       },
+       "schedule": {
+        "default": "simple",
+        "$ref": "#/components/schemas/SdCppSchedule"
+       },
+       "negativePrompt": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "loras": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "modelVersion": {
+        "enum": [
+         "4b",
+         "4b-base",
+         "9b",
+         "9b-base"
+        ],
+        "type": "string",
+        "description": "4B runs on our own workers. 9B runs on FAL: its license bars our own hardware.",
+        "default": "4b"
+       },
+       "model": {
+        "enum": [
+         "klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "flux2"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/Flux2KleinCreateImageInput",
+        "editImage": "#/components/schemas/Flux2KleinEditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "Flux2KleinCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Flux2KleinImageGenInput"
+     },
+     {
+      "required": [
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "flux2"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "Flux2KleinEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Flux2KleinImageGenInput"
+     },
+     {
+      "required": [
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 7,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        },
+        "description": "Up to seven reference images, or four for the 9B variants."
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "flux2"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ImageGenOutputFormat": {
+    "enum": [
+     "jpeg",
+     "png",
+     "webP",
+     "gif",
+     "svg"
+    ],
+    "type": "string"
+   },
+   "SdCppSampleMethod": {
+    "enum": [
+     "euler",
+     "heun",
+     "dpm2",
+     "dpm++2s_a",
+     "dpm++2m",
+     "dpm++2mv2",
+     "ipndm",
+     "ipndm_v",
+     "ddim_trailing",
+     "euler_a",
+     "lcm",
+     "res_multistep",
+     "res_2s",
+     "tcd",
+     "er_sde"
+    ],
+    "type": "string"
+   },
+   "SdCppSchedule": {
+    "enum": [
+     "simple",
+     "discrete",
+     "karras",
+     "exponential",
+     "ays",
+     "bong_tangent",
+     "gits",
+     "sgm_uniform",
+     "smoothstep",
+     "kl_optimal",
+     "lcm"
+    ],
+    "type": "string"
+   },
+   "ImageGenInputLora": {
+    "required": [
+     "air"
+    ],
+    "type": "object",
+    "properties": {
+     "air": {
+      "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+      "type": "string"
+     },
+     "strength": {
+      "maximum": 4,
+      "minimum": 0,
+      "type": "number",
+      "format": "double",
+      "default": 1
+     }
+    },
+    "additionalProperties": false
+   },
+   "WorkflowTemplate": {
+    "required": [
+     "steps"
+    ],
+    "type": "object",
+    "properties": {
+     "metadata": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {}
+     },
+     "tags": {
+      "maxItems": 20,
+      "uniqueItems": true,
+      "type": [
+       "null",
+       "array"
+      ],
+      "items": {
+       "type": "string"
+      },
+      "description": "Indexed for searching. At most 20 tags, each at most 200 characters."
+     },
+     "steps": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WorkflowStepTemplate"
+      }
+     },
+     "callbacks": {
+      "type": [
+       "null",
+       "array"
+      ],
+      "items": {
+       "$ref": "#/components/schemas/WorkflowCallback"
+      }
+     },
+     "tips": {
+      "description": "Optional tips for either civitai or the creators involved in this workflow.",
+      "$ref": "#/components/schemas/WorkflowTips"
+     },
+     "arguments": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {}
+     },
+     "nsfwLevel": {
+      "description": "An optional limit in what content is safe to return",
+      "$ref": "#/components/schemas/NSFWLevel"
+     },
+     "downloadPriority": {
+      "description": "Download urgency for resources the fleet does not hold; omit to derive it from membership.\nOnly High may be requested, and it carries a Buzz charge per cold resource above the free size threshold.",
+      "$ref": "#/components/schemas/Priority"
+     },
+     "tier": {
+      "description": "Run this workflow on the free tier. Only steps using a model offered on the free tier are\naccepted; they cost no Buzz, count against a per-user quota and run behind all paid work.",
+      "default": "paid",
+      "$ref": "#/components/schemas/WorkflowTier"
+     },
+     "experimental": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "Opts the workflow in to new features or behaviours that are not yet stable."
+     },
+     "allowMatureContent": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "When false, no content marked as mature is returned; additional payment options are available for such workflows."
+     },
+     "upgradeMode": {
+      "description": "Specifies how a workflow should be upgraded when mature content is detected and green or blue buzz was used for payment.",
+      "default": "automatic",
+      "$ref": "#/components/schemas/WorkflowUpgradeMode"
+     },
+     "currencies": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/BuzzClientAccount"
+      },
+      "description": "Limit the currencies that can be used to pay for this workflow."
+     },
+     "fund": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Bill this workflow to a fund (see `POST /v2/consumer/funds`) instead of the caller's Buzz. Implies the paid tier;\n`currencies` then limits which of the fund's currencies are spent.",
+      "format": "uuid"
+     },
+     "ephemeral": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "Never persisted: results are available only via callbacks or the synchronous `wait` parameter, and GET returns 404 once terminal.\nRequires at least one callback or `wait > 0` on submission."
+     },
+     "externalId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Idempotency key: if a workflow with the same `(userId, externalId)` exists (including from a prior `whatif=true` request),\nit is returned instead of creating a new one. Max 128 chars, `[A-Za-z0-9_-]+`."
+     }
+    },
+    "additionalProperties": false
+   },
+   "WorkflowStepTemplate": {
+    "required": [
+     "$type"
+    ],
+    "type": "object",
+    "properties": {
+     "$type": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "The name of the workflow step. Used to allow steps to refer to one another."
+     },
+     "priority": {
+      "$ref": "#/components/schemas/Priority"
+     },
+     "timeout": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-span"
+     },
+     "retries": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "metadata": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {}
+     }
+    },
+    "additionalProperties": false,
+    "discriminator": {
+     "propertyName": "$type",
+     "mapping": {
+      "imageGen": "#/components/schemas/ImageGenStepTemplate"
+     }
+    }
+   },
+   "ImageGenStepTemplate": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/WorkflowStepTemplate"
+     },
+     {
+      "required": [
+       "$type",
+       "input"
+      ],
+      "type": "object",
+      "properties": {
+       "input": {
+        "description": "Input for the ImageGenStep step.",
+        "$ref": "#/components/schemas/ImageGenInput"
+       },
+       "$type": {
+        "enum": [
+         "imageGen"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "description": "Image Generation"
+   },
+   "NSFWLevel": {
+    "enum": [
+     "pg",
+     "pg13",
+     "r",
+     "x",
+     "xxx",
+     "na"
+    ],
+    "type": "string"
+   },
+   "WorkflowUpgradeMode": {
+    "enum": [
+     "manual",
+     "automatic"
+    ],
+    "type": "string",
+    "description": "Specifies how a workflow should be upgraded when mature content is detected and green or blue buzz was used for payment."
+   },
+   "WorkflowTier": {
+    "enum": [
+     "paid",
+     "free"
+    ],
+    "type": "string",
+    "description": "How a workflow is paid for."
+   },
+   "Priority": {
+    "enum": [
+     "high",
+     "normal",
+     "low",
+     "idle"
+    ],
+    "type": "string"
+   },
+   "BuzzClientAccount": {
+    "enum": [
+     "yellow",
+     "blue",
+     "green",
+     "fakeRed"
+    ],
+    "type": "string"
+   },
+   "Workflow": {
+    "required": [
+     "arguments",
+     "callbacks",
+     "cost",
+     "createdAt",
+     "currencies",
+     "forceRefunded",
+     "metadata",
+     "status",
+     "steps",
+     "tags",
+     "tier",
+     "tips",
+     "upgradeMode"
+    ],
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "transactions": {
+      "$ref": "#/components/schemas/TransactionSummary"
+     },
+     "metadata": {
+      "type": "object",
+      "additionalProperties": {}
+     },
+     "status": {
+      "$ref": "#/components/schemas/WorkflowStatus"
+     },
+     "startedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "completedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Indexed for searching; at most 10 per workflow."
+     },
+     "arguments": {
+      "type": "object",
+      "additionalProperties": {}
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WorkflowStep"
+      },
+      "readOnly": true
+     },
+     "callbacks": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WorkflowCallback"
+      }
+     },
+     "tips": {
+      "description": "Optional tips for either civitai or the creators involved in this workflow.",
+      "$ref": "#/components/schemas/WorkflowTips"
+     },
+     "cost": {
+      "description": "Get a summary of the actual cost consumed by this workflow.\nOn dry-run requests, this will contain the estimated cost.",
+      "$ref": "#/components/schemas/WorkflowCost"
+     },
+     "nsfwLevel": {
+      "description": "An optional limit in what content is safe to return",
+      "$ref": "#/components/schemas/NSFWLevel"
+     },
+     "experimental": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "Opts the workflow in to new features or behaviours that are not yet stable."
+     },
+     "allowMatureContent": {
+      "type": [
+       "null",
+       "boolean"
+      ]
+     },
+     "upgradeMode": {
+      "description": "Specifies how a workflow should be upgraded when mature content is detected and green or blue buzz was used for payment.",
+      "$ref": "#/components/schemas/WorkflowUpgradeMode"
+     },
+     "currencies": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/BuzzClientAccount"
+      }
+     },
+     "forceRefunded": {
+      "type": "boolean",
+      "description": "Whether this workflow has been force-refunded.\nPrevents re-charging if the workflow is recovered."
+     },
+     "ephemeral": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "Not retained: nothing remains once the workflow reaches a terminal state."
+     },
+     "externalId": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Client-supplied idempotency key, stored as `\"{userId}-{clientValue}\"`, so it is unique per user."
+     },
+     "lostBlobsRefund": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "description": "Net buzz refunded for deliverable blobs lost during a past storage incident. Null = not checked (most workflows), 0 = intact;\na value > 0 also prevents re-charging on recovery.",
+      "format": "int32"
+     },
+     "deletedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Soft delete: consumer reads treat the workflow as gone.",
+      "format": "date-time"
+     },
+     "downloadPriority": {
+      "description": "Download lane for resources this workflow needs but the fleet does not hold. Resolved from\nmembership at submission unless the consumer paid to pin it to High.",
+      "$ref": "#/components/schemas/Priority"
+     },
+     "tier": {
+      "description": "How a workflow is paid for.",
+      "$ref": "#/components/schemas/WorkflowTier"
+     },
+     "fund": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "uuid"
+     },
+     "payment": {
+      "description": "What pays for a workflow. When unset, the workflow's fund pays if it has one, and otherwise the submitting user's Buzz.",
+      "$ref": "#/components/schemas/WorkflowPayment"
+     }
+    },
+    "additionalProperties": false
+   },
+   "WorkflowStatus": {
+    "enum": [
+     "unassigned",
+     "preparing",
+     "scheduled",
+     "processing",
+     "succeeded",
+     "failed",
+     "expired",
+     "canceled"
+    ],
+    "type": "string"
+   },
+   "WorkflowStep": {
+    "required": [
+     "$type",
+     "metadata",
+     "name",
+     "priority",
+     "status"
+    ],
+    "type": "object",
+    "properties": {
+     "$type": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "The name of the workflow step. Used to allow steps to refer to one another."
+     },
+     "priority": {
+      "$ref": "#/components/schemas/Priority"
+     },
+     "timeout": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-span"
+     },
+     "retries": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "status": {
+      "$ref": "#/components/schemas/WorkflowStatus"
+     },
+     "startedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "completedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "metadata": {
+      "type": "object",
+      "additionalProperties": {}
+     },
+     "estimatedProgressRate": {
+      "type": [
+       "null",
+       "number"
+      ],
+      "description": "Estimated progress of this step, or null when there is no estimate (including once the step reaches a final status).",
+      "format": "double"
+     },
+     "preparation": {
+      "type": [
+       "null",
+       "array"
+      ],
+      "items": {
+       "description": "One resource a step is waiting on. A queued resource reports a position and no progress; one that\nis transferring reports the reverse.",
+       "$ref": "#/components/schemas/WorkflowStepPreparationResource"
+      },
+      "description": "Every resource download this step is waiting on, the one holding it back first. Only set while\nthe step is preparing."
+     },
+     "queuePosition": {
+      "description": "The step's queue position, aggregated across its jobs (worst support, fewest preceding jobs,\nearliest estimated start, latest estimated completion). Null once the step starts processing.",
+      "$ref": "#/components/schemas/WorkflowStepQueuePosition"
+     },
+     "warnings": {
+      "type": [
+       "null",
+       "array"
+      ],
+      "items": {
+       "description": "A non-fatal notice about a workflow step, e.g. a requested model that is scheduled for retirement.",
+       "$ref": "#/components/schemas/WorkflowStepWarning"
+      },
+      "description": "Non-fatal warnings about this step, such as a requested model that is scheduled for retirement.\nOmitted when there are none."
+     }
+    },
+    "additionalProperties": false,
+    "discriminator": {
+     "propertyName": "$type",
+     "mapping": {
+      "imageGen": "#/components/schemas/ImageGenStep"
+     }
+    }
+   },
+   "ImageGenStep": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/WorkflowStep"
+     },
+     {
+      "required": [
+       "$type",
+       "input"
+      ],
+      "type": "object",
+      "properties": {
+       "input": {
+        "$ref": "#/components/schemas/ImageGenInput"
+       },
+       "output": {
+        "$ref": "#/components/schemas/ImageGenOutput"
+       },
+       "$type": {
+        "enum": [
+         "imageGen"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "description": "Image Generation"
+   },
+   "ImageGenOutput": {
+    "required": [
+     "images"
+    ],
+    "type": "object",
+    "properties": {
+     "images": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ImageBlob"
+      }
+     },
+     "errors": {
+      "type": [
+       "null",
+       "array"
+      ],
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "ImageBlob": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Blob"
+     },
+     {
+      "required": [
+       "type"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int32"
+       },
+       "height": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int32"
+       },
+       "previewUrl": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "description": "Gets a url that can be used to preview a resized version of the image.",
+        "format": "uri"
+       },
+       "previewUrlExpiresAt": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "format": "date-time"
+       },
+       "type": {
+        "enum": [
+         "image"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ]
+   },
+   "Blob": {
+    "required": [
+     "available",
+     "id",
+     "type"
+    ],
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "url": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "uri"
+     },
+     "urlExpiresAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "jobId": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "nsfwLevel": {
+      "$ref": "#/components/schemas/NSFWLevel"
+     },
+     "blockedReason": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "tier": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Deprecated: a public blob's `url` is its public url. The storage tier holding this blob, when one was declared."
+     },
+     "publicUrl": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "Deprecated and always null: `url` becomes the public url once the blob has passed moderation.",
+      "format": "uri"
+     }
+    },
+    "additionalProperties": false,
+    "discriminator": {
+     "propertyName": "type",
+     "mapping": {
+      "image": "#/components/schemas/ImageBlob"
+     }
+    }
+   },
+   "WorkflowCost": {
+    "required": [
+     "base",
+     "tips",
+     "total"
+    ],
+    "type": "object",
+    "properties": {
+     "base": {
+      "type": "integer",
+      "description": "The base cost of this request, excluding any tips",
+      "format": "int32"
+     },
+     "factors": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {
+       "type": "number",
+       "format": "double"
+      }
+     },
+     "fixed": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {
+       "type": "integer",
+       "format": "int32"
+      },
+      "description": "A fixed set of cost additions for this request"
+     },
+     "tips": {
+      "$ref": "#/components/schemas/WorkflowCostTips"
+     },
+     "fees": {
+      "type": [
+       "null",
+       "object"
+      ],
+      "additionalProperties": {
+       "type": "number",
+       "format": "double"
+      },
+      "description": "Per-resource licensing fees keyed by resource AIR; the user is charged the sum and each entry is settled to its resource's recipient."
+     },
+     "variable": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "When true the price is a cap that may settle lower: a post-billed step is charged at its maximum up front and\nthe difference refunded once the provider reports actual work."
+     },
+     "creatorShare": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "description": "The part of the base cost paid to the creators of the resources used. Creators who take a licensing fee instead, and\nowners with payouts disabled, get none. An estimate when several steps are priced. Omitted when zero.",
+      "format": "int32"
+     },
+     "total": {
+      "type": "integer",
+      "description": "The total cost of this request, including tips",
+      "format": "int32",
+      "readOnly": true
+     }
+    },
+    "additionalProperties": false
+   },
+   "WorkflowCostTips": {
+    "required": [
+     "civitai",
+     "creators"
+    ],
+    "type": "object",
+    "properties": {
+     "civitai": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "creators": {
+      "type": "integer",
+      "format": "int32"
+     }
+    },
+    "additionalProperties": false
+   },
+   "TransactionSummary": {
+    "required": [
+     "list"
+    ],
+    "type": "object",
+    "properties": {
+     "list": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/TransactionInfo"
+      }
+     },
+     "insufficientBuzz": {
+      "type": [
+       "null",
+       "boolean"
+      ],
+      "description": "Returned with whatif requests to indicate whether the user has insufficient buzz to run the workflow."
+     }
+    },
+    "additionalProperties": false
+   },
+   "ProblemDetails": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "title": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "status": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "detail": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "instance": {
+      "type": [
+       "null",
+       "string"
+      ]
+     }
+    },
+    "additionalProperties": {}
+   },
+   "WorkflowStepWarning": {
+    "required": [
+     "code",
+     "message"
+    ],
+    "type": "object",
+    "properties": {
+     "code": {
+      "$ref": "#/components/schemas/WorkflowStepWarningCode"
+     },
+     "message": {
+      "type": "string"
+     },
+     "deprecatedAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "When the deprecation was announced, if applicable.",
+      "format": "date-time"
+     },
+     "retiresAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "When requests relying on the deprecated behavior start being rejected, if applicable.",
+      "format": "date-time"
+     },
+     "replacement": {
+      "type": [
+       "null",
+       "string"
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "description": "A non-fatal notice about a workflow step, e.g. a requested model that is scheduled for retirement."
+   },
+   "WorkflowStepPreparationResource": {
+    "required": [
+     "lane",
+     "resource",
+     "sizeBytes"
+    ],
+    "type": "object",
+    "properties": {
+     "resource": {
+      "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+      "type": "string"
+     },
+     "sizeBytes": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "lane": {
+      "$ref": "#/components/schemas/Priority"
+     },
+     "queuePosition": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "progress": {
+      "type": [
+       "null",
+       "number"
+      ],
+      "format": "double"
+     },
+     "bytesPerSecond": {
+      "type": [
+       "null",
+       "number"
+      ],
+      "format": "double"
+     },
+     "etaSeconds": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "boostedEtaSeconds": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "description": "What `etaSeconds` would become in the High lane. Null when already High.",
+      "format": "int32"
+     },
+     "rateLimitBytesPerSecond": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "description": "Per-stream ceiling the lane applies to this download. Null when uncapped; boosting to High lifts it.",
+      "format": "int64"
+     }
+    },
+    "additionalProperties": false,
+    "description": "One resource a step is waiting on. A queued resource reports a position and no progress; one that\nis transferring reports the reverse."
+   },
+   "WorkflowStepQueuePosition": {
+    "required": [
+     "support"
+    ],
+    "type": "object",
+    "properties": {
+     "support": {
+      "$ref": "#/components/schemas/JobSupport"
+     },
+     "precedingJobs": {
+      "type": [
+       "null",
+       "integer"
+      ],
+      "format": "int32"
+     },
+     "estimatedStartAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     },
+     "estimatedCompleteAt": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "format": "date-time"
+     }
+    },
+    "additionalProperties": false
+   }
+  }
+ }
+}

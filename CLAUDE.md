@@ -697,7 +697,10 @@ planning it. A new item gets its number and a few lines here; its research goes 
   (adapter, key, Klein variant) C2 (the Buzz estimate by `whatif`, ask above a threshold) C3 (job notes, recovery,
   cancel) C4 (Qwen Image Edit 2511, Z-Image) C5 (SDXL hosted) C6 (LoRA rows by AIR or civitai.com URL) C7 (docs);
   nine questions with defaults in its §4 (SFW only, no free tier, blobs), what the docs left open in its §6. For a
-  coming update.
+  coming update. **C1 built 2026-12-25, unreleased, not run** (the user: "ok, fang mit C1 an"): `providers/civitai.js`,
+  the key row *Civitai*, the `civitai` variant of `flux2_klein.json` (9B / 4B, Steps 4, CFG 1), pictures inline as
+  data URLs (the blob upload's body is undocumented), `tools/civitai_test.js` in the `recipes` gate; as built in the
+  plan's §7. Next: C2.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

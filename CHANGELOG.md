@@ -2,6 +2,16 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## Unreleased
+
+- **Civitai as an API provider**: a key row *Civitai* in Settings › API providers, and FLUX.2 [klein] on Civitai beside
+  Black Forest Labs, fal.ai, WaveSpeedAI and Oxen.ai (Model 9B or the cheaper 4B, Steps, CFG), paid in Civitai's Buzz.
+  Generate edits the crop with one reference picture beside it (no mask: the stitch keeps your selection); Generate new
+  makes the picture at the size you ask for (512 to 2048 pixels a side) and takes up to two reference pictures. Scumble
+  asks Civitai for safe-for-work results only, so nothing is paid in yellow Buzz and a result Civitai rates as mature
+  is not delivered; a prompt Civitai's moderation refuses is never sent again. A send whose answer was lost goes again
+  under the same id, so it is not paid twice. Not run yet.
+
 ## 0.1.65 - 2026-12-18
 
 - **Variants of a result.** A run on the area of a result layer lands as a variant of that layer, not as a new layer

@@ -324,3 +324,34 @@ tier switch (Q5); Civitai's MCP for the assistant.
 ## 7. As built
 
 (Filled by each session.)
+
+**C1 built 2026-12-25** (the user: "ok, fang mit C1 an"; not run live):
+- `electron/main/providers/civitai.js` builds one workflow with one imageGen step: submit with `?wait=0`, poll at the
+  docs' cadence for at most 15 min, download, PNG. It answers `info.buzz` from `cost.total`.
+- `externalId` is `scumble-<runId>`. A send that got no answer, or a 408 / 425 / 429 / 5xx, is sent again with the
+  same body, at most four sends in all, honouring Retry-After.
+- Every other 4xx ends the run. A 401 names the key. A refusal naming moderation is marked `blocked` and never sent
+  again. A failed step is read from `output.errors` and a picture's `blockedReason`: the OpenAPI `WorkflowStep` has no
+  `jobs` with a `reason`, so the docs' job-level `blocked` is matched in those words.
+- A withheld picture (`available: false`) is a plain error. `expired`, `canceled` and `no_provider_available` each
+  have their own words. A step's `warnings` go to the log.
+- Cancel sends `DELETE` through `askStop`. An expired picture link triggers one more read of the workflow. The key goes
+  to a picture link only over https on Civitai's host.
+- Key row: *Civitai*, after Ideogram.
+- `flux2_klein.json` has a `civitai` variant (not the default) with `limits` and `options` on 512-2048 by 16, two
+  pictures, a prompt of at most 1,000 characters, and 8 MB per picture. Its rows: Model 9b / 4b, Steps 4 (4-50),
+  CFG 1 (1-20).
+- Tests: `tools/civitai_test.js` (64 checks, in `tools/recipes_test.py`) against `tools/refs/civitai/v2-consumers.excerpt.json`.
+  Five mutations were all caught: mature content on, JPEG, one send, no block check, the key to any https host.
+  `refs_layout_test.js` knows the endpoint, and `recipes_test.js` counts 158 text routes with references.
+
+What differs from the plan:
+- **Pictures go inline as data URLs, not blobs** (Q6). The OpenAPI file gives `POST /v2/consumer/blobs` no request
+  body, so the upload's form field is unknown, while `images` documents "a URL, a DataURL or a Base64 string". The
+  moderation answer before paying therefore waits for a live run that shows the upload.
+- **Steps 4 and CFG 1 by default**, not the schema's 20 and 5 (inferred). `9b` and `4b` are the distilled Klein models
+  (the `-base` ones are separate), which run at 4 steps without CFG, as the recipe's fal variant does. At the schema's
+  defaults a 9B edit would cost 40 Buzz instead of about 4.
+- `preparation` is an array of resources (`WorkflowStepPreparationResource`: queue position, progress, eta), not one
+  object. C3's progress text reads the first.
+- The schema gives Flux 2's prompt no `maxLength`. The 1,000 is the docs' number, kept until a live run.

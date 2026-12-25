@@ -4247,3 +4247,53 @@ The gate `oxen` (`tools/oxen_test.py` against `tools/oxen_mock.py`, which checks
 and refuses a picture that is not a PNG or JPEG data URL) runs it first, then the app: the lists and the key row, an
 instruction edit with the crop as a data URL, an alpha mask on GPT Image 2.5 Flare, Generate new on Nano Banana 2, an
 upsampling row, and a real key never reaching the mock.
+
+### Civitai (`civitai`)
+
+Civitai's Orchestration API (`https://orchestration.civitai.com`, not the read-only site API), item 91,
+`docs/PLAN_CIVITAI.md`. Sources, read on 2026-12-25: the guides and recipe pages under
+https://developer.civitai.com/orchestration/ and the OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json;
+the schemas the adapter sends and reads are copied into `tools/refs/civitai/v2-consumers.excerpt.json`.
+`electron/main/providers/civitai.js` is the adapter. **Nothing here has run against the live API**: written from the
+docs and the schema, tested against a mock.
+
+**The run.** One workflow with one `imageGen` step: `POST /v2/consumer/workflows?wait=0` with
+`{ steps: [{ $type: "imageGen", input }], allowMatureContent: false, upgradeMode: "manual", externalId }`, then
+`GET /v2/consumer/workflows/{id}` at the docs' cadence (2 s, 5 s, 10 s, 15 s, then every 30 s) until `succeeded`,
+`failed`, `expired` or `canceled`, for at most 15 minutes; the step's `estimatedProgressRate` goes to the run's bar.
+Cancel sends `DELETE /v2/consumer/workflows/{id}` (Civitai refunds a job that had not started). The key goes as
+`Authorization: Bearer`, to Civitai's host only: a picture link on another host is fetched without it.
+
+**`externalId`** is `scumble-<runId>`, Civitai's idempotency key: a submit with no answer, or with 408 / 425 / 429 / 5xx,
+goes again with the same body (Retry-After honoured), at most four sends, and Civitai answers the workflow it already has
+instead of a second paid one. Any other 4xx ends the run at once ("Nothing was charged"); a 401 names the key.
+
+**Safe for work only.** `allowMatureContent: false` and `upgradeMode: "manual"`: nothing is paid in yellow Buzz, and a
+picture Civitai rates as mature (`available: false`, an `nsfwLevel`) is a plain error, not a download. A refusal that
+names Civitai's moderation (a 4xx, a failed step's `output.errors`, a picture's `blockedReason`) is an error marked
+`blocked`, never sent again: repeated refused prompts can get the account muted. `no_provider_available`, `expired` and
+`canceled` have words of their own; a step's `warnings` (a model that retires) go to the log.
+
+**Pictures** go inline as data URLs (the schema's `images` takes "a URL, a DataURL or a Base64 string"; the blob
+upload's request body is not described in the OpenAPI file, so it is not used). `options.max_bytes` (8 MB) sends an
+opaque picture above it as JPEG. The answer is asked as PNG (`outputFormat`; Civitai's default is JPEG), one at a time
+(`quantity: 1`).
+
+**A variant's `options`:** `engine` and `model` (the step's discriminators, `flux2` / `klein`), `max_images` (an edit's
+`images`, the crop included), `prompt_max` (a longer prompt is refused, never cut), `max_bytes`, and `min` / `max` /
+`step`, the size grid a new image is put on (the asked size, else the asked aspect at 1024 x 1024's area; an edit's crop
+comes on the grid from the variant's `limits`). Settings rows go into the step's input under their keys.
+
+| Recipe | Input | Pictures | Size | Rows | Buzz (the docs' formula) |
+|---|---|---|---|---|---|
+| `flux2_klein` (`civitai`, not the default) | `engine: "flux2", model: "klein"`, `editImage` (the crop, then the references), Generate new `createImage`, or `editImage` with the references alone | 2 (the docs; the schema says 7, four on 9B) | 512-2048, multiple of 16; prompt at most 1,000 characters | Model `modelVersion` 9b (default; Civitai runs it on fal) / 4b (Civitai's own workers), Steps 4 (4-50), CFG 1 (1-20) | `0.5` (9B) or `0.3` (4B) x steps x pictures x (CFG 1: 1, else 2): a 9B edit with the crop alone at the defaults is about 4 |
+
+No mask goes on Klein (its input has none): the crop is edited whole and the stitch keeps the selection. The answer's
+`info` carries the workflow id and `cost.total` as `buzz`.
+
+**Tests.** `tools/civitai_test.js` (in the `recipes` gate) drives the adapter against a scripted host and holds every
+body against the schema excerpt: the variant's rows inside the schema's ranges, an edit's and a new image's fields,
+the refusals before anything is sent (pictures, the grid, the prompt's length), the resend with one `externalId`
+after a lost answer, a 401, field errors and a moderation refusal sent once, a failed / expired / canceled / withheld
+/ blocked workflow, Cancel's `DELETE`, and an expired picture link read again from the workflow.
+`tools/refs_layout_test.js` and `tools/recipes_test.js` know the variant.
