@@ -17,6 +17,10 @@ the section for its version; `docs/` and the commit history hold the technical d
   Civitai worker"); a Cancel says whether Civitai refunds the run (it had not started) or charges it (it was running).
   A run whose end Scumble could not see (the network gone, the app closed or crashed) is kept: its picture opens as a
   document of its own once Civitai has it. Not run yet.
+- **Qwen Image Edit 2511 on Civitai**, a new recipe: edits of the crop with up to nine reference pictures beside it
+  (no mask: the stitch keeps your selection), new images from the prompt (Qwen Image) or from reference pictures, Steps
+  and CFG. **Z-Image Turbo and Z-Image [base] on Civitai** for Generate new. Paid in Buzz like FLUX.2 [klein] there.
+  Not run yet.
 
 ## 0.1.65 - 2026-12-18
 

@@ -1,0 +1,75 @@
+{
+  "id": "qwen_image_edit_2511",
+  "kind": "provider",
+  "name": "Qwen Image Edit 2511",
+  "family": "Qwen",
+  "refs": {
+    "name": "image {n}"
+  },
+  "description": "Alibaba's Qwen Image Edit 2511 (the 20B open model) hosted on Civitai: instruction edits of the crop with up to nine reference pictures beside it, and new images from the prompt (Qwen Image, its latest release) or from reference pictures. No mask: the stitch keeps the selection. Civitai only; written from Civitai's documentation, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 8,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "qwen/20b",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 8,
+        "min": 64
+      },
+      "options": {
+        "engine": "sdcpp",
+        "ecosystem": "qwen",
+        "model": "20b",
+        "version": "2511",
+        "text_version": "latest",
+        "label": "Qwen Image Edit 2511",
+        "edit_size": false,
+        "max_images": 10,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 64,
+        "max": 2048,
+        "step": 8
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 2.5,
+              "min": 1,
+              "max": 10,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz (blue, green or yellow; Scumble asks for safe-for-work results only, so a result Civitai rates as mature is withheld). Written from Civitai's documentation and OpenAPI file (2026-12-25); not run against the live API yet. An edit runs Qwen Image Edit 2511 on the crop plus up to nine reference layers (ten pictures in all), no mask input: the stitch keeps the selection. Civitai takes an edit's size from its first picture, the crop (64 to 2048 pixels a side, on an 8 px grid). Generate new runs Qwen Image (latest) at the asked size; with reference layers shown it runs the 2511 edit on them and answers at the first one's size. The negative prompt is sent. Buzz by Civitai's formula: an edit 40 x (pixels of the crop / 1024²) x Steps / 20 x (1 + 0.1 for each picture past the first), so a 1024 x 1024 crop alone at 20 steps is about 40; a new image 30 x pixels / 1328² x Steps / 20, about 18 at 1024 x 1024.",
+      "text": {
+        "refs": {}
+      }
+    }
+  }
+}

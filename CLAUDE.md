@@ -707,7 +707,9 @@ planning it. A new item gets its number and a few lines here; its research goes 
   2026-12-25, unreleased, not run** (the workflow noted at the submit, kept when the run cannot say how it ended;
   `recoverCloudJobs` sends each note to its provider's `recoverJobs`, `civitai.recoverJobs` reads by id for a week;
   the Cancel's refund line; "Civitai is loading the model" / "waiting for a Civitai worker" in the bar by `noteKey`).
-  Next: C4.
+  **C4 built 2026-12-25, unreleased, not run** (`recipes/qwen_image_edit_2511.json`, Civitai alone: sdcpp Qwen 20B,
+  the edit on 2511 with nine references, new images on latest; Civitai variants of `z_image_turbo` / `z_image`, Generate
+  new only; `options.ecosystem` / `version` / `edit_size`). Next: C5.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

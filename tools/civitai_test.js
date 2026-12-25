@@ -69,7 +69,8 @@ function merged(name) {
 /** What is wrong with `obj` against the merged schema `name` (one level; arrays of strings and enums held). */
 function problems(obj, name) {
     const { props, req } = merged(name), bad = [];
-    for (const k of req) if (!(k in obj)) bad.push(`lacks ${k}`);
+    // a read-only property is the answer's (Qwen's edit width and height): required of it, never of a request
+    for (const k of req) if (!(k in obj) && !(deref(props[k]) || {}).readOnly && !(props[k] || {}).readOnly) bad.push(`lacks ${k}`);
     for (const [k, v] of Object.entries(obj)) {
         const sc = props[k];
         if (!sc) { bad.push(`${k} is no field of ${name}`); continue; }
@@ -466,6 +467,55 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         globalThis.fetch = async () => { throw new Error("no fetch without a key"); };
         try { r = await civitai.recoverJobs(mem([notes[0]]), { key: "" }, H); } finally { globalThis.fetch = realFetch; }
         check("... without a key nothing is asked: the notes wait, unanswered", r.unanswered === 1 && r.skipped === "no key" && !r.pictures.length, short(r));
+    });
+
+    await section("11. Qwen Image Edit 2511 and Z-Image on sdcpp (C4)", async () => {
+        const QR = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "qwen_image_edit_2511.json"), "utf8"));
+        const Q = QR.providers.civitai;
+        const ZT = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "z_image_turbo.json"), "utf8")).providers.civitai;
+        const ZB = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "z_image.json"), "utf8")).providers.civitai;
+        const qe = merged("Qwen20bEditImageGenInput").props, qc = merged("Qwen20bCreateImageGenInput").props;
+        const qreq = (extra = {}) => ereq({ model: Q.model, options: Q.options, params: defaults(Q.settings), image: png(1000, 752, 1), width: 1000, height: 752, ...extra });
+        const qtreq = (extra = {}) => treq({ model: Q.model, options: Q.options, params: defaults(Q.settings), ...extra });
+        const zreq = (v, extra = {}) => treq({ model: v.model, options: v.options, params: defaults(v.settings), ...extra });
+        const within = (rows, props) => rows.every((r) => r.key in props && (!r.spec[1] || (r.spec[1].min == null || r.spec[1].min >= (deref(props[r.key]).minimum ?? -Infinity)) && (r.spec[1].max == null || r.spec[1].max <= (deref(props[r.key]).maximum ?? Infinity))));
+
+        check("the Qwen recipe: Civitai alone and its default; the edit on 2511, a new image on latest (each in its schema's enum)",
+            QR.default === "civitai" && eq(Object.keys(QR.providers), ["civitai"]) && Q.options.version === "2511" && qe.version.enum.includes("2511") && Q.options.text_version === "latest" && qc.version.enum.includes("latest"), short(Q.options));
+        check("... ten pictures at most (the crop and nine references, the schema's maxItems), sizes 64..2048 on an 8 px grid, the prompt at most 10,000",
+            Q.options.max_images === qe.images.maxItems && Q.options.min === qc.width.minimum && Q.options.max === qc.width.maximum && Q.options.step === 8 && eq(Q.limits, { max: 2048, step: 8, min: 64 }) && Q.options.prompt_max === qe.prompt.maxLength);
+        check("... its Settings rows are fields of the Qwen input, inside the schema's ranges", within(Q.settings, qe), short(Q.settings.map((r) => r.key)));
+
+        let x = await run(qreq({ references: [REF[0], REF[1]], negative: "blurry" }));
+        check("an edit: sdcpp / qwen / 20b, editImage on 2511, the crop then the references, no width or height (read-only: Civitai takes the crop's)",
+            !x.err && x.input.engine === "sdcpp" && x.input.ecosystem === "qwen" && x.input.model === "20b" && x.input.operation === "editImage" && x.input.version === "2511" && !("width" in x.input) && !("height" in x.input) && x.input.images.length === 3 && same(x.input.images[0], png(1000, 752, 1)) && same(x.input.images[2], REF[1]), x.err || short(x.input));
+        check("... only Qwen20bEditImageGenInput fields, each in its enum and range; the negative prompt and png sent", !problems(x.input, "Qwen20bEditImageGenInput").length && x.input.negativePrompt === "blurry" && x.input.outputFormat === "png" && x.input.steps === 20 && x.input.cfgScale === 2.5, short(problems(x.input, "Qwen20bEditImageGenInput")));
+        check("... the info names the model and its release", x.out && /^qwen\/20b 2511$/.test(x.out.info.model) && x.out.info.size === "the first picture's", short(x.out && x.out.info));
+        x = await run(qreq({ image: png(1001, 752, 1), width: 1001 }));
+        check("a crop off the 8 px grid is refused before anything is sent, in Qwen's name", x.err && /Civitai Qwen Image Edit 2511 takes 64 to 2048 pixels a side in steps of 8; the crop is 1001 × 752/.test(x.err) && !x.quotes.length && !x.posts.length, x.err);
+        x = await run(qreq({ references: Array.from({ length: 10 }, (_, i) => png(64, 64, i)) }));
+        check("eleven pictures (the crop and ten references) are refused", x.err && /at most 10 pictures, the crop included; this run has 11/.test(x.err) && !x.posts.length, x.err);
+        x = await run(qtreq({ width: 1000, height: 752 }));
+        check("a new image: createImage on latest at the asked size on the 8 px grid, only Qwen20bCreateImageGenInput fields",
+            !x.err && x.input.operation === "createImage" && x.input.version === "latest" && x.input.width === 1000 && x.input.height === 752 && !("images" in x.input) && !problems(x.input, "Qwen20bCreateImageGenInput").length, x.err || short(problems(x.input, "Qwen20bCreateImageGenInput")));
+        x = await run(qtreq({ references: [REF[2]] }));
+        check("... with a reference: the 2511 edit on it, no size (the answer comes at the reference's)", !x.err && x.input.operation === "editImage" && x.input.version === "2511" && !("width" in x.input) && x.input.images.length === 1 && !problems(x.input, "Qwen20bEditImageGenInput").length, x.err || short(x.input));
+
+        for (const [v, name, schema, steps, cfg] of [[ZT, "turbo", "ZImageTurboCreateImageGenInput", 9, 1], [ZB, "base", "ZImageBaseCreateImageGenInput", 20, 4]]) {
+            const props = merged(schema).props;
+            check(`Z-Image ${name}: Generate new only, no references, sizes 64..2048 on a 16 px grid, the rows inside the schema`,
+                v.edit === false && v.options.text_refs === false && v.options.ecosystem === "zImage" && v.options.model === name && v.options.min === props.width.minimum && v.options.max === props.width.maximum && v.options.step === 16 && within(v.settings, props)
+                && defaults(v.settings).steps === steps && defaults(v.settings).cfgScale === cfg && steps === deref(props.steps).default && cfg === deref(props.cfgScale).default, short(v.options));
+            x = await run(zreq(v, { width: 1344, height: 760 }));
+            check(`... a run: createImage, sdcpp / zImage / ${name}, no version, 1344 x 768 on the grid, only ${schema} fields`,
+                !x.err && x.input.engine === "sdcpp" && x.input.ecosystem === "zImage" && x.input.model === name && x.input.operation === "createImage" && !("version" in x.input) && x.input.width === 1344 && x.input.height === 768 && !problems(x.input, schema).length, x.err || short(problems(x.input, schema)));
+        }
+        const lay = civitai.textLayout(zreq(ZT, { references: [REF[0]] }));
+        x = await run(zreq(ZT, { references: [REF[0]] }));
+        check("Z-Image with reference layers shown: the route declares the drop, and the adapter sends createImage without them",
+            lay && /Z-Image Turbo makes a new image from the prompt alone/.test(lay.drops || "") && !x.err && x.input.operation === "createImage" && !("images" in x.input), short({ drops: lay && lay.drops, err: x.err }));
+        const idx = fs.readFileSync(path.join(ROOT, "electron", "main", "recipes_store.js"), "utf8");
+        check("the recipes load: Qwen 2511 named in the recipes folder, both Z-Image recipes list civitai", fs.existsSync(path.join(ROOT, "recipes", "qwen_image_edit_2511.json")) && !!ZT && !!ZB && /TEXT_PROVIDERS = new Set\(\[[^\]]*"civitai"/.test(idx));
     });
 
     const failed = results.filter((x) => !x).length;

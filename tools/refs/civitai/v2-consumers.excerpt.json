@@ -1,5 +1,5 @@
 {
- "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein only; discriminator mappings cut to those. Held against by tools/civitai_test.js.",
+ "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein, Qwen 20B (C4) and Z-Image (C4); discriminator mappings cut to those. Held against by tools/civitai_test.js.",
  "info": {
   "title": "Civitai Orchestration Consumer API",
   "description": "The Civitai Orchestration API is a RESTful API that allows you to interact with the Civitai Orchestration system. The API is designed to be simple and easy to use, and is built on top of the OpenAPI specification.",
@@ -298,7 +298,8 @@
     "discriminator": {
      "propertyName": "engine",
      "mapping": {
-      "flux2": "#/components/schemas/Flux2ImageGenInput"
+      "flux2": "#/components/schemas/Flux2ImageGenInput",
+      "sdcpp": "#/components/schemas/SdCppImageGenInput"
      }
     }
    },
@@ -1592,6 +1593,719 @@
      }
     },
     "additionalProperties": false
+   },
+   "SdCppImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine"
+      ],
+      "type": "object",
+      "properties": {
+       "ecosystem": {
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "ecosystem",
+       "mapping": {
+        "qwen": "#/components/schemas/QwenImageGenInput",
+        "zImage": "#/components/schemas/ZImageImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "QwenImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/SdCppImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "20b": "#/components/schemas/Qwen20bImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "Qwen20bImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/QwenImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampleMethod": {
+        "default": "euler",
+        "$ref": "#/components/schemas/SdCppSampleMethod"
+       },
+       "schedule": {
+        "default": "simple",
+        "$ref": "#/components/schemas/SdCppSchedule"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 2.5
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "model": {
+        "enum": [
+         "20b"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/Qwen20bCreateImageGenInput",
+        "editImage": "#/components/schemas/Qwen20bEditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "Qwen20bCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Qwen20bImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "version": {
+        "enum": [
+         "latest",
+         "2509",
+         "2512"
+        ],
+        "type": "string",
+        "default": "latest"
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "20b"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "Qwen20bEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Qwen20bImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "height",
+       "images",
+       "model",
+       "operation",
+       "width"
+      ],
+      "type": "object",
+      "properties": {
+       "version": {
+        "enum": [
+         "latest",
+         "2509",
+         "2511"
+        ],
+        "type": "string",
+        "default": "latest"
+       },
+       "images": {
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 0,
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 0,
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "20b"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ZImageImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/SdCppImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "zImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "turbo": "#/components/schemas/ZImageTurboImageGenInput",
+        "base": "#/components/schemas/ZImageBaseImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ZImageTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ZImageImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampleMethod": {
+        "default": "euler",
+        "$ref": "#/components/schemas/SdCppSampleMethod"
+       },
+       "schedule": {
+        "default": "simple",
+        "$ref": "#/components/schemas/SdCppSchedule"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 9
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "controlNets": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ImageJobControlNet"
+        }
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "zImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ZImageTurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ZImageTurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ZImageTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "zImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ZImageBaseImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ZImageImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampleMethod": {
+        "default": "euler",
+        "$ref": "#/components/schemas/SdCppSampleMethod"
+       },
+       "schedule": {
+        "default": "simple",
+        "$ref": "#/components/schemas/SdCppSchedule"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 4
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "controlNets": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ImageJobControlNet"
+        }
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "zImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ZImageBaseCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ZImageBaseCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ZImageBaseImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "zImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "sdcpp"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
    }
   }
  }

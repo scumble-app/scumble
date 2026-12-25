@@ -4283,6 +4283,19 @@ lost answers are sent again as the submit's are, and nothing it ends with was se
 The run's notes say what Civitai charged (the finished workflow's `cost.total`); `info.estimate` holds the whatif's.
 The creator fees of LoRAs (`cost.fees`) come with C6.
 
+**The models (C4).** `options.engine` and `options.model` name the input (`flux2` / `klein`); the sdcpp engine's models
+also name their family (`options.ecosystem`) and may name a release (`options.version` for an edit, `text_version` for
+a new image), and `options.label` is the model's name in the words:
+- *FLUX.2 [klein] 9B (hosted)*, variant `civitai`: `flux2` / `klein`, edit and new, 512-2048 on 16 px (C1).
+- *Qwen Image Edit 2511* (`recipes/qwen_image_edit_2511.json`, Civitai alone): `sdcpp` / `qwen` / `20b`, an edit on
+  `version: "2511"` with the crop and up to nine references (`images`, ten at most), a new image on `"latest"` at the
+  asked size (64-2048 on 8 px), a new image with references on the 2511 edit. An edit's `width` and `height` are
+  read-only in Civitai's schema (it takes the first picture's size), so `edit_size: false` sends none.
+- *Z-Image Turbo* and *Z-Image [base]*, variant `civitai`: `sdcpp` / `zImage` / `turbo` (Steps 9, CFG 1) or `base`
+  (Steps 20, CFG 4), createImage only (`edit: false`), 64-2048 on 16 px; `text_refs: false` declares the drop of the
+  reference layers.
+Steps and CFG are Settings rows on each; the negative prompt goes as `negativePrompt`.
+
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit
 (`provider: "civitai"`) and stays there when the run cannot say how it ended (status reads with no answer or refused,
 a time-out or a Cancel whose stop Civitai did not confirm, a succeeded workflow whose picture did not come down); the
@@ -4323,7 +4336,7 @@ after a lost answer, a 401, field errors and a moderation refusal sent once, a f
 whatif's id and body, the threshold and its question answered yes / no / not at all / cancelled, no window, not enough
 Buzz, a 402, no cost named, a whatif without answer or refused), the job's note (made at the submit, kept or taken
 out by how the run ended, in flight while it runs), the Cancel's refund line, the stage in the bar, and
-`recoverJobs` over every status (`tools/cloudjobs_test.js` holds `recoverCloudJobs`'s dispatch by provider). The
+`recoverJobs` over every status, Qwen's and Z-Image's bodies against their schemas (`tools/cloudjobs_test.js` holds `recoverCloudJobs`'s dispatch by provider). The
 `editor` gate's step
 `a_paid_run_above_its_threshold_asks_in_the_window_first` drives the loopback provider through the same gate
 (`params.estimate`, `ask_above`, `insufficient`) and answers the real dialog.

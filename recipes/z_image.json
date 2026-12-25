@@ -3,7 +3,7 @@
   "kind": "provider",
   "name": "Z-Image [base]",
   "family": "Tongyi",
-  "description": "Tongyi's full Z-Image. Text to image only: it has no editing endpoint, so it works in \"Generate new\", not in Generate. Model id from fal's model index on 2026-09-11; the adapter is written from the provider's schema and has not run against the live API yet.",
+  "description": "Tongyi's full Z-Image. Text to image only: it has no editing endpoint, so it works in \"Generate new\", not in Generate. Model id from fal's model index on 2026-09-11; the adapter is written from the provider's schema and has not run against the live API yet. Also on Civitai.",
   "default": "fal",
   "providers": {
     "fal": {
@@ -54,6 +54,57 @@
         }
       ],
       "note": "Text to image only. Use it from \"Generate new\"; the Generate button answers that this recipe has no edit path."
+    },
+    "civitai": {
+      "model": "zImage/base",
+      "edit": false,
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64
+      },
+      "options": {
+        "engine": "sdcpp",
+        "ecosystem": "zImage",
+        "model": "base",
+        "label": "Z-Image [base]",
+        "text_refs": false,
+        "prompt_max": 10000,
+        "min": 64,
+        "max": 2048,
+        "step": 16
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 4,
+              "min": 1,
+              "max": 10,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "text": {},
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz (blue, green or yellow; Scumble asks for safe-for-work results only, so a result Civitai rates as mature is withheld). Written from Civitai's documentation and OpenAPI file (2026-12-25); not run against the live API yet. Text to image only on Civitai: it works in \"Generate new\", not in Generate, and reference layers are left out. The size you ask for goes at 64 to 2048 pixels a side on a 16 px grid. The negative prompt is sent. About 20 Buzz a picture at the default steps (Civitai's docs)."
     }
   }
 }

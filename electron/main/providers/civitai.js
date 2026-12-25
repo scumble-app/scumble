@@ -58,7 +58,7 @@ const sleepOf = (ctx) => (ms) => (ctx && typeof ctx.sleep === "function" ? ctx.s
 /** The step's label for messages: "Civitai FLUX.2 Klein 9b". */
 function whoOf(req) {
     const o = req.options || {}, p = req.params || {};
-    const name = o.model === "klein" ? "FLUX.2 Klein" : String(o.model || req.model || "");
+    const name = o.label ? String(o.label) : o.model === "klein" ? "FLUX.2 Klein" : String(o.model || req.model || "");
     return `Civitai ${name}${p.modelVersion ? " " + p.modelVersion : ""}`.trim();
 }
 
@@ -124,7 +124,14 @@ function inputFor(req, ctx, info) {
     if (+o.prompt_max > 0 && prompt.length > +o.prompt_max) {
         throw new Error(`${who} takes prompts of at most ${+o.prompt_max} characters; this one has ${prompt.length}. Shorten it (boxes add their text to the prompt). Nothing was sent.`);
     }
-    const input = { engine: String(o.engine || ""), model: String(o.model || "") };
+    const input = { engine: String(o.engine || "") };
+    // sdcpp's models name their family (`ecosystem`: qwen, zImage, sdxl) beside the model (C4)
+    if (o.ecosystem) input.ecosystem = String(o.ecosystem);
+    input.model = String(o.model || "");
+    // a model's release: Qwen 20B edits on 2511 (`version`), makes a new image on `text_version` (latest)
+    const versionOf = (edit) => (edit ? o.version : (o.text_version || o.version));
+    // an edit whose size the engine takes from its first picture (Qwen: width and height are read-only on editImage)
+    const sizeOnEdit = o.edit_size !== false;
     const max = +o.max_images > 0 ? +o.max_images : null;
     const pic = (bytes, what) => {
         const b = withinBytes(bytes, what, o, ctx, who);
@@ -141,11 +148,14 @@ function inputFor(req, ctx, info) {
         const given = req.references || [];
         const lay = textLayout(req), n = countOf(lay);
         if (lay.max != null && n > lay.max) throw new Error(`${who} takes at most ${lay.max} reference picture${lay.max === 1 ? "" : "s"} for a new image; this run has ${n}: hide reference layers. Nothing was sent.`);
-        if (given.length) {
+        if (given.length && o.text_refs !== false) {
             input.operation = "editImage";
             input.images = given.map((b, i) => pic(b, `reference picture ${i + 1}`));
+            if (!sizeOnEdit) { delete input.width; delete input.height; }
+            if (versionOf(true)) input.version = String(versionOf(true));
         } else {
             input.operation = "createImage";
+            if (versionOf(false)) input.version = String(versionOf(false));
         }
     } else {
         const lay = layout(req), n = countOf(lay);
@@ -156,8 +166,8 @@ function inputFor(req, ctx, info) {
         const [lo, hi, st] = [+o.min > 0 ? +o.min : 512, +o.max > 0 ? +o.max : 2048, +o.step > 0 ? +o.step : 16];
         if (size.some((v) => v < lo || v > hi || v % st)) throw new Error(`${who} takes ${lo} to ${hi} pixels a side in steps of ${st}; the crop is ${size[0]} × ${size[1]}. Nothing was sent.`);
         input.operation = "editImage";
-        input.width = size[0];
-        input.height = size[1];
+        if (sizeOnEdit) { input.width = size[0]; input.height = size[1]; }
+        if (versionOf(true)) input.version = String(versionOf(true));
         input.images = [pic(req.image, "crop"), ...(req.references || []).map((b, i) => pic(b, `reference picture ${i + 1}`))];
     }
     input.prompt = prompt;
@@ -171,7 +181,7 @@ function inputFor(req, ctx, info) {
     input.quantity = 1;
     input.outputFormat = "png";
     info.operation = input.operation;
-    info.size = `${input.width}x${input.height}`;
+    info.size = input.width ? `${input.width}x${input.height}` : "the first picture's";
     return input;
 }
 
@@ -192,9 +202,13 @@ function layout(req) {
     return layoutOf({ seq: [["crop", `${F}[0]`], ...refRoles(req).map(([role, i]) => [role, `${F}[${i + 1}]`, i])], max: +o.max_images > 0 ? +o.max_images : null });
 }
 
-/** A new image's references: `images` from its first place (an editImage at the asked size), as many as max_images. */
+/**
+ * A new image's references: `images` from its first place (an editImage at the asked size), as many as max_images; a
+ * model that makes new images from the prompt alone (Z-Image, `text_refs: false`) declares the drop.
+ */
 function textLayout(req) {
     const o = req.options || {};
+    if (o.text_refs === false) return layoutOf({ drops: `Civitai's ${o.label || o.model || "model"} makes a new image from the prompt alone: reference images are left out` });
     const F = "steps[0].input.images";
     return layoutOf({ seq: refRoles(req).map(([role, i]) => [role, `${F}[${i}]`, i]), max: +o.max_images > 0 ? +o.max_images : null });
 }
@@ -544,6 +558,6 @@ module.exports = {
         }
         const cost = wf.cost && wf.cost.total != null && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
         const notes = [cost != null ? `Civitai charged ${cost} Buzz.` : sent.estimate != null ? `Civitai estimated about ${sent.estimate} Buzz.` : ""].filter(Boolean);
-        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.engine}/${o.model}${input.modelVersion ? " " + input.modelVersion : ""}`, id, buzz: cost, ...sent } };
+        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.ecosystem || o.engine}/${o.model}${input.modelVersion ? " " + input.modelVersion : ""}${input.version ? " " + input.version : ""}`, id, buzz: cost, ...sent } };
     },
 };

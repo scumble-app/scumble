@@ -426,3 +426,22 @@ What differs from the plan:
 - A Civitai note is read for a week, not Comfy's day (Civitai keeps a workflow 30 days); the notes file's push-out of
   aged remote notes still uses the day.
 - The stall limit stayed the 15 minutes C1 set.
+
+**C4 built 2026-12-25** (the user: "mach weiter bis der kontext zu voll wird"; not run live):
+- `recipes/qwen_image_edit_2511.json`: Civitai alone, `sdcpp` / `qwen` / `20b`; an edit on 2511 with the crop and up
+  to nine references, Generate new on latest at the asked size (with references: the 2511 edit on them); Steps 20,
+  CFG 2.5 (the schema's defaults); 64-2048 on 8 px.
+- `z_image_turbo.json` and `z_image.json` gain a `civitai` variant, Generate new only: `zImage` turbo (Steps 9, CFG 1)
+  and base (Steps 20, CFG 4), 64-2048 on 16 px; reference layers are dropped with a note (`text_refs: false`).
+- `civitai.js` `inputFor`: `options.ecosystem`, `version` / `text_version`, `edit_size: false` (no width or height on
+  an editImage), `label` for the words; `textLayout` declares the drop for `text_refs: false`.
+- The schema excerpt holds the Qwen 20B and Z-Image inputs now (from the same OpenAPI file, read again 2026-12-25);
+  `problems()` skips a read-only property's required mark. `tools/civitai_test.js` section 11 (16 checks, 129 in all);
+  five mutations, all caught.
+
+What differs from the plan:
+- An edit sends no `width` / `height`: the OpenAPI file marks them read-only on Qwen's editImage (the plan meant to
+  send them so the answer has the crop's shape; the stitch fits an answer of another size anyway). A live run shows
+  whether Civitai keeps the crop's size.
+- No Negative prompt row: the editor's negative prompt already goes with every Civitai run.
+- LoRA rows wait for C6, as planned.

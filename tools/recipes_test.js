@@ -363,6 +363,8 @@ async function main() {
             // Seedream 5.5: up to ten pictures for a new image as for an edit; WaveSpeed's text route takes none, its edit route does
             seedream_5_5: { toapis: {}, ark: {}, wavespeed: { model: "bytedance/seedream-v5.5/edit" }, comfyrouter: {}, oxen: {}, openrouter: {} },
             qwen_image_edit: { toapis: {}, comfyrouter: {}, oxen: {}, wavespeed: {} },
+            // Qwen Image Edit 2511 on Civitai (item 91 C4): a new image with references runs the 2511 edit on them
+            qwen_image_edit_2511: { civitai: {} },
             qwen_image_2_1: { oxen: {} },
             hy_image_3_5: { comfypartner: {} },
             grok_imagine: { fal: { model: "xai/grok-imagine-image/v2.0/edit" }, openrouter: {}, oxen: { model: "xai-grok-imagine-image-edit" } },
@@ -377,7 +379,7 @@ async function main() {
         // models, a single-picture edit field, a Comfy Router dialect with no input picture, Reve (its edit cap unread)
         const TAKES_NONE = {
             ideogram_4: ["fal", "comfyrouter", "oxen"], krea_2: ["fal", "openrouter", "comfyrouter", "oxen"],
-            recraft_v4: ["fal", "openrouter"], z_image: ["fal"], z_image_turbo: ["fal", "oxen", "magnific"], mystic: ["magnific"], reve: ["wavespeed"],
+            recraft_v4: ["fal", "openrouter"], z_image: ["fal", "civitai"], z_image_turbo: ["fal", "oxen", "magnific", "civitai"], mystic: ["magnific"], reve: ["wavespeed"],
             qwen_image_edit: ["fal", "replicate"], grok_imagine: ["comfyrouter"], ideogram_4_5: ["replicate", "wavespeed", "comfyrouter"], ideogram_4_6: ["comfyrouter", "comfycloud", "fal", "replicate", "ideogram"],
             // Comfy Cloud's text-to-image graphs (item 35 V6 step 5): a template that takes no picture
             cloud_anima_base: ["comfycloud"], cloud_anima_preview: ["comfycloud"], cloud_flux2_klein_9b: ["comfycloud"], cloud_ideogram_4: ["comfycloud"],
@@ -407,7 +409,7 @@ async function main() {
             }
         }
         const stale = Object.entries(TEXT_REFS).flatMap(([id, rows]) => Object.keys(rows).map((pid) => `${id}/${pid}`)).filter((n) => !seen.has(n));
-        check(`every shipped variant with a text shape carries the table's text.refs, normalised (${withRefs} take references of ${withText})`, !wrong.length && withRefs === 158, wrong.slice(0, 5).join(" | ") || `${withRefs} with text.refs`);
+        check(`every shipped variant with a text shape carries the table's text.refs, normalised (${withRefs} take references of ${withText})`, !wrong.length && withRefs === 159, wrong.slice(0, 5).join(" | ") || `${withRefs} with text.refs`);
         check("every row of the table names a shipped provider variant", !stale.length, stale.join(", "));
         check("every text shape without text.refs is on the takes-none list", !none.length, none.join(", "));
         const noneStale = Object.entries(TAKES_NONE).flatMap(([id, pids]) => pids.map((pid) => `${id}/${pid}`)).filter((n) => { const [id, pid] = n.split("/"); const r = list.find((x) => x.id === id); return !r || !r.providers[pid] || !r.providers[pid].text || r.providers[pid].text.refs !== null; });
