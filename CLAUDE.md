@@ -690,10 +690,14 @@ planning it. A new item gets its number and a few lines here; its research goes 
   (`POST /v2/consumer/workflows`, `GET .../{id}`; images back as signed URLs with an `nsfwLevel`). Engines: SD1, SDXL,
   Flux 1, Flux 2 (Klein, Dev, Pro, Max), Z-Image, Qwen and more; `editImage` with reference pictures (Klein up to 2,
   Qwen up to 10), `createVariant` with `strength`, pictures as URL or base64; LoRAs by AIR (`urn:air:...` with a
-  strength), so any Civitai LoRA without a download. No mask field found (the crop is edited whole, the stitch keeps
-  the selection), no raw ComfyUI graph. An official MCP at `/mcp/v2` (Bearer only, no OAuth). Read from
-  developer.civitai.com 2026-12-25 (the docs, not run). Plan: `docs/PLAN_CIVITAI.md` (a Fable session). For a coming
-  update.
+  strength), so any Civitai LoRA without a download. No mask on the Flux 2 / Qwen / SDXL / Z-Image steps (the crop is
+  edited whole, the stitch keeps the selection; gpt-image-2 there has `maskImage`); a raw ComfyUI graph only through
+  `customComfy`, billed by runtime (not planned). An official MCP at `/mcp/v2` (Bearer only, no OAuth). Read from
+  developer.civitai.com 2026-12-25 (the docs, not run). **Planned 2026-12-25:** `docs/PLAN_CIVITAI.md`, sessions C1
+  (adapter, key, Klein variant) C2 (the Buzz estimate by `whatif`, ask above a threshold) C3 (job notes, recovery,
+  cancel) C4 (Qwen Image Edit 2511, Z-Image) C5 (SDXL hosted) C6 (LoRA rows by AIR or civitai.com URL) C7 (docs);
+  nine questions with defaults in its §4 (SFW only, no free tier, blobs), what the docs left open in its §6. For a
+  coming update.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

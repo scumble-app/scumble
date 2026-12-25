@@ -1,0 +1,326 @@
+# Civitai as a provider (item 91)
+
+The user, 2026-12-25: "können wir ... die civitai api zum gennerieren nutzen ?", then "ja" to an item and a plan.
+Plans with Fable, builds with Opus (the user's rule). This plan builds nothing; every fact below was read from
+Civitai's developer docs and their OpenAPI file on 2026-12-25, nothing was run, no key was used.
+
+## 1. What Civitai's Orchestration API is (read 2026-12-25)
+
+Not the read-only site API (`civitai.com/api/v1`) but the generation service at `https://orchestration.civitai.com`.
+Work is a **workflow** of **steps** (`$type: "imageGen"` for pictures); the jobs of a step are claimed by racing
+workers (Civitai's own, and partners: the Klein 9B runs on fal, "its license bars our own hardware").
+
+**Key.** `Authorization: Bearer <token>`, a key made on the civitai.com account page. Nothing else (no OAuth for the
+REST API).
+
+**Submit, wait, poll.** `POST /v2/consumer/workflows?wait=<s>&whatif=<bool>&hideMatureContent=<bool>` with
+`{ steps: [{ $type: "imageGen", input: {...} }], ...workflow fields }`. 200 when it ended inside `wait`, 202 while it
+runs, 400 validation, 401, 403, 429 with `Retry-After`. Then `GET /v2/consumer/workflows/{id}`; the docs' polling
+cadence is 2 s, 5 s, 10 s, 15 s, then every 30 s. Cancel is `DELETE /v2/consumer/workflows/{id}`, which refunds a job
+that had not started. The per-recipe shortcut `POST /v2/consumer/recipes/imageGen` blocks, has no 202 and cancels the
+workflow when the connection drops: not for Scumble. Webhooks need a public HTTPS endpoint: not for a desktop app.
+
+**`externalId` is an idempotency key** (OpenAPI `WorkflowTemplate.externalId`): a workflow with the same (user,
+externalId), *including one from an earlier `whatif=true` request*, is returned instead of a new one; at most 128
+characters, `[A-Za-z0-9_-]+`. After a dropped submit the same body with the same id gives back the running workflow
+(200), so a submit can be sent again without paying twice. A whatif and its real run need two different ids.
+
+**Statuses.** `unassigned` -> `preparing` (models are downloading; a `preparation` object with `queuePosition`,
+`etaSeconds`, `boostedEtaSeconds`) <-> `scheduled` -> `processing` -> `succeeded` | `failed` | `expired` | `canceled`.
+`estimatedProgressRate` 0-1. Workflows are kept 30 days unless `ephemeral` (which needs a callback or `wait` > 0).
+Steps carry `priority`, `timeout`, `retries`; `warnings` carry deprecations. Result caching and dedup are best effort,
+and a cached step is not charged.
+
+**Results.** An imageGen step's output is `{ images: [{ id, width, height, url, urlExpiresAt, previewUrl,
+previewUrlExpiresAt, available, nsfwLevel, blockedReason, jobId }], errors }`. The URLs are signed and expire at
+`urlExpiresAt`: never store one, download the bytes; for a fresh URL read the workflow again or
+`GET /v2/consumer/blobs/{blobId}` (a 302; query `nsfwLevel`, `download`). `outputFormat` defaults to **jpeg** (enum
+jpeg, png, webP, gif, svg): Scumble asks for png.
+
+**Money: Buzz.** Three kinds: blue (earned) and green (bought) pay SFW only, yellow (bought) pays SFW and mature. The
+default charge order is blue, green, yellow. `allowMatureContent: true` forces yellow; false means SFW only.
+`upgradeMode` manual withholds mature output until a `PUT`/`PATCH` with `allowMatureContent: true`, automatic charges
+yellow inline (default automatic); `currencies` limits what may pay. **`whatif=true`** returns the workflow with its
+`cost` (`WorkflowCost { base, factors, fixed, tips, fees, variable, creatorShare, total }`, `fees` per resource keyed
+by AIR, the licence fees of a LoRA's creator) and `transactions` (`TransactionSummary { list, insufficientBuzz }`)
+without running it. A cold resource of 512 MB or more costs 500 Buzz per 4 GB on the fast download lane
+(`downloadPriority`): never set it. Rate limit headers: `RateLimit-Policy: "buzz";q=1000;w=60` and
+`RateLimit: "buzz";r=940;t=12`, so the limit is 1,000 Buzz a minute, not a request count.
+
+**Moderation.** Civitai's rules apply; input pictures are checked and violating outputs withheld. A job's `reason`
+`blocked` (with `blockedReason`) means "Don't retry the same input"; the CLI guide says a blocked prompt must never be
+retried, repeated blocked prompts get the account muted, and any failure after the submit has spent the Buzz
+(re-attach, do not resubmit). Other reasons: `no_provider_available`, `timeout` / `expired` (safe to resubmit),
+`canceled` (also from a failed dependency or Buzz running out). `NSFWLevel` enum: pg, pg13, r, x, xxx, na; the
+workflow's `nsfwLevel` is "an optional limit in what content is safe to return".
+
+**Errors.** RFC 7807 `application/problem+json` `{ type, title, status, detail, errors }`. 400/401/403/404 never
+retried; 409 maybe; 429 and 5xx with backoff capped near 30 s for about five tries.
+
+**Pictures in.** Inline as an https URL, a data URL or base64, or uploaded first: `POST /v2/consumer/blobs`
+(multipart, moderated on the fly, returns a `Blob` with `url` and `nsfwLevel`; 413 / 415 / 422), or a presigned upload
+(`GET /v2/consumer/blobs/upload` -> `{ uploadUrl, expiresAt }`). No size limit is documented for either.
+
+**No mask** on any Flux 2, Qwen, SDXL or Z-Image imageGen input (checked against the OpenAPI schemas: the only mask
+properties are `ImageJobControlNet.mask` of the legacy `textToImage` step, SD1 by default, and the try-on / video
+steps). The `openai` engine's gpt-image-2 has `maskImage` (alpha 0 = edit, the first picture only), gpt-image-1.5
+`mask`. **A raw ComfyUI graph exists after all:** `customComfy` (`resources` as AIRs including `comfy:nodepack`, the
+graph opaque, `minVramGb`, `useSageAttention`), "billed after execution on actual ComfyUI runtime"; the plain `comfy`
+step allows "limited nodes" ("contact support"). Item 91's line said no raw graph; that was wrong.
+
+**Free tier.** `GET /v2/consumer/free-tier` -> `{ enabled, models: [{ key, airs, remaining, windows }] }`; opt in per
+workflow with `tier: "free"`. Free work runs behind paid work, may expire, uses quota on acceptance, and every step
+must be a free model (else 400).
+
+**MCP.** `https://orchestration.civitai.com/mcp/v2`, Streamable HTTP, Bearer only; service ids such as
+`image/flux2/klein/createImage/9b` match `GET /v2/services`. Not used by Scumble (the adapter talks REST); worth
+knowing for the assistant later.
+
+**AIR** (Civitai's resource ids): `urn:air:{ecosystem}:{type}:{source}:{id}[@{version}][+{fileId}]`. The public
+`GET https://civitai.com/api/v1/model-versions/{id}` answers with `air`, `baseModel`, `model.type`, `status`,
+`availability` (and the version's trigger words); `GET /api/v1/models/{id}` lists `modelVersions`. So a page URL
+`civitai.com/models/{modelId}?modelVersionId={v}` (or a bare `/models/{modelId}`, its first version) maps to an AIR.
+`GET /v2/resources/{air}` gives availability on the orchestration side.
+
+### The engines worth running (step `imageGen`)
+
+| Scumble use | Input | Sizes | Pictures | LoRAs | Buzz (the docs' formulas; not a whatif) |
+|---|---|---|---|---|---|
+| FLUX.2 Klein, edit and new | `engine: "flux2", model: "klein"`, `operation` createImage / editImage, `modelVersion` 4b (default) / 4b-base / 9b / 9b-base | 512-2048, /16 | edit `images[]`: docs 2, schema maxItems 7 ("four for the 9B variants") | map `{ air: strength }` | `0.3` (4b) / `0.5` (9b) x steps x (refs+1) x (cfg 1 ? 1 : 2) x quantity: 4b new 12, 4b edit with one picture 24, 9b new 20, 9b edit 40 |
+| Qwen 20B, edit and new | `engine: "sdcpp", ecosystem: "qwen", model: "20b"`, version latest / 2509 / 2512 (new, variant) or 2511 (edit) | 64-2048, /8; edit infers the size from the source | edit `images` up to 10 | map | new `30 x px/1328² x steps/20` (about 18 at 1024²); edit `40 x px/1024² x steps/20 x (1 + (n-1) x 0.1)`: 40 with one picture, 48 with three |
+| SDXL, variant and new | `engine: "sdcpp", ecosystem: "sdxl"`, checkpoint by AIR (docs `model`, schema `checkpointModel`; default `urn:air:sdxl:checkpoint:civitai:101055@128078+92696`), createVariant with `image` + `strength` (0.7) | 64-2048, /16 | one (`image`) | map, plus embeddings | `8 x px/1024² x steps/20`, about 8 |
+| Z-Image, new only | `engine: "sdcpp", ecosystem: "zImage"`, model turbo (cfg 1, steps 9) / base (cfg 4, steps 20) | 64-2048, /16 | none | map | turbo 8, base 20 |
+
+Shared fields: `prompt` (Klein at most 1,000 characters, Qwen 10,000), `negativePrompt`, `cfgScale`, `steps`,
+`sampleMethod`, `schedule`, `seed`, `quantity` (Klein 1-4, Qwen and SDXL 1-12), `outputFormat`. Prompt expansion is
+`enablePromptExpansion` in the docs and `enhancePrompt` (default false) in the schema.
+
+Other engines on the same API, not planned here (other hosts serve them directly; Civitai would only add Buzz as the
+way to pay): flux2 dev (about 40 at 1024², LoRAs as an array) / flex / pro / max, flux1 and flux1-kontext, `qwen`
+(Alibaba's 3.0-pro / 2.0-pro / 2.0, no LoRAs, 45.5 or 97.5), google nano-banana-2 / -2-lite / -pro and imagen4,
+seedream v3-v5.0-lite (about 52-60), krea2 medium / large (39 / 78), grok (26 / 29), wan-image, openai gpt-image-2
+(256-3840, /16, `maskImage`).
+
+**What a Buzz is worth in money is not on the developer pages**; it depends on what the user bought (and blue Buzz is
+earned). Scumble shows Buzz, never dollars.
+
+Sources (all read 2026-12-25):
+- https://developer.civitai.com/orchestration/guide/authentication
+- https://developer.civitai.com/orchestration/guide/submitting-work (workflow fields, Buzz, whatif, wait, status codes)
+- https://developer.civitai.com/orchestration/guide/workflows (statuses, preparation, retention, cost)
+- https://developer.civitai.com/orchestration/guide/errors-and-retries
+- https://developer.civitai.com/orchestration/guide/results-and-webhooks and `/orchestration/recipes.md#reading-results`
+- https://developer.civitai.com/orchestration/recipes/flux2.md, `/qwen.md`, `/sdxl.md`, `/z-image.md`, `/flux1.md`,
+  `/comfy.md`, `/inpaint.md` and the google, seedream, krea, grok, wan-image, openai pages (via `/llms-full.txt`)
+- https://developer.civitai.com/orchestration/reference.md (rate limit headers, free tier, blobs)
+- https://developer.civitai.com/openapi/v2-consumers.json (the schemas: `WorkflowTemplate`, the imageGen inputs,
+  `Workflow`, `WorkflowCost`, `TransactionSummary`, `NSFWLevel`, `CustomComfyInput`, `FreeTierResponse`)
+- https://developer.civitai.com/site/guide/air.md, `/site/guide/cli-generate.md`, `/site/safety.md`
+- https://developer.civitai.com/orchestration/mcp.md
+
+## 2. What it means for Scumble
+
+**What Civitai adds that no host in Scumble has:** LoRAs on an API route (today `host.loraTakes` answers "runs
+through an API provider: LoRAs go only to your ComfyUI and Comfy Cloud"), any of Civitai's LoRAs and SDXL checkpoints
+by AIR without a download; a price **before** the run (`whatif`), the first provider with one; a free tier. What it
+does not add: a mask on the models worth running.
+
+**A new adapter `electron/main/providers/civitai.js`**, in the shape of `replicate.js`: `label: "Civitai"`, `keyUrl`
+(the account page), `generate` = `edit` with the text kind, `layout` / `textLayout` through `refs.js` `layoutOf`
+(`seq`, `max` per engine), `edit(req, ctx)` builds one workflow with one imageGen step, submits, polls with
+`util.pollJob` (the docs' cadence as its `delay`), downloads with `util.downloadImage`, returns `{ bytes, mime, seed,
+info }`. Its row in `PROVIDERS` after `ideogram` (the order of *Settings › API providers*); the key in the credential
+store as every key (`keys.js`), never in `process.env`, scrubbed from every message (`util.scrub`). No `balance`
+(no Buzz balance endpoint was found).
+
+**The crop without a mask.** `input: "edit"` as on the other Klein hosts: the crop goes as the first picture, the
+reference layers after it (`refRoles`), the whole crop is edited and the stitch keeps the selection; the variant's note
+repeats the Fill-green advice of `flux2_klein.json`. SDXL's createVariant is an img2img of the crop at the Strength
+row's value, stitched the same way. Sizes per variant in `limits`: Klein `{ max: 2048, step: 16, min: 512 }`, Qwen
+`{ max: 2048, step: 8, min: 64 }` (width and height sent although the docs say an edit infers them, so the answer has
+the crop's shape), SDXL `{ max: 2048, step: 16, min: 64, pixels: 1572864 }` (SDXL's own scale; inferred, a question).
+`outputFormat: "png"` always. A prompt over the engine's cap is refused with a plain sentence, never cut.
+
+**Pictures go up as blobs** (`POST /v2/consumer/blobs`, multipart): each answer brings Civitai's moderation verdict
+before anything is paid, and the workflow body stays small. A blob refused there ends the run with Civitai's words.
+
+**The recipes** (each "Written from Civitai's documentation (2026-12-25); not run against the live API yet"):
+- `flux2_klein.json` gets a `civitai` variant (edit + `text`), Model row 9B (default, the recipe's model) / 4B
+  (Civitai's own workers, cheaper), Steps, CFG; LoRA rows (C6). Not the recipe's default.
+- `qwen_image_edit_2511.json`, new: *Qwen Image Edit 2511*, Civitai only (sdcpp `qwen` 20B, 2511 for an edit, latest
+  for Generate new), up to 9 references beside the crop, Steps, CFG, Negative prompt, LoRA rows. A variant on
+  `qwen_image_edit` would be the wrong model: that recipe runs Qwen Image 3.0 everywhere.
+- `sdxl.json`, new: *SDXL (hosted)*, Civitai only: Generate = createVariant with Strength (0.7), Generate new =
+  createImage; a Checkpoint row (an AIR or a civitai.com URL, the docs' default checkpoint), Steps, CFG, Sampler,
+  Negative prompt; LoRA rows.
+- `z_image_turbo.json` and `z_image.json` get a `civitai` variant for Generate new only (createImage; no `input`, as
+  the `oxen` variant of `z_image_turbo` is today), with LoRA rows.
+
+**The Buzz estimate.** Before every paid run the adapter sends the same body with `whatif=true` and its own
+`externalId` (`<runId>-q`), reads `cost.total`, `cost.fees` and `transactions.insufficientBuzz`, and writes "Civitai:
+about N Buzz" in the run's status line. Above `settings.civitai.askAbove` (default 100 Buzz) it asks in the app's own
+dialog through a new hook `ctx.ask` (main -> IPC `provider:ask` to the window that started the run -> `dialogs.js`
+`confirm` -> `provider:answer`; a 60 s timeout counts as No). Not enough Buzz: refused with Civitai's numbers and the
+link to buy Buzz. A run with no window to ask (headless, MCP, the assistant without the panel open) runs below the
+threshold and is refused above it, the estimate in the error, so the agent can tell the user.
+
+**Submit, cancel, recovery.**
+- The real run's `externalId` is `scumble-<runId>`; a submit whose answer was lost (a dropped connection, a timeout, a
+  5xx, a 429) is sent again with the same id, at most three times, so it never pays twice.
+- The workflow id goes into `<userData>/cloudjobs.json` at submit (`ctx.jobNote`, `provider: "civitai"`).
+  `contextFor` gives `ctx.jobs` to civitai too, and `recoverCloudJobs` reads a remote note through
+  `PROVIDERS[e.provider].recoverJobs` instead of comfycloud's alone. Civitai's `recoverJobs` reads the workflow:
+  succeeded means download now (fresh URLs, since an old one may have expired), failed / canceled / expired means a
+  log line and the note dropped, running means the note is kept.
+- Cancel sends `DELETE /v2/consumer/workflows/{id}` through `util.askStop` and sets `ctx.cancelAsked`. The words say
+  that Civitai refunds a job that had not started and bills one already running.
+- `preparing` shows "Civitai is loading the model (place N, about M s)" through `provider:progress`. The stall limit
+  is 15 minutes, since a cold LoRA can wait.
+
+**Moderation and mature content.**
+- Every workflow sends `allowMatureContent: false` and `upgradeMode: "manual"`: SFW only, never yellow Buzz, nothing
+  charged without asking.
+- A withheld picture (`available: false`, a `blockedReason`, or an `nsfwLevel` above pg13 with no bytes) ends the run
+  with "Civitai withheld the result (rated r). Scumble asks for safe-for-work results only".
+- `blocked` is a plain error, marked so that nothing retries it: not `pollJob`, not the resubmit, and not the
+  assistant. The assistant's policy takes a Civitai block as a stop for the turn, not as a prompt to rephrase. The
+  message says Civitai's reason and that repeating a refused prompt can get the account muted.
+- `no_provider_available` reads "no Civitai worker is free for this model now". The step's `warnings` go to the log.
+
+**LoRA rows by AIR.**
+- A provider variant that declares `options.loras: "air"` takes rows. `loraTakes` answers yes for it, and the rows
+  are stored per recipe *and* route, so a recipe's ComfyUI file names and its Civitai AIRs never mix.
+- A row takes an AIR or a civitai.com model URL. Main resolves it with the public `model-versions` call (no key is
+  sent to the site API) into `{ air, label, baseModel, type, words }`.
+- The row is refused when its base model does not fit the recipe: FLUX.2 Klein 9B / 4B, Qwen, SDXL 1.0 / Pony /
+  Illustrious, Z-Image, by a small table matched to `loras.js` `FAMILIES`.
+- At most `MAX_LORAS` (5) rows, with strength as in `strengthRange`. The trigger words are shown as today, and the
+  creator's licence fee from `cost.fees` goes into the estimate line.
+- The SDXL Checkpoint row uses the same resolver, with type Checkpoint.
+
+**Tests (light tier: providers built against docs).**
+- `tools/civitai_test.js` is plain Node in the `recipes` gate. It drives the adapter through `ctx.fetch` against a
+  loopback mock, and checks each body against the schema excerpt saved as
+  `tools/refs/civitai/v2-consumers.excerpt.json` (required fields, enums, size ranges).
+- Its cases:
+  - one body per engine and operation, with png, the size grid and the prompt caps;
+  - the whatif with its own id and the threshold ask;
+  - a resubmit after a dropped answer with the same id, a 429 with `Retry-After`, and a `blocked` that is never
+    sent again;
+  - a withheld picture, `preparing` progress, a cancel before and after the start, recovery from a note, and an
+    expired URL read again;
+  - the URL-to-AIR resolver against a mocked site API, and a base model refused;
+  - the key in no message.
+- The LoRA UI change is normal tier: one editor gate step on the tiles backend (an AIR row on the Civitai variant, the
+  rows of the local route untouched).
+
+## 3. Build steps (one per session, each with its own commit and tests)
+
+Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" after "Oxen.ai") and its CHANGELOG
+"Unreleased" line; none is run live.
+
+- **C1 The adapter and Klein.**
+  - `providers/civitai.js`: workflow body, blob upload, submit with `externalId` and the resubmit, the poll at the
+    docs' cadence, download, png.
+  - Errors: problem+json through `util.jsonError`, `blocked` / withheld / `no_provider_available` as plain errors
+    with no retry, `Retry-After`, and DELETE on Cancel.
+  - The key row, and the `civitai` variant of `flux2_klein.json` (edit and Generate new, Model 9B / 4B, Steps, CFG).
+  - `tools/civitai_test.js` and the schema excerpt; the `recipes` gate and the comfyrouter / provider-list gates that
+    enumerate variants.
+- **C2 The Buzz estimate.**
+  - The whatif before each run, the status line, `settings.civitai.askAbove`, the `ctx.ask` hook (IPC `provider:ask` /
+    `provider:answer`, `dialogs.js`), and the insufficient-Buzz refusal.
+  - The headless rule (refused above the threshold), and the assistant's `policy.renders` counting the run.
+  - Tests in `civitai_test.js`, plus one editor gate step for the dialog with the loopback provider faking an estimate.
+- **C3 Job notes, recovery, cancel words.**
+  - `contextFor` gives civitai `ctx.jobs`, `recoverCloudJobs` dispatches remote notes by provider, and
+    `civitai.recoverJobs` reads with fresh URLs and settles each note.
+  - The Cancel words, and the `preparing` progress text.
+  - Tests in `civitai_test.js`, and the `cloudjobs` gate for the generalised dispatch.
+- **C4 Qwen Image Edit 2511 and Z-Image.**
+  - `recipes/qwen_image_edit_2511.json` (edit 2511 with up to 9 references, Generate new on latest, Negative prompt).
+  - The `civitai` text-only variants on `z_image_turbo.json` and `z_image.json`.
+  - Tests.
+- **C5 SDXL (hosted).**
+  - `recipes/sdxl.json`: createVariant with Strength, createImage, and the Checkpoint row as a plain AIR field with
+    the docs' default (C6 adds the URL resolver to it), Sampler, Negative prompt.
+  - Tests.
+- **C6 LoRA rows by AIR or URL.**
+  - Main's resolver (`civitai.resolveResource`, IPC `provider:civitaiResource`), the per-route row store,
+    `loraTakes` for `options.loras: "air"`, the base-model table, and the trigger words.
+  - The `cost.fees` line in the estimate, and the rows into every Civitai body (map form).
+  - `list_loras` / `set_generation loras` take AIRs on a Civitai route (the commands' texts and `docs/MCP.md`).
+  - The editor gate step, and the resolver cases in `civitai_test.js`.
+- **C7 Docs and the look.**
+  - The manual's chapter *Civitai* (the key, Buzz and the estimate, SFW only, LoRAs by link), the RECIPES.md section
+    read through once, and `docs/BUGS.md` lines for what the docs left open.
+  - One look in the app against the mock.
+  - The user's live-run list: exact German steps and the expected Buzz per run, about 24 to 48 Buzz for the first
+    three runs on Klein 4B.
+
+Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
+(billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
+tier switch (Q5); Civitai's MCP for the assistant.
+
+## 4. Questions for the user (defaults in brackets; the build goes on the defaults unless told otherwise)
+
+1. Variants or own recipes? [A `civitai` variant on `flux2_klein`, `z_image_turbo` and `z_image`; own recipes only
+   where no recipe has the model: *Qwen Image Edit 2511* and *SDXL (hosted)*. No Civitai variant is a recipe's
+   default.]
+2. Klein on Civitai: 9B or 4B by default? [9B, the recipe's model, which Civitai runs on fal; 4B as the cheaper row.]
+3. Mature content? [Off: `allowMatureContent: false`, `upgradeMode: "manual"`, never yellow Buzz, a withheld result
+   is a plain message. No switch.]
+4. When to ask before a run? [The estimate always in the status line; the app's dialog above 100 Buzz or when the run
+   lacks Buzz; `settings.civitai.askAbove`, 0 to 10,000.]
+5. The free tier? [Off; not built. The free models and their quota can be read, a switch comes on the user's word.]
+6. Pictures up as blobs or inline? [Blobs: moderation answers before anything is paid, the body stays small. One
+   extra request per picture.]
+7. Runs with no window to ask (MCP, headless)? [They run up to the threshold and are refused above it with the
+   estimate; the user raises the threshold in Settings.]
+8. The workflow at Civitai after the picture is home? [Left there (Civitai keeps it 30 days, the user's own account);
+   a `DELETE` after the download only once a live run shows it deletes a finished workflow rather than failing.]
+9. SDXL's crop size? [The 1.5 MP class (`pixels: 1572864`), SDXL's own scale; a crop larger than that goes out
+   scaled down and the stitch brings it back up.]
+
+## 5. Risks
+
+- **Built from docs, never run.** The docs and the OpenAPI file disagree in places: Klein's edit cap (2 or 7, four
+  on 9B), prompt expansion (`enablePromptExpansion` or `enhancePrompt`), SDXL's checkpoint field (`model` or
+  `checkpointModel`). The adapter follows the schema (the machine contract), caps Klein at 2 pictures until a live
+  run, and says so in the variant's note.
+- **The account can be muted** for repeated blocked prompts: no layer retries a block, and the assistant stops its
+  turn on one.
+- **Buzz spent on a lost answer:** covered by the `externalId` resubmit and the job note; a workflow lost before its
+  id came back is found again by the same id.
+- **Mature withholding of plain edits:** a skin-heavy SFW photo may be rated r and withheld on SFW Buzz. The message
+  says so; no automatic upgrade.
+- **Cold models and LoRAs** wait in `preparing` for minutes: 15 min stall limit, progress text, never the paid fast
+  lane.
+- **The 9B runs on fal** under Civitai's word ("its license bars our own hardware"); this can change without notice
+  and would show as `no_provider_available` or a deprecation `warning`.
+- **Rate limit in Buzz per minute** (1,000 / 60 s): a Count of 8 variants (item 60) at 48 Buzz each is 384; fine, but
+  several documents at once can reach it. 429 with `Retry-After` is honoured.
+- **Signed URLs expire:** never stored; recovery reads the workflow again.
+- **Moderation of the input:** a photo of a real person or a brand can be refused on upload. That is a plain error
+  before anything is paid.
+- **The site API for the resolver** (`civitai.com/api/v1`) is public but may hide early-access or removed versions:
+  the row says so and keeps the AIR the user typed, unchecked.
+- **The user's pictures leave the machine** to Civitai (blobs, 30-day workflows), as with every API host; the manual
+  chapter says it.
+
+## 6. What the docs did not settle (a live run or Civitai's support answers them)
+
+- The size limit of a data URL inline and of a blob upload.
+- Whether a blob's signed URL works in a step input without the Bearer key (it is signed with `sig`, so probably yes).
+- The real shape of a whatif answer (which of `cost`, `transactions`, per-currency rows are filled).
+- Whether `allowMatureContent: false` with `upgradeMode: "manual"` withholds a mature result or fails the step, and how
+  a withheld picture differs from a workflow-level `blocked`.
+- Whether a 429 always carries `Retry-After`.
+- Whether `DELETE` on a finished workflow deletes it or fails.
+- Whether Klein 9B takes LoRAs on fal's workers, and Klein's real edit picture cap.
+- A Buzz balance endpoint (none found).
+- Whether sdcpp `sdxl` takes Pony and Illustrious checkpoints, whose AIR ecosystems are their own.
+
+## 7. As built
+
+(Filled by each session.)
