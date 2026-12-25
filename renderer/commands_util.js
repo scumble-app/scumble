@@ -512,6 +512,11 @@ function lorasView(r) {
     // a Comfy Cloud recipe's rows name files of Comfy Cloud's lists (the account's imports and its catalog), read by
     // the LoRAs section; no hint there (Scumble cannot read those files)
     const cloud = t.takes && host.loraSource(r) === "cloud";
+    // a Civitai route's rows by AIR (C6): what the site API said of each, no list and no hint
+    if (t.takes && host.loraSource(r) === "civitai") {
+        const rows = host.loraRows(r).map((row) => ({ name: row.name, label: row.label || null, base: row.base || null, strength: row.strength, on: row.on, triggers: row.words || [], checked: row.checked !== false }));
+        return { takes: true, reason: null, source: "civitai", family: (r.options && r.options.lora_family) || null, max: MAX_LORAS, rows, sent: host.lorasNow(r) };
+    }
     const names = t.takes ? host.loraNamesFor(r) : host.loraNames();
     const listed = (n) => (names.length ? names.some((x) => normalizeName(x) === normalizeName(n)) : null);
     const rows = r ? host.loraRows(r).map((row) => {
@@ -530,14 +535,14 @@ function lorasView(r) {
  * LoRA rows, but [] (a clear) where such a recipe still keeps rows from before it stopped taking them (its graph saved
  * again with a second model loader, say): its LoRAs section is hidden, so this is the one way to clear them. Every
  * named row is checked, switched on or not.
- * @returns {Promise<{ name: string, strength: number, on: boolean }[]>}
+ * @returns {Promise<{ name: string, strength: number, on: boolean, label?: string, base?: string, words?: string[], checked?: boolean }[]>}
  */
 async function lorasFromCall(r, given) {
     let list = given;
     if (typeof list === "string") { try { list = JSON.parse(list); } catch (_) { /* refused below */ } }
     if (!Array.isArray(list)) throw new Error("loras must be an array of { name, strength, on } (list_loras gives the names); [] clears the rows");
     const t = host.loraTakes(r);
-    const held = !!(r && host.loras && Array.isArray(host.loras[r.id]) && host.loras[r.id].length);
+    const held = !!(r && host.loras && Array.isArray(host.loras[host.loraKey(r)]) && host.loras[host.loraKey(r)].length);
     if (!list.length && r && (t.takes || held)) return [];
     if (!t.takes) throw refusal(t.reason || "The selected recipe takes no LoRA rows.");
     if (list.length > MAX_LORAS) throw refusal(`At most ${MAX_LORAS} LoRAs per recipe: the call names ${list.length}. Nothing was changed.`, "warn");
@@ -559,6 +564,16 @@ async function lorasFromCall(r, given) {
         }
         return { name, strength, on };
     });
+    // a Civitai route (item 91 C6): each name an AIR or a civitai.com link, resolved through Civitai's site API in main
+    if (host.loraSource(r) === "civitai") {
+        const out = [];
+        for (const [i, row] of rows.entries()) {
+            const got = await window.scumble.providers.civitaiResource(row.name, "lora");
+            if (!got || got.error) throw new Error(`loras[${i}]: ${(got && got.error) || "Civitai gave no answer"} Nothing was changed.`);
+            out.push({ ...row, name: got.air, ...(got.label ? { label: got.label } : {}), ...(got.base ? { base: got.base } : {}), words: got.words || [], checked: !!got.checked });
+        }
+        return out;
+    }
     const asked = rows.map((row) => ({ name: row.name, strength: row.strength }));
     let names = host.loraNamesFor(r);
     let miss = missingLoras(asked, names);

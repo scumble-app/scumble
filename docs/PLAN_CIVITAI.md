@@ -460,3 +460,34 @@ What differs from the plan:
 What differs from the plan:
 - The docs' default checkpoint carries `+92696`; the OpenAPI file's default has none, and the recipe takes the file's.
 - A Schedule row beside the Sampler row (sdcpp's SDXL default schedule is `discrete`, not Qwen's `simple`).
+
+**C6 built 2026-12-25** (the user: "mach weiter mit C6"; not run live):
+- `providers/civitai_air.js`: `parseRef` (an AIR, a model page link, a page with `modelVersionId`, a download or
+  model-versions link; any host but civitai.com / civitai.green refused before a request), `resolveResource` (the
+  public site API, `models/{id}` then `model-versions/{id}`, 15 s a read, no key; a LoRA, LoCon or DoRA for a LoRA row,
+  a Checkpoint for the Checkpoint row; an AIR the site API does not show kept as typed, `checked: false`; a version
+  answer without `air` gets one from its base model), `baseFits` (the family table `klein`, `qwen`, `sdxl` with Pony /
+  Illustrious / NoobAI, `zimage`; Klein's 4B / 9B against the Model row; an unknown side never refuses) and `lorasMap`.
+- IPC `provider:civitaiResource` (`main.js`), preload `providers.civitaiResource(text, want)`.
+- `civitai.js`: `inputFor` puts the switched-on rows in `input.loras` as Civitai's map when the variant declares
+  `options.loras: "air"` (all five Civitai variants, each with `options.lora_family`), refusing a link, more than five
+  and a base that does not fit, nothing sent; `withResolvedAirs` turns a civitai.com link in an `air_fields` row (SDXL's
+  Checkpoint) into its AIR before the quote; `estimateOf` sums `cost.fees`, `costGate` names it ("about 12 Buzz (2 in
+  LoRA fees)", and in its question), the notes name it; the answer carries `loras` (`loras_sent`).
+- `index.js` `lorasOfRequest` keeps an AIR row's `base` and `label` and the `air` mark.
+- The renderer: `host.loraKey` / `airRoute` (rows under `<id>@civitai`), `loraTakes` answers yes for such a route,
+  `loraSource` "civitai", `airLoraRows` for both runs, `lorasNow`; the LoRAs section's `airRowEl` (the model's name or
+  the AIR, "(unchecked)", the base in grey, trigger chips) and `openAirPicker` (a field, Enter or Use resolves in main,
+  the answer's note to the status line); `set_generation loras` resolves AIRs and links on a Civitai route, `status`
+  loras gives `label`, `base`, `triggers`, `checked`, `list_loras` answers with no list and a note. An API route's
+  reason now names its provider and Civitai.
+- Tests: `tools/civitai_test.js` section 13 (23 checks, 162 in all), section 12's link case now a link the site API
+  does not answer; the reason's regex in `commands_test.py` and `loras_test.py`.
+
+What differs from the plan:
+- No editor gate step for the AIR row yet (the panel's dialog was not driven by a test); the next session's, or C7's
+  look in the app, against a stub of `providers.civitaiResource`.
+- The base-model check is in main's adapter only; the row shows the base in grey, never amber (the Model row can change
+  after the row was set, so the run's own check decides).
+- The ecosystem a version answer without `air` gets (flux2, qwen, pony, illustrious, sdxl, zimage) is inferred; a
+  live read shows whether the site API always names `air`.

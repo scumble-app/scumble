@@ -2875,7 +2875,7 @@ try {
     await refused({ loras: [{ name: NAMES[0], strength: "abc" }] }, /loras\[0\]\.strength must be a number/, "a strength that is no number");
     await refused({ loras: [{ name: NAMES[0], on: "maybe" }] }, /loras\[0\]\.on must be true or false/, "an on that is no boolean");
     host.setRecipe(host.shell.resolveRecipe(qwenApi));
-    out.api = await refused({ loras: [] }, /runs through an API provider: LoRAs go only to your ComfyUI and Comfy Cloud/, "an API recipe");
+    out.api = await refused({ loras: [] }, /runs through .+, which takes no LoRAs: they go to your ComfyUI, Comfy Cloud and Civitai/, "an API recipe");
     host.setRecipe(vsr);
     out.upscaler = await refused({ loras: [] }, /is an upscaler/, "an upscaler");
     host.setRecipe(klein3);
@@ -2893,7 +2893,7 @@ try {
     const L = (await c("list_recipes")).recipes;
     const lr = (id) => L.find((x) => x.id === id);
     if (lr("flux3_klein_local").loras !== true || lr("flux3_klein_local").loras_reason !== null) throw new Error("list_recipes klein: " + JSON.stringify(lr("flux3_klein_local")));
-    if (lr("qwen_image_edit").loras !== false || !/API provider/.test(lr("qwen_image_edit").loras_reason || "")) throw new Error("list_recipes qwen_image_edit: " + JSON.stringify([lr("qwen_image_edit").loras, lr("qwen_image_edit").loras_reason]));
+    if (lr("qwen_image_edit").loras !== false || !/which takes no LoRAs/.test(lr("qwen_image_edit").loras_reason || "")) throw new Error("list_recipes qwen_image_edit: " + JSON.stringify([lr("qwen_image_edit").loras, lr("qwen_image_edit").loras_reason]));
     if (lr("rtx_vsr_local").loras !== false || !/upscaler/.test(lr("rtx_vsr_local").loras_reason || "")) throw new Error("list_recipes rtx_vsr_local: " + JSON.stringify(lr("rtx_vsr_local").loras_reason));
     if (L.some((x) => typeof x.loras !== "boolean" || (x.loras ? x.loras_reason !== null : typeof x.loras_reason !== "string"))) throw new Error("a recipe's loras fields: " + JSON.stringify(L.filter((x) => typeof x.loras !== "boolean").map((x) => x.id)));
     // 5. list_loras: read again on each call, grouped by folder; filter, family (folder name and a hint read), max

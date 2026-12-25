@@ -381,8 +381,10 @@ upscaler, a graph without one model loader). `list_loras` lists the files the ro
 `mismatch` against the selected recipe's; with a Comfy Cloud recipe selected it lists Comfy Cloud's lists for the
 stored key instead (`source` "comfycloud": the account's own imports with `own` true, then the catalog; no hint).
 `set_generation` `loras` replaces the selected recipe's rows (`[{ name, strength, on }]`, `[]` clears them; a name
-the server's list lacks is refused, on Comfy Cloud kept as given), and `status`'s `loras` gives the rows with their
-hints and `sent`, what a run would load now. `generate` and `generate_new` return `loras_sent`, the LoRAs the run
+the server's list lacks is refused, on Comfy Cloud kept as given; on a Civitai route an AIR or a civitai.com link,
+resolved into the AIR with the model's name, base model and trigger words, and `list_loras` has no list there), and
+`status`'s `loras` gives the rows with their hints and `sent`, what a run would load now (`source` `civitai`: each row's
+`label`, `base`, `triggers` and `checked`). `generate` and `generate_new` return `loras_sent`, the LoRAs the run
 loaded, in their order.
 
 **Before a run, during it, and the picture** (docs/PLAN_0_1_42.md F2a). `list_recipes` says per recipe

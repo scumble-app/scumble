@@ -175,6 +175,7 @@ contextBridge.exposeInMainWorld("scumble", {
         // the LoRA files the Comfy Cloud key may name (item 50): { key, stale, own, shared, assets, nodeList, error };
         // `{ fresh: true }` reads them again (the picker's open), else a minute's copy
         cloudLoras: (opts) => ipcRenderer.invoke("provider:cloudLoras", opts || null),
+        civitaiResource: (text, want) => ipcRenderer.invoke("provider:civitaiResource", { text: String(text == null ? "" : text), want: want || "lora" }),
         layout: (shape) => ipcRenderer.invoke("provider:layout", shape),
         balance: (id) => ipcRenderer.invoke("provider:balance", id),
     },

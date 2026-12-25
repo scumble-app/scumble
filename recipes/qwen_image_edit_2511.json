@@ -35,7 +35,9 @@
         "max_bytes": 8000000,
         "min": 64,
         "max": 2048,
-        "step": 8
+        "step": 8,
+        "loras": "air",
+        "lora_family": "qwen"
       },
       "settings": [
         {

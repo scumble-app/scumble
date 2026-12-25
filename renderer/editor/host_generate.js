@@ -61,6 +61,7 @@ export const HostGeneratePart = {
         const tr = t.refs || {};
         // a Comfy Cloud graph's LoRA rows (item 50) go with the text route's own declaration (recipes.js text.loras)
         const cloudLoras = this.cloudLoraRows(r);
+        const airLoras = this.airLoraRows(r);   // a Civitai route's rows by AIR (item 91 C6)
         editor.lastLoras = [];
         const token = { provider: r.provider, label, started: Date.now(), editor, runId: runIdOf() };
         editor.providerPending = token;
@@ -109,7 +110,7 @@ export const HostGeneratePart = {
                 fields: r.fields || null, options,
                 params: genParams,
                 boxes,
-                ...(cloudLoras ? { loras: { rows: cloudLoras, declared: t.loras } } : {}),
+                ...(cloudLoras ? { loras: { rows: cloudLoras, declared: t.loras } } : airLoras ? { loras: { rows: airLoras, air: true } } : {}),
             };
             res = await providerEdit(request, token);
             editor.lastLoras = Array.isArray(res.loras) ? res.loras : [];

@@ -39,7 +39,9 @@
         "step": 16,
         "variant_only": [
           "strength"
-        ]
+        ],
+        "loras": "air",
+        "lora_family": "sdxl"
       },
       "settings": [
         {

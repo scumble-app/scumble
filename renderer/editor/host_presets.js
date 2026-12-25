@@ -157,22 +157,56 @@ export const HostPresetsPart = {
 
     loras: {},   // settings.recipeLoras: { [recipeId]: [{ name, strength, on }] }, shared by all documents like presets
 
-    /** The rows of a recipe (the store's whole object written, as savePresets does). */
-    async saveLoras(recipeId, rows) {
-        this.loras = { ...(this.loras || {}), [recipeId]: Array.isArray(rows) ? rows : [] };
+    /**
+     * Where a recipe's rows are kept in the store: its id, or `<id>@<provider>` for a route that takes rows by AIR (a
+     * Civitai variant, item 91 C6), so a recipe's ComfyUI or Comfy Cloud file names and its Civitai AIRs never mix.
+     */
+    loraKey(r) {
+        if (!r || typeof r !== "object") return r;
+        return this.airRoute(r) ? `${r.id}@${r.provider}` : r.id;
+    },
+
+    /** Whether `r` (resolved to its chosen provider) takes LoRA rows by AIR: its variant's options.loras "air". */
+    airRoute(r) {
+        return !!(r && r.kind === "provider" && r.options && r.options.loras === "air");
+    },
+
+    /** The rows of a recipe, `r` or its store key (the store's whole object written, as savePresets does). */
+    async saveLoras(recipe, rows) {
+        const key = this.loraKey(recipe);
+        this.loras = { ...(this.loras || {}), [key]: Array.isArray(rows) ? rows : [] };
         try { await window.scumble.settings.set({ recipeLoras: this.loras }); } catch (err) { console.warn("loras", err); }
     },
 
     /**
      * The stored rows of a recipe (`r` or its id) as the store holds them, each checked: `name` a string, `strength` a
-     * finite number, `on` a boolean; an entry of another shape is dropped (a hand-edited or a newer file).
-     * @returns {{ name: string, strength: number, on: boolean }[]}
+     * finite number, `on` a boolean; an entry of another shape is dropped (a hand-edited or a newer file). A row by AIR
+     * keeps its `label`, `base`, `words` and `checked` (C6).
+     * @returns {{ name: string, strength: number, on: boolean, label?: string, base?: string, words?: string[], checked?: boolean }[]}
      */
     loraRows(r) {
-        const id = r && typeof r === "object" ? r.id : r;
+        const id = this.loraKey(r);
         const list = id != null && this.loras && Array.isArray(this.loras[id]) ? this.loras[id] : [];
         return list.filter((row) => row && typeof row === "object" && typeof row.name === "string" && typeof row.strength === "number"
-            && Number.isFinite(row.strength) && typeof row.on === "boolean").map((row) => ({ name: row.name, strength: row.strength, on: row.on }));
+            && Number.isFinite(row.strength) && typeof row.on === "boolean").map((row) => ({ name: row.name, strength: row.strength, on: row.on,
+            // a row by AIR keeps what Civitai's site API said of it (C6): its name, base model, trigger words, checked or not
+            ...(typeof row.label === "string" && row.label ? { label: row.label } : {}),
+            ...(typeof row.base === "string" && row.base ? { base: row.base } : {}),
+            ...(Array.isArray(row.words) ? { words: row.words.filter((w) => typeof w === "string").slice(0, 12) } : {}),
+            ...(typeof row.checked === "boolean" ? { checked: row.checked } : {}) }));
+    },
+
+    /**
+     * The rows a run of `r` on a route by AIR sends (runProvider, generate new): null when `r` takes none or no row is
+     * switched on, else `[{ name (the AIR), strength, on, base, label }]`. More than MAX_LORAS refuses before anything
+     * is made; main's adapter checks each AIR and its base model against the variant (civitai_air.js lorasMap).
+     */
+    airLoraRows(r) {
+        if (!this.airRoute(r)) return null;
+        const use = this.loraRows(r).filter((row) => row.on && row.name.trim());
+        if (!use.length) return null;
+        if (use.length > MAX_LORAS) throw refusal(`At most ${MAX_LORAS} LoRAs per recipe: ${r.name || r.id}'s rows switch on ${use.length}. Switch rows off in the LoRAs section, then try again.`, "warn");
+        return use.map((row) => ({ name: row.name, strength: row.strength, on: true, ...(row.base ? { base: row.base } : {}), ...(row.label ? { label: row.label } : {}) }));
     },
 
     /** The server's LoRA files (LoraLoaderModelOnly's lora_name, either combo form); [] while the node list is unread. */
@@ -272,8 +306,9 @@ export const HostPresetsPart = {
         return { graph: r.prompt, decl: r };
     },
 
-    /** Where a recipe's LoRA rows go: "comfy" (your ComfyUI), "cloud" (Comfy Cloud) or null (none). */
+    /** Where a recipe's LoRA rows go: "comfy" (your ComfyUI), "cloud" (Comfy Cloud), "civitai" (by AIR) or null (none). */
     loraSource(r = this.recipe) {
+        if (this.airRoute(r)) return "civitai";
         const g = this.loraGraph(r);
         return g ? (g.cloud ? "cloud" : "comfy") : null;
     },
@@ -286,6 +321,7 @@ export const HostPresetsPart = {
      * own imports first, then the catalog; [] until read: cloudLoraNames starts a read), else your ComfyUI's.
      */
     loraNamesFor(r = this.recipe) {
+        if (this.airRoute(r)) return [];   // rows by AIR name no list (C6)
         if (this.loraSource(r) !== "cloud") return this.loraNames();
         const c = this._cloudLoras;
         return c ? [...(c.own || []), ...(c.shared || [])] : [];
@@ -319,6 +355,7 @@ export const HostPresetsPart = {
 
     /** loraNames' and refreshLoraNames' rule for the recipe's own source (Comfy Cloud's lists for a Comfy Cloud recipe). */
     async refreshLoraNamesFor(r = this.recipe) {
+        if (this.airRoute(r)) return [];
         if (this.loraSource(r) !== "cloud") return this.refreshLoraNames();
         await this.readCloudLoras({ fresh: true });
         return this.loraNamesFor(r);
@@ -355,8 +392,10 @@ export const HostPresetsPart = {
         if (r.task === "upscale") return { takes: false, reason: `${label} is an upscaler: it loads no model a LoRA could change.` };
         if (r.task === "pass") return { takes: false, reason: `${label} loads no model a LoRA could change.` };
         if (r.task === "relight") return { takes: false, reason: `${label} is a relight recipe: it takes no LoRA rows.` };
+        // a route that takes LoRAs by AIR (Civitai, item 91 C6): any LoRA of Civitai's by its AIR or page link
+        if (this.airRoute(r)) return { takes: true };
         // a Comfy Cloud graph recipe's rows are spliced in main (comfycloud.js withLoras); an API route takes none
-        if (r.kind === "provider" && this.recipeMode(r) !== "cloud") return { takes: false, reason: `${label} runs through an API provider: LoRAs go only to your ComfyUI and Comfy Cloud.` };
+        if (r.kind === "provider" && this.recipeMode(r) !== "cloud") return { takes: false, reason: `${label} runs through ${r.providerLabel || "an API provider"}, which takes no LoRAs: they go to your ComfyUI, Comfy Cloud and Civitai.` };
         const g = this.loraGraph(r);
         if (!g) return { takes: false, reason: `${label} has no graph a LoRA could go into.` };
         const info = g.cloud ? null : this.objectInfo;
@@ -376,6 +415,7 @@ export const HostPresetsPart = {
      * rows spliced into a copy of its graph, so the rule is the run's own (no model source, more than five: none).
      */
     lorasNow(r = this.recipe) {
+        if (this.airRoute(r)) return usableRows(this.loraRows(r)).slice(0, MAX_LORAS).map((row) => ({ name: row.name, strength: row.strength }));
         const g = this.loraGraph(r);
         if (!g) return [];
         const rows = this.loraRows(r);

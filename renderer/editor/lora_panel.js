@@ -22,6 +22,12 @@
 // the account's own imports, shown first as "Your imports", then Comfy Cloud's catalog), and a name typed in the search
 // goes as written (an import made since, a name the lists lack): nothing is refused on a name there, main splices the
 // rows and Comfy's own check answers a wrong one. No hint line (the file is Comfy Cloud's, not one Scumble can read).
+//
+// A Civitai route (item 91 C6, host.loraSource "civitai"): a row names a LoRA by its AIR, typed or pasted as a
+// civitai.com link into a small dialog (openAirPicker); main resolves it through Civitai's public site API
+// (provider:civitaiResource) into the AIR, the model's name, its base model and trigger words, which the row keeps.
+// An AIR the site API does not show is kept as typed, marked unchecked. Main's adapter refuses a run whose row is no
+// AIR or whose base model does not fit the recipe (civitai_air.js lorasMap).
 
 import { MAX_LORAS, normalizeName, loraStem, loraFolder, groupByFolder, filterNames, strengthRange, clampStrength,
     recipeFamily, familyLabel, familyGroups, loraHint, appendWord } from "./loras.js";
@@ -108,33 +114,35 @@ export function render(host, ed) {
     const r = host.recipe;
     const t = host.loraTakes(r);
     const cloud = t.takes && host.loraSource(r) === "cloud";
+    const air = t.takes && host.loraSource(r) === "civitai";
     // Comfy Cloud's lists are read once the section shows for a Comfy Cloud recipe (the section is drawn again then)
     if (cloud && !host._cloudLoras && !host._cloudLorasRead) host.readCloudLoras();
     const rows = t.takes ? host.loraRows(r) : [];
     const names = t.takes ? host.loraNamesFor(r) : [];
     // each named row's hint (the first look starts the read; the section is drawn again when it is in); none on Comfy
     // Cloud, whose files Scumble cannot read
-    const infos = rows.map((row) => (row.name && !cloud && host.loraInfo ? host.loraInfo(row.name) : null));
+    const infos = rows.map((row) => (row.name && !cloud && !air && host.loraInfo ? host.loraInfo(row.name) : null));
     const fam = t.takes ? recipeFamily(r) : null;
-    const key = JSON.stringify([r ? r.id : null, t, cloud, rows, names, infos, fam]);
+    const key = JSON.stringify([r ? r.id : null, r ? r.provider : null, t, cloud, air, rows, names, infos, fam]);
     if (picker && picker.ed === ed && (!r || picker.recipeId !== r.id || !t.takes || picker.index >= rows.length)) closePicker();
     if (key === p.key) return;
     p.key = key;
     p.recipeId = r ? r.id : null;
     p.section.hidden = !t.takes;
     p.section.dataset.reason = t.takes ? "" : t.reason || "";
-    p.section.dataset.source = cloud ? "cloud" : t.takes ? "comfy" : "";
+    p.section.dataset.source = air ? "civitai" : cloud ? "cloud" : t.takes ? "comfy" : "";
     p.summary.title = !t.takes ? t.reason || ""
+        : air ? `LoRAs for ${r.name || r.id} on ${r.providerLabel || "Civitai"}: up to ${MAX_LORAS}, each by its AIR or its civitai.com page link, sent with every run of this route (its creator's licence fee, if any, is in the estimate). Kept per recipe and route for every document; a switched-off row is not sent.`
         : cloud ? `LoRAs for ${r.name || r.id}: up to ${MAX_LORAS}, from Comfy Cloud's lists (your own imports and its catalog) or a name typed in the picker, loaded in this order between the recipe's model loader and what reads the model. Kept per recipe for every document; a switched-off row is not sent.`
             : `LoRAs for ${r.name || r.id}: up to ${MAX_LORAS}, from your ComfyUI's list, loaded in this order between the recipe's model loader and what reads the model. Kept per recipe for every document; a switched-off row is not sent.`;
     const on = rows.filter((x) => x.on).length;
     p.count.textContent = rows.length ? `${on} on` : "";
     p.count.title = rows.length ? `${on} of ${rows.length} switched on` : "";
-    p.list.replaceChildren(...rows.map((row, i) => rowEl(host, ed, row, i, names, infos[i], fam, cloud)));
+    p.list.replaceChildren(...rows.map((row, i) => (air ? airRowEl(host, ed, row, i) : rowEl(host, ed, row, i, names, infos[i], fam, cloud))));
     const full = rows.length >= MAX_LORAS;
     p.add.disabled = !t.takes || full;
     p.add.title = full ? `Five LoRAs per recipe: remove one (\u00d7) to add another.` : "Add a LoRA row and pick its file";
-    p.note.textContent = full ? "Five LoRAs per recipe." : rows.length ? "" : cloud ? "Add a LoRA from Comfy Cloud's lists (up to five per recipe)." : "Add a LoRA from your ComfyUI's list (up to five per recipe).";
+    p.note.textContent = full ? "Five LoRAs per recipe." : rows.length ? "" : air ? "Add a LoRA by its AIR or civitai.com link (up to five per recipe)." : cloud ? "Add a LoRA from Comfy Cloud's lists (up to five per recipe)." : "Add a LoRA from your ComfyUI's list (up to five per recipe).";
 }
 
 /** One row: the tick, the name (opens the picker), the strength, ×, and the line with the hint and the trigger chips. */
@@ -189,6 +197,39 @@ function rowEl(host, ed, row, i, names, inf, fam, cloud) {
     return el;
 }
 
+/**
+ * One row of a route by AIR (Civitai): the tick, the model's name (or the AIR; opens the AIR dialog), the strength,
+ * ×, and a line with the base model it was made for and its trigger words.
+ */
+function airRowEl(host, ed, row, i) {
+    const el = rowEl(host, ed, { ...row }, i, [], null, null, false);
+    const name = el.querySelector(".ipc-lora-name");
+    if (name) {
+        name.replaceChildren(mk("span", "ipc-lora-stem", row.name ? row.label || row.name : "Add by AIR or link"));
+        if (row.name && row.checked === false) { name.classList.add("ipc-lora-unlisted"); name.appendChild(mk("span", "ipc-lora-miss", "(unchecked)")); }
+        name.title = !row.name ? "Type a LoRA's AIR or paste its civitai.com page link"
+            : `${row.name}${row.label ? `\n${row.label}` : ""}${row.checked === false ? "\nCivitai's site API did not show this version: it goes as typed, and Civitai refuses the run if it has no such LoRA." : ""}\nClick to change it.`;
+    }
+    const del = el.querySelector(".ipc-lora-del");
+    if (del) del.title = row.name ? `Remove ${row.label || row.name} from this recipe's LoRAs` : "Remove this row";
+    const info = el.querySelector(".ipc-lora-info");
+    if (info && row.name) {
+        if (row.base) {
+            const line = mk("span", "ipc-lora-hint", `for ${row.base}`);
+            line.title = "The base model Civitai lists for this LoRA. A run refuses one made for another model than the recipe's, before anything is sent.";
+            info.appendChild(line);
+        }
+        for (const word of row.words || []) {
+            const chip = mk("button", "ipc-mini ipc-lora-chip", word);
+            chip.type = "button";
+            chip.title = `Append "${word}" to the prompt (a trigger word Civitai lists for this LoRA)`;
+            chip.addEventListener("click", (e) => { e.preventDefault(); ed.setPromptText(appendWord(ed.promptText, word)); ed.notifyChanged(); });
+            info.appendChild(chip);
+        }
+    }
+    return el;
+}
+
 /** What the hint's source is worth, as its tooltip says. */
 const FROM = {
     keys: "Read from the file's tensor names.",
@@ -224,7 +265,7 @@ function updateRows(host, r, fn) {
     if (!r) return Promise.resolve();
     const rows = host.loraRows(r).map((x) => ({ ...x }));
     fn(rows);
-    const saved = host.saveLoras(r.id, rows.slice(0, MAX_LORAS));   // host.loras is the new object before the write ends
+    const saved = host.saveLoras(r, rows.slice(0, MAX_LORAS));   // keyed per route (host.loraKey)   // host.loras is the new object before the write ends
     renderAll(host);
     return saved;
 }
@@ -270,6 +311,7 @@ export function openPicker(host, ed, index) {
     if (!p || !r || !ed.root) return null;
     const rows = host.loraRows(r);
     if (index < 0 || index >= rows.length) return null;
+    if (host.loraSource(r) === "civitai") return openAirPicker(host, ed, index);
     const anchor = p.list.querySelector(`.ipc-lora-row[data-index="${index}"] .ipc-lora-name`) || p.add;
     const cloud = host.loraSource(r) === "cloud";
     const dlg = mk("dialog", "ipc-lorapop");
@@ -345,6 +387,77 @@ export function openPicker(host, ed, index) {
             renderAll(host);   // the rows' "(not on the server)" follow the list read again
         }).catch(() => { /* the list as it was */ });
     }
+    return pk;
+}
+
+/**
+ * The AIR dialog of a Civitai row: a field for an AIR or a civitai.com link, Enter (or Use) resolves it in main
+ * (provider:civitaiResource: the public site API, no key) and stores the AIR with the model's name, base model and
+ * trigger words; a refusal stays in the dialog's line. Escape or a press outside closes it.
+ */
+export function openAirPicker(host, ed, index) {
+    const p = ed._loraPanel;
+    const r = host.recipe;
+    const rows = host.loraRows(r);
+    const anchor = p.list.querySelector(`.ipc-lora-row[data-index="${index}"] .ipc-lora-name`) || p.add;
+    const dlg = mk("dialog", "ipc-lorapop ipc-airpop");
+    dlg.setAttribute("aria-label", "A LoRA by its AIR or link");
+    dlg.dataset.source = "civitai";
+    const head = mk("div", "ipc-lp-head");
+    head.append(mk("span", "ipc-lp-title", "LoRA on Civitai"));
+    const search = mk("input", "ipc-lp-search");
+    search.type = "text";
+    search.placeholder = "urn:air:… or https://civitai.com/models/…";
+    search.spellcheck = false;
+    search.value = rows[index].name || "";
+    search.setAttribute("aria-label", "The LoRA's AIR or civitai.com link");
+    const note = mk("div", "ipc-lp-note", "The AIR is on the model's page at civitai.com; its page link works too.");
+    const use = mk("button", "ipc-ib ipc-small ipc-air-use", "Use");
+    use.type = "button";
+    const foot = mk("div", "ipc-lp-foot", "\u23ce Use \u00b7 Esc Close");
+    dlg.append(head, search, note, use, foot);
+    for (const type of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"]) dlg.addEventListener(type, (e) => e.stopPropagation());
+    const pk = { host, ed, index, recipeId: r.id, el: dlg, search, list: null, note, total: null, anchor, cloud: false, air: true, names: [], items: [], cursor: -1, outside: null, busy: false };
+    pk.outside = (e) => { if (!dlg.isConnected) { closePicker(); return; } if (!dlg.contains(e.target) && e.target !== anchor && !(anchor.contains && anchor.contains(e.target))) closePicker(); };
+    const go = async () => {
+        if (pk.busy) return;
+        const text = search.value.trim();
+        if (!text) { note.textContent = "Type an AIR or paste a civitai.com link."; return; }
+        pk.busy = true;
+        use.disabled = true;
+        note.textContent = "Asking Civitai \u2026";
+        let got;
+        try { got = await window.scumble.providers.civitaiResource(text, "lora"); } catch (err) { got = { error: String((err && err.message) || err) }; }
+        pk.busy = false;
+        use.disabled = false;
+        if (picker !== pk) return;
+        if (!got || got.error) { note.textContent = (got && got.error) || "Civitai gave no answer."; return; }
+        const cur = host.recipe;
+        closePicker();
+        if (!cur || cur.id !== pk.recipeId) return;
+        await updateRows(host, cur, (rs) => {
+            if (!rs[index]) return;
+            rs[index] = { ...rs[index], name: got.air, label: got.label || undefined, base: got.base || undefined, words: got.words || [], checked: !!got.checked };
+            for (const k of ["label", "base"]) if (rs[index][k] === undefined) delete rs[index][k];
+        });
+        if (got.note) { try { ed.setStatus(got.note, "warn"); } catch (_) { /* no status line */ } }
+    };
+    use.addEventListener("click", (e) => { e.preventDefault(); go(); });
+    dlg.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); go(); }
+        else if (e.key === "Escape") { e.preventDefault(); closePicker(); try { anchor.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+    });
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); closePicker(); });
+    dlg.addEventListener("close", () => { if (picker === pk) closePicker(); });
+    ed.root.appendChild(dlg);
+    picker = pk;
+    dlg.show();
+    place(dlg, ed.root, anchor);
+    window.addEventListener("pointerdown", pk.outside, true);
+    const focus = () => { if (picker === pk) { try { search.focus({ preventScroll: true }); search.select(); } catch (_) { /* gone */ } } };
+    focus();
+    setTimeout(focus, 0);
     return pk;
 }
 

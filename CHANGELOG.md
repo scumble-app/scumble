@@ -24,6 +24,13 @@ the section for its version; `docs/` and the commit history hold the technical d
 - **SDXL (hosted) on Civitai**, a new recipe: any SDXL checkpoint from civitai.com by its AIR (the Checkpoint row),
   Generate as an image-to-image of the crop at the Strength you set, Generate new from the prompt, Sampler and
   Schedule. Not run yet.
+- **LoRAs on Civitai**: every recipe on Civitai (FLUX.2 [klein], Qwen Image Edit 2511, Z-Image, SDXL) takes up to five
+  LoRA rows, each any LoRA of Civitai's by its AIR or its civitai.com page link; Scumble reads the LoRA's name, the base
+  model it was made for and its trigger words from Civitai's public site (no key goes there), shows the trigger words
+  as chips that add them to the prompt, and refuses a run whose LoRA was made for another model before anything is
+  paid. The rows are kept per recipe and route, apart from the same recipe's LoRAs on your ComfyUI or Comfy Cloud. A
+  LoRA creator's licence fee shows beside the Buzz estimate. The SDXL Checkpoint row takes a civitai.com link too.
+  `set_generation loras` takes AIRs and links on a Civitai route. Not run yet.
 
 ## 0.1.65 - 2026-12-18
 

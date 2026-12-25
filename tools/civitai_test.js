@@ -102,7 +102,7 @@ const done = (images = [{ type: "image", id: "b1", available: true, url: OUT, ns
  * `abortAt` (the read count at which the run is cancelled). Answers what was sent and what came back.
  */
 async function run(req, plan = {}) {
-    const shot = { posts: [], quotes: [], order: [], asks: [], reads: 0, deletes: [], pictureHeaders: [], sleeps: [], progress: [], logs: [], out: null, err: null, errObj: null };
+    const shot = { site: [], posts: [], quotes: [], order: [], asks: [], reads: 0, deletes: [], pictureHeaders: [], sleeps: [], progress: [], logs: [], out: null, err: null, errObj: null };
     const submits = plan.submits || [() => json(202, wfOf("unassigned"))];
     const reads = plan.reads || [wfOf("processing", { estimatedProgressRate: 0.5 }), done()];
     const pictures = plan.pictures || [() => new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } })];
@@ -135,6 +135,12 @@ async function run(req, plan = {}) {
             shot.pictureHeaders.push({ url: String(url), auth: (init.headers || {}).Authorization || null });
             const a = pictures[Math.min(pics++, pictures.length - 1)];
             return typeof a === "function" ? a() : a;
+        }
+        // Civitai's public site API (C6's resolver): plan.site maps a path to its answer, no key may go there
+        if (u.host === "civitai.com" && method === "GET") {
+            shot.site.push({ url: String(url), auth: (init.headers || {}).Authorization || null });
+            const a = (plan.site || {})[u.pathname];
+            return a ? json(200, a) : json(404, { error: "not found" });
         }
         return json(404, { title: "no route " + u.pathname });
     };
@@ -540,7 +546,9 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "urn:air:pony:checkpoint:civitai:257749@290640" } }));
         check("another checkpoint's AIR goes as given", !x.err && x.input.checkpointModel === "urn:air:pony:checkpoint:civitai:257749@290640", x.err);
         x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "https://civitai.com/models/101055" } }));
-        check("a civitai.com link (C6 resolves those) or any other text is refused in plain words, nothing sent", x.err && /the Checkpoint row takes an AIR such as urn:air:sdxl:checkpoint:civitai:101055@128078/.test(x.err) && !x.quotes.length && !x.posts.length, x.err);
+        check("a civitai.com link the site API does not answer is refused in plain words, nothing sent (C6 resolves the others)", x.err && /the Checkpoint row's link: Civitai has no model 101055/.test(x.err) && !x.quotes.length && !x.posts.length, x.err);
+        x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "not an air" } }));
+        check("... and text that is no AIR as before", x.err && /the Checkpoint row takes an AIR such as urn:air:sdxl:checkpoint:civitai:101055@128078/.test(x.err) && !x.quotes.length && !x.posts.length, x.err);
         x = await run(sreq({ params: { ...defaults(X.settings), checkpointModel: "  " } }));
         check("an empty Checkpoint row sends none (Civitai's default)", !x.err && !("checkpointModel" in x.input), x.err);
         x = await run(streq({ width: 1216, height: 832, references: [REF[0]] }));
@@ -548,6 +556,72 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
             !x.err && x.input.operation === "createImage" && x.input.width === 1216 && x.input.height === 832 && !("image" in x.input) && !("images" in x.input) && !("strength" in x.input) && !("model" in x.input) && !problems(x.input, "SdxlCreateImageGenInput").length,
             x.err || short(problems(x.input, "SdxlCreateImageGenInput")));
         check("... the info names SDXL without a model", x.out && x.out.info.model === "sdxl", short(x.out && x.out.info));
+    });
+
+    await section("13. LoRA rows by AIR or link, the base model, the fees (C6)", async () => {
+        const air = require(path.join(PROV, "civitai_air.js"));
+        const A9 = "urn:air:flux2:lora:civitai:111@222", A4 = "urn:air:flux2:lora:civitai:333@444";
+        const P = air.parseRef;
+        check("parseRef: an AIR with its version, a model page, a page with modelVersionId, a download link",
+            P(A9).air === A9 && P(A9).versionId === "222" && P("https://civitai.com/models/111/neon-style").modelId === "111" && P("https://civitai.com/models/111?modelVersionId=222").versionId === "222"
+            && P("civitai.com/api/download/models/222").versionId === "222" && P("urn:air:sdxl:lora:huggingface:org/repo").air && !P("urn:air:sdxl:lora:huggingface:org/repo").versionId);
+        check("... refuses another host, a page that names no model, and text that is no AIR",
+            /Only civitai\.com links are read; example\.com is not asked/.test(P("https://example.com/models/111").error || "") && /names no model/.test(P("https://civitai.com/images/5").error || "") && /neither an AIR/.test(P("a neon look").error || ""));
+        const site = [];
+        const siteFetch = (answers) => async (url, init = {}) => {
+            const u = new URL(String(url));
+            site.push({ url: String(url), auth: (init.headers || {}).Authorization || null, host: u.host });
+            const a = answers[u.pathname];
+            return a ? json(200, a) : json(404, { error: "not found" });
+        };
+        const ver = (id, extra = {}) => ({ id, modelId: 111, name: "v2", baseModel: "Flux.2 Klein 9B", trainedWords: ["neon glow", " "], air: `urn:air:flux2:lora:civitai:111@${id}`, model: { name: "Neon Style", type: "LORA" }, ...extra });
+        let got = await air.resolveResource("https://civitai.com/models/111/neon", { fetch: siteFetch({ "/api/v1/models/111": { id: 111, modelVersions: [{ id: 222 }, { id: 200 }] }, "/api/v1/model-versions/222": ver(222) }) });
+        check("a model page resolves to its newest version: the AIR, the name, the base model, the trigger words, checked", got.air === A9 && got.label === "Neon Style · v2" && got.base === "Flux.2 Klein 9B" && eq(got.words, ["neon glow"]) && got.checked === true, short(got));
+        check("... only civitai.com was asked, with no key", site.length === 2 && site.every((s) => s.host === "civitai.com" && !s.auth), short(site));
+        site.length = 0;
+        got = await air.resolveResource("https://evil.example/models/111", { fetch: siteFetch({}) });
+        check("a link to another host asks nobody", got.error && !site.length, short(got));
+        got = await air.resolveResource(A9, { fetch: siteFetch({}) });
+        check("an AIR the site API does not show is kept as typed, unchecked, with a note", got.air === A9 && got.checked === false && /kept as typed, unchecked/.test(got.note || ""), short(got));
+        got = await air.resolveResource("https://civitai.com/models/999", { fetch: siteFetch({}) });
+        check("... a link it does not show is refused (there is no AIR to keep)", /Civitai has no model 999/.test(got.error || ""), short(got));
+        got = await air.resolveResource(A9, { fetch: siteFetch({ "/api/v1/model-versions/222": ver(222, { model: { name: "Base", type: "Checkpoint" } }) }) });
+        check("a checkpoint offered as a LoRA is refused by its type", /Base is a Checkpoint, not a LoRA/.test(got.error || ""), short(got));
+        got = await air.resolveResource("https://civitai.com/models/111?modelVersionId=222", { fetch: siteFetch({ "/api/v1/model-versions/222": ver(222, { air: undefined, baseModel: "SDXL 1.0" }) }) });
+        check("... a version answer without an air gets one from its base model", got.air === "urn:air:sdxl:lora:civitai:111@222", short(got));
+        const F = air.baseFits;
+        check("baseFits: Klein 9B on 9b fits, on 4b not; Pony fits SDXL; SDXL does not fit Klein; an unknown base never refuses",
+            F("Flux.2 Klein 9B", "klein", "9b").fits === true && F("Flux.2 Klein 9B", "klein", "4b-base").fits === false && F("Pony", "sdxl").fits === true && F("SDXL 1.0", "klein", "9b").fits === false && F(null, "klein").fits === null && F("Qwen", null).fits === null);
+        check("every Civitai variant declares loras by AIR with a family the table knows",
+            ["flux2_klein", "qwen_image_edit_2511", "z_image_turbo", "z_image", "sdxl"].every((f) => { const o = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", f + ".json"), "utf8")).providers.civitai.options; return o.loras === "air" && !!air.FAMILIES[o.lora_family]; }));
+        const rows = (list) => ({ rows: list, air: true });
+        let x = await run(ereq({ loras: rows([{ name: A9, strength: 0.8, on: true, base: "Flux.2 Klein 9B", label: "Neon" }, { name: A4, strength: 1, on: false }]) }));
+        check("a run: the switched-on rows as Civitai's map { air: strength } in the quote and the submit, the edit input still the schema's",
+            !x.err && eq(x.input.loras, { [A9]: 0.8 }) && eq(x.quoteBody.steps[0].input.loras, { [A9]: 0.8 }) && !problems(x.input, "Flux2KleinEditImageInput").length, x.err || short(problems(x.input, "Flux2KleinEditImageInput")));
+        check("... the answer names what went (loras_sent)", x.out && eq(x.out.loras, [{ name: A9, strength: 0.8 }]), short(x.out && x.out.loras));
+        x = await run(ereq({ loras: rows([{ name: A9, strength: 1, on: true, base: "SDXL 1.0", label: "Old" }]) }));
+        check("a row made for another base model is refused before anything is sent", /the LoRA Old is made for SDXL 1\.0, and this recipe runs FLUX\.2 Klein\. Nothing was sent/.test(x.err || "") && !x.quotes.length && !x.posts.length, x.err);
+        x = await run(ereq({ params: { ...defaults(V.settings), modelVersion: "4b" }, loras: rows([{ name: A9, strength: 1, on: true, base: "Flux.2 Klein 9B" }]) }));
+        check("... a 9B LoRA on the 4b Model row too", /Model row runs Klein 4B/.test(x.err || "") && !x.posts.length, x.err);
+        x = await run(ereq({ loras: rows([{ name: "https://civitai.com/models/111", strength: 1, on: true }]) }));
+        check("a row that still holds a link is refused (the row turns it into its AIR)", /is no AIR: pick it again in the LoRAs section/.test(x.err || "") && !x.posts.length, x.err);
+        x = await run(ereq({ loras: rows(Array.from({ length: 6 }, (_, i) => ({ name: `urn:air:flux2:lora:civitai:1${i}@2${i}`, strength: 1, on: true }))) }));
+        check("more than five switched-on rows are refused", /takes at most 5 LoRAs; the rows switch on 6/.test(x.err || "") && !x.posts.length, x.err);
+        x = await run(ereq({ options: { ...V.options, loras: undefined }, loras: rows([{ name: A9, strength: 1, on: true }]) }));
+        check("a variant that declares no AIR LoRAs sends none", !x.err && !("loras" in x.input), x.err);
+        x = await run(ereq({ loras: rows([{ name: A9, strength: 1, on: true }]) }), { quotes: [() => json(200, quoteOf(12, { cost: { base: 10, tips: {}, total: 12, fees: { [A9]: 2 } } }))] });
+        const est = x.progress.find((f) => f.status === "estimate");
+        check("the creator's licence fee: in the bar beside the estimate, and in the run's notes",
+            !x.err && est && est.note === "about 12 Buzz (2 in LoRA fees)" && (x.out.notes || []).some((n) => /2 Buzz of the estimate were licence fees to LoRA creators/.test(n)), x.err || short([est, x.out && x.out.notes]));
+        check("... estimateOf sums cost.fees", civitai._estimateOf({ cost: { total: 9, fees: { a: 1.5, b: 2, c: "x" } } }).fees === 3.5);
+        const SX = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "sdxl.json"), "utf8")).providers.civitai;
+        x = await run(ereq({ model: SX.model, options: SX.options, image: png(1152, 896, 1), params: { ...defaults(SX.settings), checkpointModel: "https://civitai.com/models/257749/pony" } }),
+            { site: { "/api/v1/models/257749": { id: 257749, modelVersions: [{ id: 290640 }] }, "/api/v1/model-versions/290640": { id: 290640, modelId: 257749, baseModel: "Pony", air: "urn:air:pony:checkpoint:civitai:257749@290640", model: { name: "Pony", type: "Checkpoint" } } } });
+        check("SDXL's Checkpoint row takes a civitai.com link: resolved to its AIR before the quote, the site asked with no key",
+            !x.err && x.input.checkpointModel === "urn:air:pony:checkpoint:civitai:257749@290640" && x.site.length === 2 && x.site.every((s) => !s.auth), x.err || short(x.site));
+        const { _lorasOfRequest } = require(path.join(PROV, "index.js"));
+        const lr = _lorasOfRequest({ air: true, rows: [{ name: A9, strength: 1, on: true, base: "Flux.2 Klein 9B", label: "Neon", extra: 1 }] });
+        check("main's request check keeps an AIR row's base and label and the air mark", lr && lr.air === true && lr.rows[0].base === "Flux.2 Klein 9B" && lr.rows[0].label === "Neon" && !("extra" in lr.rows[0]) && !("declared" in lr), short(lr));
     });
 
     const failed = results.filter((x) => !x).length;

@@ -72,7 +72,9 @@
         "prompt_max": 10000,
         "min": 64,
         "max": 2048,
-        "step": 16
+        "step": 16,
+        "loras": "air",
+        "lora_family": "zimage"
       },
       "settings": [
         {

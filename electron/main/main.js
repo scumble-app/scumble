@@ -1445,6 +1445,8 @@ function installIpc() {
     ipcMain.handle("provider:balance", (_e, id) => providers.balance(id));
     // the LoRA files the Comfy Cloud key may name (item 50): the account's own imports and Comfy Cloud's catalog
     ipcMain.handle("provider:cloudLoras", (_e, opts) => providers.cloudLoras({ fresh: !!(opts && opts.fresh) }));
+    // a Civitai LoRA or checkpoint row's AIR or civitai.com link resolved through the public site API (item 91 C6; no key)
+    ipcMain.handle("provider:civitaiResource", (_e, a) => require("./providers/civitai_air").resolveResource(a && typeof a.text === "string" ? a.text.slice(0, 600) : "", { want: a && a.want === "checkpoint" ? "checkpoint" : "lora" }));
     // vision language models on the provider keys (prompt upsampling)
     ipcMain.handle("llm:list", () => llm.list());
     ipcMain.handle("llm:ask", (_e, req) => llm.ask(req));

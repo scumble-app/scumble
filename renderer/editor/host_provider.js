@@ -307,6 +307,8 @@ export const HostProviderPart = {
         this.refPrompt(editor, snap, "edit");
         // a Comfy Cloud graph's LoRA rows (item 50): main splices them; more than five refuse before anything is made
         const cloudLoras = this.cloudLoraRows(r);
+        // a Civitai route's rows by AIR (item 91 C6): main's adapter checks them; more than five refuse here
+        const airLoras = this.airLoraRows(r);
         editor.lastSentPrompt = null;
         editor.lastRunNotes = [];
         editor.lastSentBoxes = 0;
@@ -380,7 +382,7 @@ export const HostProviderPart = {
                 // Banana 3's Size auto picks the class that holds it)
                 cropSize: [w, h],
                 // the variant's declaration holds for its edit graph (recipes.js normalize)
-                ...(cloudLoras ? { loras: { rows: cloudLoras, declared: r.loras } } : {}),
+                ...(cloudLoras ? { loras: { rows: cloudLoras, declared: r.loras } } : airLoras ? { loras: { rows: airLoras, air: true } } : {}),
             };
             // a run of one area of several (Each area, eacharea.js): from here on it counts as sent (it may be charged),
             // unless main refuses it before its request goes out (no key, no such endpoint: NOT_SENT's words)

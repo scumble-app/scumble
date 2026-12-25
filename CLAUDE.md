@@ -711,7 +711,10 @@ planning it. A new item gets its number and a few lines here; its research goes 
   the edit on 2511 with nine references, new images on latest; Civitai variants of `z_image_turbo` / `z_image`, Generate
   new only; `options.ecosystem` / `version` / `edit_size`). **C5 built 2026-12-25, unreleased, not run**
   (`recipes/sdxl.json` *SDXL (hosted)*: createVariant of the crop with Strength, createImage, a Checkpoint row by AIR,
-  Sampler / Schedule). Next: C6.
+  Sampler / Schedule). **C6 built 2026-12-25, unreleased, not run** (LoRA rows by AIR or civitai.com link on all
+  five Civitai variants, kept under `<id>@civitai`; `providers/civitai_air.js` resolves through the public site API, no
+  key; a base model that does not fit refused before sending; the licence fee beside the estimate; no editor gate step
+  for the row yet). Next: C7.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

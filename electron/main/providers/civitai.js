@@ -39,6 +39,7 @@ const { dataUri, downloadImage, pollJob, askStop, isAbort, scrub, retryAfterMs, 
 const { layoutOf, refRoles, countOf } = require("./refs");
 const { costGate, limitOf } = require("./costgate");
 const cloudjobs = require("./cloudjobs");
+const { resolveResource, lorasMap } = require("./civitai_air");
 
 const HOST = "orchestration.civitai.com";
 const BASE = `https://${HOST}`;
@@ -78,7 +79,10 @@ function estimateOf(wf) {
     const c = wf && wf.cost && typeof wf.cost === "object" ? wf.cost : null;
     const total = c && c.total != null && Number.isFinite(+c.total) ? Math.max(0, Math.round(+c.total)) : null;
     const t = wf && wf.transactions && typeof wf.transactions === "object" ? wf.transactions : null;
-    return { total, insufficient: !!(t && t.insufficientBuzz === true), variable: !!(c && c.variable === true) };
+    // cost.fees: the licence fees of the run's LoRAs, keyed by AIR (C6)
+    let fees = 0;
+    if (c && c.fees && typeof c.fees === "object") for (const v of Object.values(c.fees)) if (Number.isFinite(+v) && +v > 0) fees += +v;
+    return { total, insufficient: !!(t && t.insufficientBuzz === true), variable: !!(c && c.variable === true), fees: Math.round(fees * 100) / 100 };
 }
 
 /** A size on the grid: the asked shape, the long side at most `max`, the short at least `min`, both multiples of `step`. */
@@ -193,12 +197,18 @@ function inputFor(req, ctx, info) {
         if ((o.air_fields || []).includes(k)) {
             const air = String(v).trim();
             if (!air) continue;
-            // a link (https://civitai.com/models/...) fits the pattern's letters too: C6 resolves those, here it is none
+            // a link (https://civitai.com/models/...) fits the pattern's letters too: edit() resolves those first (C6)
             if (!AIR.test(air) || /:\/\//.test(air)) throw new Error(`${who}: the ${k === "checkpointModel" ? "Checkpoint" : k} row takes an AIR such as ${o.air_example || "urn:air:sdxl:checkpoint:civitai:101055@128078"} (the "AIR" on the model's page at civitai.com); "${air.slice(0, 80)}" is none. Nothing was sent.`);
             input[k] = air;
             continue;
         }
         input[k] = v;
+    }
+    // the LoRA rows (C6): a variant with options.loras "air" takes them as Civitai's map { air: strength }
+    if (o.loras === "air" && req.loras && Array.isArray(req.loras.rows) && req.loras.rows.length) {
+        const got = lorasMap(req.loras.rows, { family: o.lora_family || null, size: p.modelVersion || null, max: +o.loras_max > 0 ? +o.loras_max : 5 });
+        if (got.error) throw new Error(`${who}: ${got.error}. Nothing was sent.`);
+        if (got.sent.length) { input.loras = got.map; info.loras = got.sent; }
     }
     input.quantity = 1;
     input.outputFormat = "png";
@@ -215,6 +225,23 @@ function workflowOf(input, externalId) {
         upgradeMode: "manual",
         externalId,
     };
+}
+
+/**
+ * The request with every AIR row that holds a civitai.com link (SDXL's Checkpoint, C6) turned into its AIR through the
+ * public site API (no key goes there); a link that does not resolve refuses the run before anything is sent.
+ */
+async function withResolvedAirs(req, ctx, who) {
+    const o = req.options || {}, p = req.params || {};
+    const links = (o.air_fields || []).filter((k) => typeof p[k] === "string" && /civitai\.(com|green)\//i.test(p[k]));
+    if (!links.length) return req;
+    const params = { ...p };
+    for (const k of links) {
+        const got = await resolveResource(p[k], { want: "checkpoint", fetch: ctx && typeof ctx.fetch === "function" ? ctx.fetch : undefined });
+        if (got.error) throw new Error(`${who}: the ${k === "checkpointModel" ? "Checkpoint" : k} row's link: ${got.error} Nothing was sent.`);
+        params[k] = got.air;
+    }
+    return { ...req, params };
 }
 
 /** An edit's pictures: the crop first, then the references, all in `images` (refs.js layoutOf); SDXL's variant the crop alone. */
@@ -471,6 +498,7 @@ module.exports = {
         if (!o.engine || !(o.model || o.ecosystem)) throw new Error("This Civitai recipe names no engine and model (options.engine, options.model or options.ecosystem).");
         const who = whoOf(req);
         const sent = {};
+        req = await withResolvedAirs(req, ctx, who);
         const input = inputFor(req, ctx, sent);
         const externalId = externalIdOf(req, ctx);
         const body = workflowOf(input, externalId);
@@ -479,6 +507,7 @@ module.exports = {
         // the price first (C2): the same workflow as a whatif under its own id; refused, or asked, before the real one
         const est = estimateOf(await submit(workflowOf(input, quoteIdOf(externalId)), ctx, who, { whatif: true }));
         sent.estimate = est.total == null ? undefined : est.total;
+        if (est.fees) sent.estimateFees = est.fees;
         await costGate(est, ctx, who, { unit: "Buzz", label: "Civitai", limit: ctx.askAbove == null ? ASK_FIELD.default : limitOf(ctx.askAbove, ASK_FIELD.default, ASK_FIELD.max), where: WHERE, buyUrl: BUY_URL });
         let wf = await submit(body, ctx, who);
         ctx.jobSent = true;
@@ -581,6 +610,9 @@ module.exports = {
         }
         const cost = wf.cost && wf.cost.total != null && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
         const notes = [cost != null ? `Civitai charged ${cost} Buzz.` : sent.estimate != null ? `Civitai estimated about ${sent.estimate} Buzz.` : ""].filter(Boolean);
-        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.ecosystem || o.engine}${o.model ? "/" + o.model : ""}${input.modelVersion ? " " + input.modelVersion : ""}${input.version ? " " + input.version : ""}`, id, buzz: cost, ...sent } };
+        if (sent.estimateFees) notes.push(`${sent.estimateFees} Buzz of the estimate were licence fees to LoRA creators.`);
+        const loras = sent.loras || [];
+        delete sent.loras;
+        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, loras, info: { model: `${o.ecosystem || o.engine}${o.model ? "/" + o.model : ""}${input.modelVersion ? " " + input.modelVersion : ""}${input.version ? " " + input.version : ""}`, id, buzz: cost, ...sent } };
     },
 };

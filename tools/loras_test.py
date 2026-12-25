@@ -496,7 +496,7 @@ const two = JSON.parse(JSON.stringify(klein3.prompt));
 two.unet2 = JSON.parse(JSON.stringify(two.unet));
 two.sched.inputs.model = ["unet2", 0];
 const cases = [
-    [rec("qwen_image_edit"), /runs through an API provider: LoRAs go only to your ComfyUI and Comfy Cloud\.$/],
+    [rec("qwen_image_edit"), /runs through .+, which takes no LoRAs: they go to your ComfyUI, Comfy Cloud and Civitai\.$/],
     [rec("rtx_vsr_local"), /is an upscaler: it loads no model a LoRA could change\.$/],
     [rec("realism_pass"), /loads no model a LoRA could change\.$/],
     [{ ...klein3, id: "lr2_no_loras", name: "No LoRAs (test)", loras: false }, /^No LoRAs \(test\) takes no LoRA rows: the recipe takes no LoRAs\.$/],

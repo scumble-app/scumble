@@ -4281,7 +4281,8 @@ lost answers are sent again as the submit's are, and nothing it ends with was se
   answer within a minute counts as no; the run's Cancel takes the question back);
 - a run with no shown window to ask in (headless, hidden) is refused above the threshold, the estimate in the words.
 The run's notes say what Civitai charged (the finished workflow's `cost.total`); `info.estimate` holds the whatif's.
-The creator fees of LoRAs (`cost.fees`) come with C6.
+The creator fees of LoRAs (`cost.fees`, keyed by AIR) are summed into the estimate's words: "about 12 Buzz (2 in LoRA
+fees)" in the bar, the run's notes name them (C6).
 
 **The models (C4).** `options.engine` and `options.model` name the input (`flux2` / `klein`); the sdcpp engine's models
 also name their family (`options.ecosystem`) and may name a release (`options.version` for an edit, `text_version` for
@@ -4298,9 +4299,24 @@ a new image), and `options.label` is the model's name in the words:
   an AIR in `checkpointModel`, the Checkpoint row, default Civitai's `urn:air:sdxl:checkpoint:civitai:101055@128078`);
   Generate is `createVariant` (`options.edit_op`) of the crop alone in `image` at its size, the 1.5 MP class
   (`limits.pixels` 1572864) on 16 px, with Strength (0.7; `variant_only` keeps it off a new image); Generate new is
-  createImage; Sampler and Schedule rows hold sdcpp's enums. A Checkpoint that is no AIR, or a link, is refused before
-  anything is sent (C6 resolves civitai.com links).
+  createImage; Sampler and Schedule rows hold sdcpp's enums. A civitai.com link in the Checkpoint row is resolved to
+  its AIR through the site API before the quote (C6, `withResolvedAirs`); text that is no AIR, or a link the site API
+  does not answer, is refused before anything is sent.
 Steps and CFG are Settings rows on each; the negative prompt goes as `negativePrompt`.
+
+**LoRA rows by AIR (C6).** A variant with `options.loras: "air"` and `options.lora_family` (`klein`, `qwen`, `sdxl`,
+`zimage`; all five Civitai variants) takes up to five LoRA rows. They are kept per recipe *and* route
+(`settings.recipeLoras["<id>@civitai"]`, `host.loraKey`), so a recipe's ComfyUI or Comfy Cloud files and its Civitai
+AIRs never mix. A row's name is typed or pasted as an AIR or a civitai.com link into the row's small dialog; main
+resolves it through Civitai's public site API (`providers/civitai_air.js` `resolveResource`, IPC
+`provider:civitaiResource`; only civitai.com and civitai.green are asked, never with the key): `models/{id}` for a
+page link (its newest version), then `model-versions/{id}` for the AIR, the model's name, its base model, its type
+(a LoRA, LoCon or DoRA) and its trigger words, which the row keeps and shows (the base in grey, the words as chips).
+An AIR the site API does not show (early access, removed, no network) is kept as typed and marked unchecked; a link
+it does not answer is refused. A run sends the switched-on rows as `loras: { rows, air: true }`; the adapter
+(`civitai_air.js` `lorasMap`) refuses a row that is no AIR, more than five, and a base model that does not fit the
+family (Klein's 4B / 9B against the Model row), before anything is sent, and puts the rest in the step's input as
+Civitai's map `{ "<air>": strength }`. `generate`'s `loras_sent` names them.
 
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit
 (`provider: "civitai"`) and stays there when the run cannot say how it ended (status reads with no answer or refused,

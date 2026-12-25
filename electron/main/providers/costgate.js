@@ -33,16 +33,19 @@ async function costGate(est, ctx, who, o = {}) {
     const where = o.where || "Settings › API providers";
     const host = o.label || "the provider";
     const total = est && Number.isFinite(+est.total) && est.total !== null ? Math.max(0, Math.round(+est.total)) : null;
-    const about = total == null ? `an unknown number of ${unit}` : `about ${total} ${unit}`;
+    // a LoRA creator's licence fee (Civitai's cost.fees, keyed by AIR; C6): named beside the estimate, never left out
+    const fees = est && Number.isFinite(+est.fees) && +est.fees > 0 ? Math.round(+est.fees * 100) / 100 : 0;
+    const feeWords = fees ? `, ${fees} ${unit} of it licence fees to LoRA creators` : "";
+    const about = (total == null ? `an unknown number of ${unit}` : `about ${total} ${unit}`) + feeWords;
     if (est && est.insufficient) {
         throw new Error(`${who}: the account does not hold enough ${unit} for this run (${about}, ${host}'s estimate).${o.buyUrl ? ` Buy ${unit} at ${o.buyUrl}.` : ""} Nothing was sent.`);
     }
     if (total != null && ctx && typeof ctx.progress === "function") {
-        try { ctx.progress({ status: "estimate", note: `about ${total} ${unit}`, urgent: true }); } catch (_) { /* the bar is optional */ }
+        try { ctx.progress({ status: "estimate", note: `about ${total} ${unit}${fees ? ` (${fees} in LoRA fees)` : ""}`, urgent: true }); } catch (_) { /* the bar is optional */ }
     }
-    const said = total == null ? null : `${who}: estimated about ${total} ${unit}.`;
+    const said = total == null ? null : `${who}: estimated about ${total} ${unit}${feeWords}.`;
     if (total != null && total <= limit) return said;
-    const why = total == null ? `${host} gave no estimate for this run` : `${host} estimates about ${total} ${unit} for this run, above the ${limit} ${unit} Scumble runs without asking`;
+    const why = total == null ? `${host} gave no estimate for this run` : `${host} estimates about ${total} ${unit}${feeWords} for this run, above the ${limit} ${unit} Scumble runs without asking`;
     if (!ctx || typeof ctx.ask !== "function") {
         throw new Error(`${who}: ${why}, and there is no Scumble window to ask in. Run it from the window, or raise "Ask above" under ${where}. Nothing was sent.`);
     }

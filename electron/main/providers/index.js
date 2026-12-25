@@ -504,8 +504,13 @@ function lorasOfRequest(l) {
     if (!l || typeof l !== "object" || !Array.isArray(l.rows)) return null;
     const rows = l.rows.slice(0, 20).filter((x) => x && typeof x === "object" && typeof x.name === "string" && x.name.length <= 512
         && typeof x.strength === "number" && Number.isFinite(x.strength) && (x.on === undefined || typeof x.on === "boolean"))
-        .map((x) => ({ name: x.name, strength: x.strength, on: x.on !== false }));
+        .map((x) => ({ name: x.name, strength: x.strength, on: x.on !== false,
+            // a Civitai row's base model and name, as the site API answered them (C6): the adapter checks the base
+            ...(typeof x.base === "string" && x.base ? { base: x.base.slice(0, 200) } : {}),
+            ...(typeof x.label === "string" && x.label ? { label: x.label.slice(0, 200) } : {}) }));
     if (!rows.length) return null;
+    // rows by AIR (a Civitai variant, options.loras "air"): no graph, no declaration
+    if (l.air === true) return { rows, air: true };
     const d = l.declared;
     const declared = d === false ? false : d && typeof d === "object"
         ? Object.fromEntries(["model", "family"].filter((k) => typeof d[k] === "string" && d[k]).map((k) => [k, d[k].slice(0, 200)])) : undefined;
