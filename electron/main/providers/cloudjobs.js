@@ -23,7 +23,8 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 50;
 const FILE = "cloudjobs.json";
 // the end of a run's words when its job's note stays (docs/PLAN_COMFY_SDK.md, the fix contract's section 3)
-const KEPT = "Scumble keeps the job and opens its picture as a document of its own when Comfy has it.";
+const keptWords = (host) => `Scumble keeps the job and opens its picture as a document of its own when ${host} has it.`;
+const KEPT = keptWords("Comfy");
 
 /** The ids of the jobs whose run is in flight in this process right now (comfycloud.runV2 adds and takes them out). */
 const flying = new Set();
@@ -287,4 +288,4 @@ function readSplitPart(file, at, length) {
     } finally { fs.closeSync(fd); }
 }
 
-module.exports = { store, flying, settled, retrying, cleanFile, unlinkResult, sweepResults, writing, writeSplit, readSplitHead, readSplitPart, MAX_AGE_MS, FILE, KEPT };
+module.exports = { store, keptWords, flying, settled, retrying, cleanFile, unlinkResult, sweepResults, writing, writeSplit, readSplitHead, readSplitPart, MAX_AGE_MS, FILE, KEPT };

@@ -393,3 +393,36 @@ What differs from the plan:
   shown it is refused above the threshold, as Q7 says. The assistant's `policy.renders` already counts every
   `generate`, so nothing changed there.
 - `cost.fees` (a LoRA creator's fee) waits for C6.
+
+**C3 built 2026-12-25** (the session's word: "mach weiter mit C3"; not run live):
+- The note: `civitai.js` `edit` notes the workflow at the submit (`{ jobId, provider: "civitai", model, recipe,
+  started }`, `ctx.jobNote`) and holds it in `cloudjobs.flying` until the run ends; `contextFor` gives the notes file
+  to every adapter with `recoverJobs` (Comfy Cloud and Civitai). The note goes with a picture, a workflow that ended
+  without one, a refusal of the run itself and a stop Civitai confirmed. It stays, the words ending with
+  `cloudjobs.keptWords("Civitai")`, when the status reads got no answer or were refused (a 401 / 403 / 5xx while the
+  job may still run), when the run timed out and the stop was not confirmed, when the workflow succeeded but its
+  picture did not come down, and when a Cancel's DELETE was not confirmed (`ctx.noteKept`, `ctx.keptWords`).
+- `index.js` `recoverCloudJobs` sends each remote note to `PROVIDERS[e.provider].recoverJobs` (a note with no provider
+  is Comfy Cloud's, as before); the answer sums them and names the hosts with kept notes (`hosts`), and a picture read
+  back from a host other than Comfy Cloud carries `provider`, `providerLabel` and `remote: true`. `shell.js` words the
+  counts by host ("1 Civitai job is still running ...", "Civitai did not answer about ...") and a remote picture as one
+  "that came in after Scumble closed".
+- `civitai.recoverJobs` reads each workflow by its id (20 s a read): succeeded downloads through the link the read
+  names (a link is never stored), the note staying until the window's ack; queued, preparing, scheduled and processing
+  stay (running); no answer, a 5xx, a 429, a 401 or 403 stay (unanswered); a picture that did not come down stays
+  (unread); failed, canceled, expired, a 404, a withheld or blocked picture and a note older than a week go, each with
+  a log line. Nothing is sent again. Without a key nothing is asked.
+- The Cancel's words: a confirmed stop adds "It had not started, so Civitai refunds it." or, for a workflow that was
+  `processing`, "It was already running, so Civitai charges it." (`ctx.cancelNote`, `index.js`); the time-out's words
+  say the same.
+- The stage in the bar (`stageOf`, a progress frame with `noteKey: "stage"`, sent when its words change):
+  "waiting for a Civitai worker (N jobs ahead)" while `unassigned` / `scheduled`, "Civitai is loading the model
+  (place N, P %, about M s)" while `preparing` (the first `preparation` resource), nothing once it runs.
+  `host_generate.js` keeps one line per `noteKey` after the run's label, so the estimate stays beside the stage.
+- Tests: `tools/civitai_test.js` section 10 (21 checks, 113 in all); `tools/cloudjobs_test.js` three checks of the
+  dispatch (51 in all). Seven mutations, all caught after one check was added (the in-flight mark).
+
+What differs from the plan:
+- A Civitai note is read for a week, not Comfy's day (Civitai keeps a workflow 30 days); the notes file's push-out of
+  aged remote notes still uses the day.
+- The stall limit stayed the 15 minutes C1 set.

@@ -13,7 +13,10 @@ the section for its version; `docs/` and the commit history hold the technical d
   under the same id, so it is not paid twice. Before every run Scumble asks Civitai what it will cost and shows "about
   N Buzz" in the run's bar; above 100 Buzz (*Ask above* in the Civitai row of Settings › API providers) it asks you
   first, and a run the account has not enough Buzz for is refused before it is sent. The status line says what Civitai
-  charged. Not run yet.
+  charged. While a run waits the bar says so ("Civitai is loading the model (place 3, about 40 s)", "waiting for a
+  Civitai worker"); a Cancel says whether Civitai refunds the run (it had not started) or charges it (it was running).
+  A run whose end Scumble could not see (the network gone, the app closed or crashed) is kept: its picture opens as a
+  document of its own once Civitai has it. Not run yet.
 
 ## 0.1.65 - 2026-12-18
 

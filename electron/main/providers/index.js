@@ -355,8 +355,8 @@ async function edit(request, hooks = {}) {
             const words = ctx.jobSent === false ? `Cancelled after ${secs} s, before the job went to ${p.label}: nothing runs or is charged.`
                 : ctx.jobDone === true ? `Cancelled after ${secs} s: the job had already finished on ${p.label} and is charged; its picture was not kept.`
                     : typeof ctx.jobEnded === "string" && ctx.jobEnded ? `Cancelled after ${secs} s: the job had already ended on ${p.label} (${ctx.jobEnded}) without a picture.`
-                        : ctx.cancelAsked === true ? `Cancelled after ${secs} s: Scumble asked ${p.label} to stop the job.`
-                            : `Cancelled after ${secs} s: Scumble stopped waiting for ${p.label}, which may still finish the job and charge it.${ctx.noteKept === true ? " " + cloudjobs.KEPT : ""}`;
+                        : ctx.cancelAsked === true ? `Cancelled after ${secs} s: Scumble asked ${p.label} to stop the job.${ctx.cancelNote ? " " + ctx.cancelNote : ""}`
+                            : `Cancelled after ${secs} s: Scumble stopped waiting for ${p.label}, which may still finish the job and charge it.${ctx.noteKept === true ? " " + (ctx.keptWords || cloudjobs.KEPT) : ""}`;
             log.record({ source: id, message: `${p.label} ${verb} cancelled after ${secs} s`, detail: { request: shape(), words } });
             throw new Error(words);
         }
@@ -637,7 +637,8 @@ function contextFor(id, p, key, signal) {
     if (p.askField) ctx.askAbove = askFieldOf(p).value;
     // a v2 job is noted while it runs, so a crash leaves it for the next start (S6); a note a full file pushes out is
     // named in the log (its picture can only be fetched by hand then)
-    if (id === "comfycloud" && userData()) ctx.jobs = cloudjobs.store(userData(), { pushedOut: notesPushedOut });
+    // Civitai's workflows too (C3): any adapter that reads its noted jobs back (`recoverJobs`)
+    if ((id === "comfycloud" || typeof p.recoverJobs === "function") && userData()) ctx.jobs = cloudjobs.store(userData(), { pushedOut: notesPushedOut });
     if (signal) {
         // a run's every request and every wait between its polls end when the run is cancelled; the fetch is read at
         // call time (the tests put their fake in globalThis.fetch)
@@ -776,36 +777,51 @@ async function recoverCloudJobs({ skip = null, only = null } = {}) {
         return { ...none, pictures: localPictures, kept: localKeptIds.length, keptIds: localKeptIds, localUnread, dropped: localDropped.length };
     }
 
-    const p = PROVIDERS.comfycloud;
-    const key = keys.get(keyNameOf("comfycloud", p));
-    const remoteJobs = { ...jobs, list: () => jobs.list().filter((e) => !e.file) };
-    try {
-        const r = await p.recoverJobs(remoteJobs, contextFor("comfycloud", p, key, null), now, { skip: [...leave], only: onlySet ? [...onlySet] : null });
-        if (r.pictures.length || r.dropped || r.kept) log.record({ source: "comfycloud", message: `Comfy Cloud: ${r.pictures.length} noted result${r.pictures.length === 1 ? "" : "s"} brought back, ${r.kept} still noted (${r.running} running, ${r.unanswered} unanswered, ${r.unread} not downloaded yet), ${r.dropped} dropped${r.skipped ? ` (${r.skipped})` : ""}` });
-        const remotePictures = r.pictures.map((x) => ({ ...x, earlier: !(+x.started >= BOOT), bytes: new Uint8Array(x.bytes.buffer, x.bytes.byteOffset, x.bytes.byteLength) }));
-        return {
-            ...r,
-            pictures: [...localPictures, ...remotePictures],
-            kept: localKeptIds.length + r.kept,
-            keptIds: [...localKeptIds, ...r.keptIds],
-            unread: r.unread,
-            localUnread,
-            dropped: localDropped.length + r.dropped,
-        };
-    } catch (err) {
-        log.record({ level: "error", source: "comfycloud", message: `Comfy Cloud: the noted jobs could not be read: ${(err && err.message) || err}` });
-        const left = remoteJobs.list().map((e) => e.jobId).filter((id) => !leave.has(id) && !cloudjobs.settled.has(id) && (!onlySet || onlySet.has(id)));
-        return {
-            ...none,
-            pictures: localPictures,
-            kept: localKeptIds.length + left.length,
-            keptIds: [...localKeptIds, ...left],
-            unanswered: left.length,
-            localUnread,
-            dropped: localDropped.length,
-            skipped: "error",
-        };
+    // each remote note goes to the adapter that noted it (C3): one with no provider is Comfy Cloud's (S6), Civitai's
+    // carry `provider: "civitai"`; a provider that reads no notes back (none today) leaves its notes unanswered
+    const hostOf = (e) => (e.provider && e.provider !== "comfycloud" ? String(e.provider) : "comfycloud");
+    const hostIds = [...new Set(remoteEntries.map(hostOf))];
+    const sum = { pictures: [], kept: 0, keptIds: [], running: 0, unanswered: 0, unread: 0, dropped: 0, skipped: null, hosts: [] };
+    for (const hid of hostIds) {
+        const hp = Object.prototype.hasOwnProperty.call(PROVIDERS, hid) ? PROVIDERS[hid] : null;
+        const label = (hp && hp.label) || hid;
+        const mine = (e) => !e.file && hostOf(e) === hid;
+        const hostJobs = { ...jobs, list: () => jobs.list().filter(mine) };
+        const leftOf = () => hostJobs.list().map((e) => e.jobId).filter((id) => !leave.has(id) && !cloudjobs.settled.has(id) && (!onlySet || onlySet.has(id)));
+        let r;
+        if (!hp || typeof hp.recoverJobs !== "function") {
+            const left = leftOf();
+            r = { pictures: [], kept: left.length, keptIds: left, running: 0, unanswered: left.length, unread: 0, dropped: 0, skipped: "no reader" };
+        } else {
+            try {
+                const key = keys.get(keyNameOf(hid, hp));
+                r = await hp.recoverJobs(hostJobs, contextFor(hid, hp, key, null), now, { skip: [...leave], only: onlySet ? [...onlySet] : null });
+                if (r.pictures.length || r.dropped || r.kept) log.record({ source: hid, message: `${label}: ${r.pictures.length} noted result${r.pictures.length === 1 ? "" : "s"} brought back, ${r.kept} still noted (${r.running} running, ${r.unanswered} unanswered, ${r.unread} not downloaded yet), ${r.dropped} dropped${r.skipped ? ` (${r.skipped})` : ""}` });
+            } catch (err) {
+                log.record({ level: "error", source: hid, message: `${label}: the noted jobs could not be read: ${(err && err.message) || err}` });
+                const left = leftOf();
+                r = { pictures: [], kept: left.length, keptIds: left, running: 0, unanswered: left.length, unread: 0, dropped: 0, skipped: "error" };
+            }
+        }
+        // Comfy Cloud's pictures carry no provider (the window names them so); the others name theirs
+        for (const x of r.pictures) {
+            const pic = { ...x, earlier: !(+x.started >= BOOT), bytes: new Uint8Array(x.bytes.buffer, x.bytes.byteOffset, x.bytes.byteLength) };
+            if (hid !== "comfycloud") { pic.provider = hid; pic.providerLabel = label; pic.remote = true; }
+            sum.pictures.push(pic);
+        }
+        sum.kept += r.kept; sum.keptIds.push(...r.keptIds);
+        sum.running += r.running; sum.unanswered += r.unanswered; sum.unread += r.unread; sum.dropped += r.dropped;
+        if (r.skipped && !sum.skipped) sum.skipped = r.skipped;
+        if (r.kept) sum.hosts.push(label);
     }
+    return {
+        ...sum,
+        pictures: [...localPictures, ...sum.pictures],
+        kept: localKeptIds.length + sum.kept,
+        keptIds: [...localKeptIds, ...sum.keptIds],
+        localUnread,
+        dropped: localDropped.length + sum.dropped,
+    };
 }
 
 /** The window has opened a brought-back picture: its job's note (and any kept local file) goes. */

@@ -349,7 +349,7 @@ async function main() {
         const idxPath = path.join(ROOT, "electron", "main", "providers", "index.js");
         const inappPath = path.join(ROOT, "electron", "main", "providers", "inapp.js");
         const logged = [];
-        let comfyKey = "";
+        let comfyKey = "", civitaiKey = "";
         let inappInFlight = -1;
         const fakeBmp = Buffer.alloc(512 * 512 * 4, 255);
         const origLoad = Module._load;
@@ -367,7 +367,7 @@ async function main() {
                 if (request === "../log") return { record: (x) => logged.push(x) };
                 if (request === "../keys") {
                     return {
-                        get: (id) => (id === "openai" ? TEST_KEY : id === "comfycloud" ? comfyKey : ""),
+                        get: (id) => (id === "openai" ? TEST_KEY : id === "comfycloud" ? comfyKey : id === "civitai" ? civitaiKey : ""),
                         describe: (id) => ({ name: id, set: id === "openai" || (id === "comfycloud" && !!comfyKey), hint: "6789" }),
                     };
                 }
@@ -522,6 +522,47 @@ async function main() {
             short({ askedPaths, pictures: bothWithKey.pictures.map((p) => p.jobId), survivingIds }));
         index3.ackCloudJob("local-with-key");
         index3.ackCloudJob("remote-with-key");
+
+        // C3: a Civitai note goes to civitai.recoverJobs, a note with no provider to Comfy Cloud's; neither host hears
+        // about the other's job, and a Civitai picture comes named as Civitai's, read back from its host
+        cloudjobs.store(dir).keep([
+            { jobId: "civ-done", provider: "civitai", model: "FLUX.2 Klein", recipe: "flux2_klein", started: Date.now() - 3000 },
+            { jobId: "comfy-run", model: "Klein", recipe: "cloud_flux", saveId: "9", started: Date.now() - 1000 },
+        ]);
+        const comfySpy2 = fakeComfyV2({ origin: MOCK, jobsById: { "comfy-run": { status: "running", outputs: [] } } });
+        const civAsked = [];
+        globalThis.fetch = async (url, init = {}) => {
+            const u = new URL(String(url));
+            if (u.host !== "orchestration.civitai.com") return comfySpy2.fetch(url, init);
+            civAsked.push({ path: u.pathname, auth: (init.headers || {}).Authorization || null });
+            if (u.pathname === "/v2/consumer/workflows/civ-done") {
+                return new Response(JSON.stringify({ id: "civ-done", status: "succeeded", steps: [{ $type: "imageGen", name: "0", status: "succeeded", output: { images: [{ id: "b1", available: true, url: "https://orchestration.civitai.com/v2/consumer/blobs/b1" }] } }] }), { status: 200, headers: { "content-type": "application/json" } });
+            }
+            if (u.pathname === "/v2/consumer/blobs/b1") return new Response(paidBytes, { status: 200, headers: { "content-type": "image/png" } });
+            return new Response("{}", { status: 404 });
+        };
+        comfyKey = TEST_KEY; civitaiKey = TEST_KEY;
+        let both2;
+        try { both2 = await index3.recoverCloudJobs(); } finally { globalThis.fetch = saved; comfyKey = ""; civitaiKey = ""; }
+        const civPic = (both2.pictures || []).find((x) => x.jobId === "civ-done") || {};
+        const comfyPaths2 = comfySpy2.calls.map((c) => c.path);
+        check("C3: a Civitai note is read from Civitai (with its key), a Comfy Cloud note from Comfy; neither asks about the other's job",
+            civAsked.some((c) => c.path === "/v2/consumer/workflows/civ-done" && c.auth === "Bearer " + TEST_KEY) && !civAsked.some((c) => /comfy-run/.test(c.path))
+            && comfyPaths2.includes("/api/v2/jobs/comfy-run") && !comfyPaths2.some((x) => /civ-done/.test(x)),
+            short({ civAsked, comfyPaths2 }));
+        check("... the Civitai picture comes as Civitai's (provider, label, read back from its host), the Comfy job still running, both hosts named",
+            civPic.provider === "civitai" && civPic.providerLabel === "Civitai" && civPic.remote === true && Buffer.from(civPic.bytes || []).equals(paidBytes) && civPic.model === "FLUX.2 Klein"
+            && both2.running === 1 && both2.keptIds.join(",") === "comfy-run" && both2.hosts.includes("Comfy Cloud") && cloudjobs.store(dir).list().some((e) => e.jobId === "civ-done"),
+            short({ civPic: { ...civPic, bytes: undefined }, running: both2.running, keptIds: both2.keptIds, hosts: both2.hosts }));
+        index3.ackCloudJob("civ-done");
+        const noCiv = await index3.recoverCloudJobs({ only: ["comfy-run"] });
+        cloudjobs.store(dir).add({ jobId: "civ-wait", provider: "civitai", model: "FLUX.2 Klein", started: Date.now() });
+        const civNoKey = await index3.recoverCloudJobs({ only: ["civ-wait"] });
+        check("... with no Civitai key its note waits unanswered and names Civitai; the ack took the picture's note out",
+            civNoKey.unanswered === 1 && civNoKey.keptIds.join(",") === "civ-wait" && civNoKey.hosts.join(",") === "Civitai" && !cloudjobs.store(dir).list().some((e) => e.jobId === "civ-done") && noCiv.keptIds.join(",") === "comfy-run",
+            short({ civNoKey, noCiv }));
+        index3.ackCloudJob("civ-wait");
+        index3.ackCloudJob("comfy-run");
 
         // MAIN2-age: a local picture older than 24 h stays safe on disk, is brought back by recoverCloudJobs, and survives store.add's aged filter
         fs.writeFileSync(path.join(resDir, "aged-local.png"), paidBytes);

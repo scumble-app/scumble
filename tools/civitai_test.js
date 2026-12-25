@@ -122,12 +122,13 @@ async function run(req, plan = {}) {
             const a = submits[Math.min(shot.posts.length - 1, submits.length - 1)];
             return typeof a === "function" ? a() : a;
         }
-        if (u.host === "orchestration.civitai.com" && method === "DELETE") { shot.deletes.push({ url: String(url), auth: init.headers && init.headers.Authorization }); return new Response(null, { status: 204 }); }
+        if (u.host === "orchestration.civitai.com" && method === "DELETE") { shot.deletes.push({ url: String(url), auth: init.headers && init.headers.Authorization }); return new Response(null, { status: plan.deleteStatus || 204 }); }
         if (u.host === "orchestration.civitai.com" && method === "GET" && u.pathname === `/v2/consumer/workflows/${WF}`) {
             shot.reads++;
             if (plan.abortAt && shot.reads >= plan.abortAt) ac.abort();
             const a = reads[Math.min(shot.reads - 1, reads.length - 1)];
-            return json(200, typeof a === "function" ? a() : a);
+            const v = typeof a === "function" ? a() : a;
+            return v instanceof Response ? v : json(200, v);
         }
         if (method === "GET" && (u.host === "blobs.civitai.test" || u.pathname.startsWith("/v2/consumer/blobs/"))) {
             shot.pictureHeaders.push({ url: String(url), auth: (init.headers || {}).Authorization || null });
@@ -145,6 +146,7 @@ async function run(req, plan = {}) {
         progress: (f) => shot.progress.push(f), opaque: () => true, toJpeg: () => null,
     };
     if (plan.askAbove !== undefined) ctx.askAbove = plan.askAbove;
+    if (plan.jobs) ctx.jobs = plan.jobs;
     if (plan.ask) ctx.ask = async (spec) => { shot.asks.push(spec); return typeof plan.ask === "function" ? plan.ask(spec, ac) : plan.ask; };
     try { shot.out = await (req.kind === "text" ? civitai.generate(req, ctx) : civitai.edit(req, ctx)); } catch (e) { shot.err = String(e && e.message || e); shot.errObj = e; } finally { globalThis.fetch = realFetch; }
     shot.ctx = ctx;
@@ -334,7 +336,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         x = await run(ereq(), { quotes: [() => json(200, { id: null, status: "unassigned", steps: [] })] });
         check("a whatif without a cost and no window: refused, no estimate", x.err && /Civitai gave no estimate for this run/.test(x.err) && !x.posts.length, x.err);
         x = await run(ereq(), { quotes: [() => json(200, { id: null, status: "unassigned", steps: [] })], ask: "yes" });
-        check("... with a window: asked (Run), then sent; no estimate in the bar", !x.err && x.asks.length === 1 && x.asks[0].ok === "Run" && x.posts.length === 1 && !x.progress.some((f) => f.note), x.err);
+        check("... with a window: asked (Run), then sent; no estimate in the bar", !x.err && x.asks.length === 1 && x.asks[0].ok === "Run" && x.posts.length === 1 && !x.progress.some((f) => f.note && f.noteKey !== "stage"), x.err);
         x = await run(ereq(), { quotes: [() => json(200, quoteOf(9, { cost: { base: 9, tips: { civitai: 0, creators: 0 }, total: 9, variable: true } }))], askAbove: 5, ask: "yes" });
         check("a price that is a cap: the question says what is not used is refunded", /refunded/.test(x.asks[0] && x.asks[0].detail), short(x.asks[0]));
         x = await run(ereq(), { quotes: [() => json(503, {})] });
@@ -351,6 +353,119 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         const idx = fs.readFileSync(path.join(PROV, "index.js"), "utf8"), main = fs.readFileSync(path.join(ROOT, "electron", "main", "main.js"), "utf8"), set = fs.readFileSync(path.join(ROOT, "electron", "main", "settings.js"), "utf8");
         check("index.js hands the run's ask hook and the threshold to the adapter, and the key row its field", /ctx\.ask = \(spec\) => hooks\.ask\(spec, ac\.signal\)/.test(idx) && /if \(p\.askField\) ctx\.askAbove = askFieldOf\(p\)\.value/.test(idx) && /ask: askFieldOf\(p\)/.test(idx));
         check("main.js answers the ask from the window that started the run, a minute at most; settings default 100", /ask: \(spec, signal\) => askForRun\(sender, spec, signal\)/.test(main) && /RUN_ASK_MS = 60 \* 1000/.test(main) && /civitai: \{ askAbove: 100 \}/.test(set) && civitai.askField.default === 100 && civitai.askField.max === 10000);
+    });
+
+    await section("10. the job's note, recovery, the Cancel's words, the stage in the bar (C3)", async () => {
+        const cloudjobs = require(path.join(PROV, "cloudjobs.js"));
+        const KEPT = cloudjobs.keptWords("Civitai");
+        const mem = (seed = []) => {
+            let jobs = seed.map((e) => ({ ...e }));
+            return {
+                added: [], removed: [],
+                list: () => jobs.map((e) => ({ ...e })),
+                add(e) { this.added.push({ ...e }); jobs = jobs.filter((x) => x.jobId !== String(e.jobId)).concat([{ ...e, jobId: String(e.jobId) }]); return true; },
+                remove(id) { this.removed.push(String(id)); jobs = jobs.filter((x) => x.jobId !== String(id)); },
+                drop(ids) { for (const id of ids || []) this.remove(id); },
+            };
+        };
+        let st = mem();
+        let flyingSeen = null;
+        let x = await run(ereq({ recipe: "flux2_klein" }), { jobs: st, reads: [() => { flyingSeen = cloudjobs.flying.has(WF); return done(); }] });
+        const n = st.added[0] || {};
+        check("while it runs the workflow counts as in flight, so an ask of the window leaves it to this run", flyingSeen === true, String(flyingSeen));
+        check("a run notes its workflow at the submit (provider civitai, the model and recipe, when it started), not the estimate's",
+            !x.err && st.added.length === 1 && n.jobId === WF && n.provider === "civitai" && n.model === V.model && n.recipe === "flux2_klein" && Math.abs(n.started - Date.now()) < 60000, short(st.added));
+        check("... and takes the note out when the picture is in; nothing in flight is left", st.removed.includes(WF) && st.list().length === 0 && !cloudjobs.flying.has(WF), short({ removed: st.removed }));
+        st = mem();
+        x = await run(ereq(), { jobs: st, quotes: [() => json(200, quoteOf(40, { transactions: { list: [], insufficientBuzz: true } }))] });
+        check("a run refused at its estimate notes nothing (nothing was sent)", x.err && !st.added.length, x.err);
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [wfOf("failed", { output: { errors: ["out of memory"] } })] });
+        check("a workflow that failed: the note goes, the words keep no job", x.err && st.list().length === 0 && !x.err.endsWith(KEPT) && !x.ctx.noteKept, x.err);
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [() => json(503, {})] });
+        check("status reads that get no answer: the note stays, the words say Scumble brings the picture, nothing stopped",
+            x.err && x.err.endsWith(KEPT) && x.ctx.noteKept === true && st.list().length === 1 && st.list()[0].jobId === WF && !x.deletes.length && !cloudjobs.flying.has(WF), x.err);
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [() => json(401, { title: "Unauthorized" })] });
+        check("a status read refused (401): the job may still run, so its note stays", x.err && x.err.endsWith(KEPT) && st.list().length === 1, x.err);
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [done(), done()], pictures: [() => new Response("nope", { status: 500 })] });
+        check("succeeded but the picture did not come down: paid, so the note stays and the words say so", x.err && /could not be downloaded/.test(x.err) && x.err.endsWith(KEPT) && st.list().length === 1, x.err);
+        x = await run(ereq(), { reads: [() => json(503, {})] });
+        check("... without a notes file (no data folder) the words promise nothing", x.err && !x.err.endsWith(KEPT) && !x.ctx.noteKept, x.err);
+
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [wfOf("processing")], abortAt: 2 });
+        check("Cancel while it runs: the stop asked, the words say Civitai charges a job that was running, the note goes",
+            x.ctx.cancelAsked === true && x.ctx.cancelNote === "It was already running, so Civitai charges it." && st.list().length === 0, short({ note: x.ctx.cancelNote, left: st.list() }));
+        x = await run(ereq(), { reads: [wfOf("preparing")], abortAt: 2 });
+        check("Cancel while the model loads: Civitai refunds a job that had not started", x.ctx.cancelAsked === true && x.ctx.cancelNote === "It had not started, so Civitai refunds it.", x.ctx.cancelNote);
+        x = await run(ereq(), { submits: [() => json(202, wfOf("scheduled"))], abortAt: 1 });
+        check("... and while it waits for a worker", x.ctx.cancelNote === "It had not started, so Civitai refunds it.", x.ctx.cancelNote);
+        st = mem();
+        x = await run(ereq(), { jobs: st, reads: [wfOf("processing")], abortAt: 2, deleteStatus: 500 });
+        check("a stop Civitai did not confirm: the job may still run, its note stays, the words say Scumble brings its picture",
+            !x.ctx.cancelAsked && x.ctx.noteKept === true && x.ctx.keptWords === KEPT && st.list().length === 1, short({ kept: x.ctx.noteKept, left: st.list() }));
+        const idx = fs.readFileSync(path.join(PROV, "index.js"), "utf8");
+        check("index.js: Civitai gets the notes file, the Cancel's words carry the refund line and Civitai's own kept words",
+            /id === "comfycloud" \|\| typeof p\.recoverJobs === "function"\) && userData\(\)\) ctx\.jobs = cloudjobs\.store/.test(idx) && /ctx\.cancelNote \? " " \+ ctx\.cancelNote/.test(idx) && /ctx\.keptWords \|\| cloudjobs\.KEPT/.test(idx));
+
+        const prep = wfOf("preparing", { preparation: [{ resource: "urn:air:flux2:checkpoint:civitai:1@2", sizeBytes: 9e9, lane: "normal", queuePosition: 2, etaSeconds: 40 }] });
+        const load = wfOf("preparing", { preparation: [{ resource: "urn:air:flux2:checkpoint:civitai:1@2", sizeBytes: 9e9, lane: "normal", progress: 0.42, etaSeconds: 12 }] });
+        const sched = wfOf("scheduled", { queuePosition: { support: "available", precedingJobs: 3 } });
+        x = await run(ereq(), { reads: [prep, prep, load, sched, wfOf("processing", { estimatedProgressRate: 0.5 }), done()] });
+        const stages = x.progress.filter((f) => f.noteKey === "stage");
+        check("the stage in the bar: waiting for a worker, the model loading (its place, then its share and seconds), the jobs ahead, then nothing; each once and at once",
+            !x.err && eq(stages.map((f) => f.note), ["waiting for a Civitai worker", "Civitai is loading the model (place 3, about 40 s)", "Civitai is loading the model (42 %, about 12 s)", "waiting for a Civitai worker (3 jobs ahead)", ""]) && stages.every((f) => f.urgent === true),
+            short(stages.map((f) => f.note)));
+        const hg = fs.readFileSync(path.join(ROOT, "renderer", "editor", "host_generate.js"), "utf8");
+        check("host_generate.js keeps one line per noteKey after the run's label (the estimate stays while the stage changes)", /notes\.set\(k, said\)/.test(hg) && /\[token\.baseLabel, \.\.\.notes\.values\(\)\]\.join\(" · "\)/.test(hg));
+
+        // recovery: each noted workflow read back by its id, nothing sent again
+        const H = Date.now();
+        const W = (id, status, extra = {}) => ({ id, status, steps: [{ $type: "imageGen", name: "0", status, ...extra }] });
+        const routes = {
+            "w-done": () => json(200, W("w-done", "succeeded", { output: { images: [{ id: "b1", available: true, url: OUT }] } })),
+            "w-run": () => json(200, W("w-run", "processing")),
+            "w-prep": () => json(200, W("w-prep", "preparing")),
+            "w-fail": () => json(200, W("w-fail", "failed", { output: { errors: ["no_provider_available"] } })),
+            "w-gone": () => json(404, { title: "Not Found" }),
+            "w-503": () => json(503, {}),
+            "w-401": () => json(401, { title: "Unauthorized" }),
+            "w-held": () => json(200, W("w-held", "succeeded", { output: { images: [{ id: "b2", available: false, nsfwLevel: "x" }] } })),
+            "w-unread": () => json(200, W("w-unread", "succeeded", { output: { images: [{ id: "b3", available: true, url: OUT + "?unread" }] } })),
+        };
+        const asked = [], picAsk = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (url, init = {}) => {
+            const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+            if (u.host === "blobs.civitai.test") { picAsk.push({ url: String(url), auth: (init.headers || {}).Authorization || null }); return /unread/.test(u.search) ? new Response("busy", { status: 500 }) : new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } }); }
+            asked.push({ method, path: u.pathname, auth: (init.headers || {}).Authorization || null });
+            const id = decodeURIComponent(u.pathname.split("/").pop());
+            return routes[id] ? routes[id]() : json(404, {});
+        };
+        const notes = [...Object.keys(routes), "w-old", "w-fly", "w-skip"].map((id) => ({ jobId: id, provider: "civitai", model: "FLUX.2 Klein", recipe: "flux2_klein", started: id === "w-old" ? H - 8 * 24 * 3600e3 : H - 60000 }));
+        st = mem(notes);
+        cloudjobs.flying.add("w-fly");
+        const logs = [];
+        let r;
+        try {
+            r = await civitai.recoverJobs(st, { key: KEY, log: (m) => logs.push(String(m)), sleep: async () => {} }, H, { skip: ["w-skip"] });
+        } finally { globalThis.fetch = realFetch; cloudjobs.flying.delete("w-fly"); }
+        const left = st.list().map((e) => e.jobId).sort().join(",");
+        const pic = r.pictures[0] || {};
+        check("recovery: a succeeded workflow comes as its picture (read again for a fresh link), its note stays until the window acks it",
+            r.pictures.length === 1 && pic.jobId === "w-done" && Buffer.from(pic.bytes).equals(RESULT) && pic.model === "FLUX.2 Klein" && pic.recipe === "flux2_klein" && st.list().some((e) => e.jobId === "w-done"), short({ ...r, pictures: r.pictures.map((p) => p.jobId) }));
+        check("... running and preparing stay (running), a 503 and a 401 stay (unanswered), a picture that did not come down stays (unread)",
+            r.running === 2 && r.unanswered === 2 && r.unread === 1 && eq(r.keptIds.slice().sort(), ["w-401", "w-503", "w-prep", "w-run", "w-unread"]), short(r));
+        check("... failed, gone (404), withheld and a week-old note go, each with a log line; the in-flight and skipped notes are not read",
+            r.dropped === 4 && left === "w-401,w-503,w-done,w-fly,w-prep,w-run,w-skip,w-unread" && !asked.some((a) => /w-old|w-fly|w-skip/.test(a.path)) && logs.filter((m) => /w-fail|w-gone|w-held|w-old/.test(m)).length === 4, short({ left, logs }));
+        check("... only GETs of the workflows, each with the key; the picture's link on another host gets no key; nothing is sent again",
+            asked.every((a) => a.method === "GET" && a.auth === "Bearer " + KEY && a.path.startsWith("/v2/consumer/workflows/")) && picAsk.length >= 2 && picAsk.every((p) => p.auth === null), short({ asked: asked.length, picAsk }));
+        globalThis.fetch = async () => { throw new Error("no fetch without a key"); };
+        try { r = await civitai.recoverJobs(mem([notes[0]]), { key: "" }, H); } finally { globalThis.fetch = realFetch; }
+        check("... without a key nothing is asked: the notes wait, unanswered", r.unanswered === 1 && r.skipped === "no key" && !r.pictures.length, short(r));
     });
 
     const failed = results.filter((x) => !x).length;

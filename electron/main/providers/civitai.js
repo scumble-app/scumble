@@ -38,6 +38,7 @@ const crypto = require("node:crypto");
 const { dataUri, downloadImage, pollJob, askStop, isAbort, scrub, retryAfterMs, pngSize, textShape, withinBytes } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
 const { costGate, limitOf } = require("./costgate");
+const cloudjobs = require("./cloudjobs");
 
 const HOST = "orchestration.civitai.com";
 const BASE = `https://${HOST}`;
@@ -281,12 +282,142 @@ function pictureOf(wf, who) {
     return { error: failureOf(wf, who) };
 }
 
+/** The picture's link is signed and may need the key only on Civitai's own host over https; never another host. */
+function keyFor(u, auth) {
+    try { const x = new URL(u); return x.protocol === "https:" && x.hostname === HOST && !x.username && !x.password ? { Authorization: auth } : undefined; } catch (_) { return undefined; }
+}
+
+const KEPT = cloudjobs.keptWords("Civitai");
+
+/** An error whose job stays noted: its words end with what Scumble does about it. */
+function keptError(err) {
+    const said = String((err && err.message) || err || "").trim();
+    const e = new Error(`${said}${/[.!?]$/.test(said) ? "" : "."} ${KEPT}`);
+    e.cause = err;
+    return e;
+}
+
+/** What a stopped job costs, by the status it had: Civitai refunds a job not yet running and bills one that is. */
+function refundWords(status) {
+    return status === "processing"
+        ? "It was already running, so Civitai charges it."
+        : "It had not started, so Civitai refunds it.";
+}
+
+/**
+ * The run's stage in the bar while it waits (a progress frame with `noteKey: "stage"`): the model loading on a worker
+ * (`preparing`: the step's first `preparation` resource, its place, share and seconds left), a wait for a worker
+ * (`scheduled` / `unassigned`: the jobs ahead), nothing once it runs. Sent only when the words change.
+ */
+function stageOf(ctx) {
+    let last = null;
+    return (wf) => {
+        if (!ctx || typeof ctx.progress !== "function" || !wf) return;
+        const step = stepOf(wf) || {};
+        const st = String(step.status || wf.status || "");
+        let words = "";
+        if (st === "preparing") {
+            const r = Array.isArray(step.preparation) ? step.preparation[0] : null;
+            const bits = [];
+            if (r && r.queuePosition != null && Number.isFinite(+r.queuePosition)) bits.push(`place ${Math.max(0, Math.round(+r.queuePosition)) + 1}`);
+            if (r && r.progress != null && Number.isFinite(+r.progress)) bits.push(`${Math.round(Math.max(0, Math.min(1, +r.progress)) * 100)} %`);
+            if (r && r.etaSeconds != null && Number.isFinite(+r.etaSeconds)) bits.push(`about ${Math.max(0, Math.round(+r.etaSeconds))} s`);
+            words = `Civitai is loading the model${bits.length ? ` (${bits.join(", ")})` : ""}`;
+        } else if (st === "scheduled" || st === "unassigned") {
+            const q = step.queuePosition && typeof step.queuePosition === "object" ? step.queuePosition : null;
+            const ahead = q && q.precedingJobs != null && Number.isFinite(+q.precedingJobs) ? Math.max(0, Math.round(+q.precedingJobs)) : null;
+            words = `waiting for a Civitai worker${ahead ? ` (${ahead} job${ahead === 1 ? "" : "s"} ahead)` : ""}`;
+        }
+        if (words === last) return;
+        last = words;
+        try { ctx.progress({ status: st, note: words, noteKey: "stage", urgent: true }); } catch (_) { /* the bar is optional */ }
+    };
+}
+
+const RECOVER_TIMEOUT_MS = 20000;            // one read of a noted workflow (a start must not wait minutes on Civitai)
+const RECOVER_MAX_AGE_MS = 7 * 24 * 3600e3;  // Civitai keeps a workflow 30 days; a note older than a week goes unread
+
+/**
+ * The noted Civitai workflows (C3, cloudjobs.js), read whenever the window asks (providers/index.js recoverCloudJobs):
+ * a succeeded one is downloaded through a fresh signed link (the workflow read again; a link is never stored) and its
+ * note stays until the window opens it (ackCloudJob); one still on its way (`running`), one Civitai did not answer
+ * about (`unanswered`: no answer, a 5xx, a 429, a 401 or 403) and a succeeded one whose picture did not come down yet
+ * (`unread`) stay noted; a failed, canceled or expired one, one Civitai no longer knows (a 404), one whose picture
+ * Civitai withheld or blocked and one noted more than a week ago go, each with a log line. Nothing is sent again.
+ * The jobs in flight here (cloudjobs.flying) and the ids of `skip` are left alone; `only` reads those notes alone.
+ */
+async function recoverJobs(jobs, ctx, now = Date.now(), opts = null) {
+    const o = Array.isArray(opts) ? { only: opts } : opts || {};
+    const only = Array.isArray(o.only) ? o.only.map(String) : null;
+    const skip = new Set([...(Array.isArray(o.skip) ? o.skip : []), ...cloudjobs.flying].map(String));
+    const stale = jobs.list().filter((e) => cloudjobs.settled.has(e.jobId)).map((e) => e.jobId);
+    if (stale.length) jobs.drop(stale);
+    const kinds = {};
+    const answer = (pictures, dropped, skipped) => {
+        const keptIds = Object.keys(kinds);
+        const count = (k) => keptIds.filter((id) => kinds[id] === k).length;
+        return { pictures, kept: keptIds.length, keptIds, running: count("running"), unanswered: count("unanswered"), unread: count("unread"), dropped, skipped };
+    };
+    const all = jobs.list().filter((e) => (!only || only.includes(e.jobId)) && !skip.has(e.jobId) && !cloudjobs.settled.has(e.jobId));
+    if (!all.length) return answer([], 0, null);
+    const say = (m) => { if (typeof ctx.log === "function") ctx.log(m); };
+    const settled = [];
+    const fresh = [];
+    for (const e of all) {
+        if (now - (+e.started || 0) < RECOVER_MAX_AGE_MS) fresh.push(e);
+        else { settled.push(e.jobId); say(`Civitai: the noted workflow ${e.jobId} is more than a week old and was dropped unread.`); }
+    }
+    if (!String(ctx.key || "").trim()) {
+        jobs.drop(settled);
+        for (const e of fresh) kinds[e.jobId] = "unanswered";
+        return answer([], settled.length, "no key");
+    }
+    const auth = "Bearer " + ctx.key;
+    const timed = (ms) => {
+        const signal = AbortSignal.timeout(ms);
+        return { ...ctx, signal, fetch: (u, i = {}) => globalThis.fetch(u, { ...i, signal: i.signal ? AbortSignal.any([i.signal, signal]) : signal }) };
+    };
+    const pictures = [];
+    for (const e of fresh) {
+        const who = `Civitai (${e.model || "a noted run"})`;
+        const url = `${BASE}/v2/consumer/workflows/${encodeURIComponent(e.jobId)}`;
+        let wf;
+        try {
+            const r = await timed(RECOVER_TIMEOUT_MS).fetch(url, { headers: { Authorization: auth } });
+            if (r.status === 404) { settled.push(e.jobId); say(`Civitai: the noted workflow ${e.jobId} is gone (404) and was dropped.`); continue; }
+            if (!r.ok) { kinds[e.jobId] = "unanswered"; continue; }
+            wf = await r.json();
+        } catch (_) { kinds[e.jobId] = "unanswered"; continue; }
+        const status = String(wf && wf.status || "");
+        if (!status) { kinds[e.jobId] = "unanswered"; continue; }
+        if (!TERMINAL.has(status)) { kinds[e.jobId] = "running"; continue; }
+        if (status !== "succeeded") {
+            settled.push(e.jobId);
+            say(`Civitai: the noted workflow ${e.jobId} ended ${status} without a picture: ${scrub(failureOf(wf, who).message, ctx.key)}`);
+            continue;
+        }
+        const pic = pictureOf(wf, who);
+        if (pic.error) { settled.push(e.jobId); say(`Civitai: the noted workflow ${e.jobId} brought no picture: ${scrub(pic.error.message, ctx.key)}`); continue; }
+        try {
+            const file = await downloadImage(pic.url, timed(120000), { who, id: e.jobId, headers: keyFor(pic.url, auth) });
+            pictures.push({ jobId: e.jobId, model: e.model || null, recipe: e.recipe || null, started: e.started, bytes: Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength), mime: file.mime || "image/png" });
+        } catch (err) {
+            if (/\b404\b/.test(String(err && err.message))) { settled.push(e.jobId); say(`Civitai: the picture of the noted workflow ${e.jobId} is gone (404).`); }
+            else kinds[e.jobId] = "unread";
+        }
+    }
+    jobs.drop(settled);
+    return answer(pictures, settled.length, null);
+}
+
 module.exports = {
     label: "Civitai",
     keyUrl: "https://civitai.com/user/account",
     keyHint: "API key from civitai.com › Account settings › API Keys",
     // the key row's "Ask above ... Buzz" (providers/index.js askFieldOf, renderer/shell_settings.js)
     askField: ASK_FIELD,
+    // the noted workflows after a crash or a lost answer (C3): providers/index.js recoverCloudJobs
+    recoverJobs,
     generate(req, ctx) {
         return this.edit(req, ctx);   // inputFor() runs createImage (or editImage with the references) for kind "text"
     },
@@ -315,8 +446,16 @@ module.exports = {
         let wf = await submit(body, ctx, who);
         ctx.jobSent = true;
         const id = String(wf.id);
-        let ended = false, completed = false, polls = 0;
+        // noted until the run ends (C3, cloudjobs.js): a crash, a quit or a lost answer leaves the workflow for the next
+        // ask of the window (recoverJobs below); in flight here until then, so such an ask leaves it to this run
+        const note = { jobId: id, provider: "civitai", model: req.model ? String(req.model).slice(0, 200) : null, recipe: req.recipe != null ? String(req.recipe).slice(0, 200) : null, started: Date.now() };
+        cloudjobs.flying.add(id);
+        if (ctx.jobs) { ctx.jobs.add(note); ctx.jobNote = note; }
+        const stopUrl = `${BASE}/v2/consumer/workflows/${encodeURIComponent(id)}`;
+        let ended = false, completed = false, polls = 0, keepNote = false, status = String(wf.status || "");
         let file;
+        const stage = stageOf(ctx);
+        stage(wf);
         try {
             wf = await pollJob(ctx, {
                 who,
@@ -325,12 +464,14 @@ module.exports = {
                 id,
                 waitMs: WAIT_MS,
                 initial: wf,
-                url: `${BASE}/v2/consumer/workflows/${encodeURIComponent(id)}`,
+                url: stopUrl,
                 headers: { Authorization: auth },
                 delay: () => POLL_MS[polls++] || POLL_LATER_MS,
                 parse: (j, prev) => {
                     if (!j || typeof j !== "object" || typeof j.status !== "string") return null;
+                    status = j.status;
                     const step = stepOf(j);
+                    stage(j);
                     if (step && step.estimatedProgressRate != null && typeof ctx.progress === "function") {
                         try { ctx.progress({ status: j.status, value: Math.max(0, Math.min(1, +step.estimatedProgressRate || 0)) }); } catch (_) { /* the bar is optional */ }
                     }
@@ -352,28 +493,54 @@ module.exports = {
             }
             let pic = pictureOf(wf, who);
             if (pic.error) throw pic.error;
-            // the picture's link is signed and may need the key only on Civitai's own host; never to another
-            const headersFor = (u) => { try { const x = new URL(u); return x.protocol === "https:" && x.hostname === HOST && !x.username && !x.password ? { Authorization: auth } : undefined; } catch (_) { return undefined; } };
             try {
-                file = await downloadImage(pic.url, ctx, { who, id, headers: headersFor(pic.url) });
+                file = await downloadImage(pic.url, ctx, { who, id, headers: keyFor(pic.url, auth) });
             } catch (err) {
                 if (isAbort(err, ctx)) throw err;
                 // a signed link that expired: the workflow read again gives a fresh one, tried once
-                const r = await ctx.fetch(`${BASE}/v2/consumer/workflows/${encodeURIComponent(id)}`, { headers: { Authorization: auth } });
-                const again = r.ok ? pictureOf(await r.json(), who) : null;
+                let again = null;
+                try {
+                    const r = await ctx.fetch(stopUrl, { headers: { Authorization: auth } });
+                    again = r.ok ? pictureOf(await r.json(), who) : null;
+                } catch (e2) { if (isAbort(e2, ctx)) throw e2; again = null; }
                 if (!again || again.error || again.url === pic.url) throw err;
                 pic = again;
-                file = await downloadImage(pic.url, ctx, { who, id, headers: headersFor(pic.url) });
+                file = await downloadImage(pic.url, ctx, { who, id, headers: keyFor(pic.url, auth) });
             }
         } catch (err) {
             if (isAbort(err, ctx)) {
                 if (completed) ctx.jobDone = true;
-                else if (!ended && await askStop(`${BASE}/v2/consumer/workflows/${encodeURIComponent(id)}`, { host: HOST, method: "DELETE", auth })) ctx.cancelAsked = true;
-            } else if (err && err.timedOut && !ended && await askStop(`${BASE}/v2/consumer/workflows/${encodeURIComponent(id)}`, { host: HOST, method: "DELETE", auth })) {
-                ctx.cancelAsked = true;
-                err.message = err.message.replace("the job may still finish and be charged.", "Scumble asked Civitai to stop the job (Civitai refunds it when it had not started).");
+                else if (!ended) {
+                    if (await askStop(stopUrl, { host: HOST, method: "DELETE", auth })) {
+                        ctx.cancelAsked = true;
+                        ctx.cancelNote = refundWords(status);
+                    } else {
+                        // the stop was not confirmed: the job may still run and be charged, so its note stays
+                        keepNote = !!ctx.jobs;
+                        ctx.noteKept = keepNote;
+                        ctx.keptWords = KEPT;
+                    }
+                }
+                throw err;
             }
+            if (err && err.timedOut && !ended) {
+                if (await askStop(stopUrl, { host: HOST, method: "DELETE", auth })) {
+                    ctx.cancelAsked = true;
+                    err.message = err.message.replace("the job may still finish and be charged.", `Scumble asked Civitai to stop the job; ${refundWords(status).replace(/^./, (c) => c.toLowerCase())}`);
+                    throw err;
+                }
+                keepNote = true;
+            } else if (completed && !file) {
+                keepNote = true;   // done and charged, its picture not home: brought when a later read gets it
+            } else if (!ended && !(err && err.blocked) && !/HTTP 404\b|\b404\b/.test(String(err && err.message))) {
+                keepNote = true;   // reads that got no answer, or a refused read: the job may still run on Civitai
+            }
+            if (keepNote && ctx.jobs) { ctx.noteKept = true; throw keptError(err); }
+            keepNote = false;
             throw err;
+        } finally {
+            cloudjobs.flying.delete(id);
+            if (ctx.jobs && !keepNote) ctx.jobs.remove(id);
         }
         const cost = wf.cost && wf.cost.total != null && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
         const notes = [cost != null ? `Civitai charged ${cost} Buzz.` : sent.estimate != null ? `Civitai estimated about ${sent.estimate} Buzz.` : ""].filter(Boolean);

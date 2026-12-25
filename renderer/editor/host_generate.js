@@ -425,10 +425,15 @@ export const HostGeneratePart = {
         const ed = token.editor;
         if (!ed || !ed.runProgress || !this._editors.includes(ed)) return;
         if (token.promptId !== id) { token.promptId = id; this.syncRunBars(); }
-        // a line about the run (Civitai's estimate "about 6 Buzz", providers/costgate.js) goes after its label in the bar
-        if (typeof p.note === "string" && p.note.trim()) {
+        // lines about the run go after its label in the bar, one per `noteKey`: Civitai's estimate "about 6 Buzz"
+        // (providers/costgate.js) and its stage "Civitai is loading the model" (civitai.js stageOf); an empty one clears
+        if (typeof p.note === "string") {
             if (token.baseLabel == null) token.baseLabel = token.label;
-            const next = `${token.baseLabel} · ${p.note.trim().slice(0, 80)}`;
+            const notes = token.runNotes || (token.runNotes = new Map());
+            const k = typeof p.noteKey === "string" && p.noteKey ? p.noteKey : "note";
+            const said = p.note.trim().slice(0, 80);
+            if (said) notes.set(k, said); else notes.delete(k);
+            const next = [token.baseLabel, ...notes.values()].join(" · ");
             if (token.label !== next) { token.label = next; this.syncRunBars(); }
         }
         token.live = true;

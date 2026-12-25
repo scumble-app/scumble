@@ -1681,9 +1681,13 @@ function cloudCountWords(r) {
     const out = [];
     if (!r.skipped) {
         const running = n("running"), unanswered = n("unanswered"), unread = n("unread");
-        if (running) out.push(running === 1 ? "1 Comfy Cloud job is still running: Scumble opens its picture when it is done." : `${running} Comfy Cloud jobs are still running: Scumble opens their pictures when they are done.`);
-        if (unanswered) out.push(unanswered === 1 ? "Comfy did not answer about 1 Comfy Cloud job: Scumble asks again in 90 s." : `Comfy did not answer about ${unanswered} Comfy Cloud jobs: Scumble asks again in 90 s.`);
-        if (unread) out.push(unread === 1 ? "1 finished Comfy Cloud job could not be downloaded yet: Scumble tries again in 90 s." : `${unread} finished Comfy Cloud jobs could not be downloaded yet: Scumble tries again in 90 s.`);
+        // the host whose jobs are kept (C3: Civitai beside Comfy Cloud); several at once read as cloud jobs
+        const hosts = Array.isArray(r.hosts) && r.hosts.length ? [...new Set(r.hosts.map(String))] : ["Comfy Cloud"];
+        const job = hosts.length === 1 ? `${hosts[0]} job` : "cloud job";
+        const host = hosts.length === 1 ? (hosts[0] === "Comfy Cloud" ? "Comfy" : hosts[0]) : "The provider";
+        if (running) out.push(running === 1 ? `1 ${job} is still running: Scumble opens its picture when it is done.` : `${running} ${job}s are still running: Scumble opens their pictures when they are done.`);
+        if (unanswered) out.push(unanswered === 1 ? `${host} did not answer about 1 ${job}: Scumble asks again in 90 s.` : `${host} did not answer about ${unanswered} ${job}s: Scumble asks again in 90 s.`);
+        if (unread) out.push(unread === 1 ? `1 finished ${job} could not be downloaded yet: Scumble tries again in 90 s.` : `${unread} finished ${job}s could not be downloaded yet: Scumble tries again in 90 s.`);
     }
     const localUnread = n("localUnread");
     if (localUnread) out.push(localUnread === 1 ? "1 kept provider result could not be read from disk yet: Scumble tries again in 90 s." : `${localUnread} kept provider results could not be read from disk yet: Scumble tries again in 90 s.`);
@@ -1702,6 +1706,8 @@ async function openCloudResults(pictures) {
     for (const p of pictures) {
         const ed = newDocument();
         const isComfy = !p.provider || p.provider === "comfycloud";
+        // a job read back from its host (Comfy Cloud, Civitai since C3), not a picture kept on this machine
+        const remote = isComfy || p.remote === true;
         const provLabel = isComfy ? "Comfy Cloud" : String(p.providerLabel || p.provider);
         const article = /^[aeiou]/i.test(provLabel) ? "An" : "A";
         const slug = isComfy ? "comfy-cloud" : (String(p.provider || provLabel).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "provider");
@@ -1747,8 +1753,8 @@ async function openCloudResults(pictures) {
         if (!ed.base) {
             // as a split that did not open: the empty tab goes (the autosave would bring it back at every start), and
             // the words go where the user looks
-            const said = !p.provider
-                ? `${ed.status} This Comfy Cloud result${earlier ? " of an earlier run" : ""} could not be opened; Scumble asks Comfy for it again at the next start.`
+            const said = remote
+                ? `${ed.status} This ${provLabel} result${earlier ? " of an earlier run" : ""} could not be opened; Scumble asks ${isComfy ? "Comfy" : provLabel} for it again at the next start.`
                 : `${ed.status} This ${provLabel} result${earlier ? " of an earlier run" : ""} could not be opened; Scumble tries its kept file again at the next start.`;
             await closeDocument(ed, { force: true, remember: false });
             if (host.editor) host.editor.setStatus(said, "error");
@@ -1764,7 +1770,7 @@ async function openCloudResults(pictures) {
         const when = p.started ? new Date(p.started).toLocaleString() : "earlier";
         const model = p.model || provLabel;
         ed.setStatus(earlier
-            ? `${article} ${provLabel} result ${isComfy ? "that came in after Scumble closed" : "kept from an earlier session"} (${model}, started ${when}): opened as a document of its own.`
+            ? `${article} ${provLabel} result ${remote ? "that came in after Scumble closed" : "kept from an earlier session"} (${model}, started ${when}): opened as a document of its own.`
             : `${article} ${provLabel} result its run could not bring at the time (${model}, started ${when}): opened as a document of its own.`
             + (durable ? "" : " It could not be stored yet: the kept file stays, so the next start opens it again."), durable ? "info" : "warn");
         if (durable) { try { await cloudJobs.api.ack(p.jobId); } catch (_) { /* the next start brings it again */ } }

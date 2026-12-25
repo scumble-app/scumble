@@ -4283,6 +4283,15 @@ lost answers are sent again as the submit's are, and nothing it ends with was se
 The run's notes say what Civitai charged (the finished workflow's `cost.total`); `info.estimate` holds the whatif's.
 The creator fees of LoRAs (`cost.fees`) come with C6.
 
+**The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit
+(`provider: "civitai"`) and stays there when the run cannot say how it ended (status reads with no answer or refused,
+a time-out or a Cancel whose stop Civitai did not confirm, a succeeded workflow whose picture did not come down); the
+window's ask for the noted jobs (after its documents are back, every 90 s while some are kept) reads each one by its id
+through `civitai.recoverJobs` and opens a succeeded one's picture as a document of its own; a failed, canceled,
+expired, unknown (404) or withheld one, and a note older than a week, goes. A Cancel sends the DELETE and says whether
+Civitai refunds the run (not started yet) or charges it (`processing`). While it waits the bar names the stage:
+"waiting for a Civitai worker (N jobs ahead)", "Civitai is loading the model (place N, P %, about M s)".
+
 **Safe for work only.** `allowMatureContent: false` and `upgradeMode: "manual"`: nothing is paid in yellow Buzz, and a
 picture Civitai rates as mature (`available: false`, an `nsfwLevel`) is a plain error, not a download. A refusal that
 names Civitai's moderation (a 4xx, a failed step's `output.errors`, a picture's `blockedReason`) is an error marked
@@ -4312,7 +4321,10 @@ the refusals before anything is sent (pictures, the grid, the prompt's length), 
 after a lost answer, a 401, field errors and a moderation refusal sent once, a failed / expired / canceled / withheld
 / blocked workflow, Cancel's `DELETE`, an expired picture link read again from the workflow, and the estimate (the
 whatif's id and body, the threshold and its question answered yes / no / not at all / cancelled, no window, not enough
-Buzz, a 402, no cost named, a whatif without answer or refused). The `editor` gate's step
+Buzz, a 402, no cost named, a whatif without answer or refused), the job's note (made at the submit, kept or taken
+out by how the run ended, in flight while it runs), the Cancel's refund line, the stage in the bar, and
+`recoverJobs` over every status (`tools/cloudjobs_test.js` holds `recoverCloudJobs`'s dispatch by provider). The
+`editor` gate's step
 `a_paid_run_above_its_threshold_asks_in_the_window_first` drives the loopback provider through the same gate
 (`params.estimate`, `ask_above`, `insufficient`) and answers the real dialog.
 `tools/refs_layout_test.js` and `tools/recipes_test.js` know the variant.
