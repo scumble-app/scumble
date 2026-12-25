@@ -398,6 +398,34 @@ async function renderProviders() {
             row.appendChild(bl);
             row.appendChild(bu);
         }
+        if (p.ask) {
+            // the threshold above which a run is asked first (Civitai's Buzz estimate, providers/costgate.js): stored in
+            // settings[p.ask.setting][p.ask.key]; main makes it a whole number 0..max before every run
+            const al = document.createElement("span");
+            al.textContent = "Ask above";
+            al.className = "shell-base-label";
+            const box = document.createElement("span");
+            box.className = "shell-ask-above";
+            const n = document.createElement("input");
+            n.type = "number"; n.min = "0"; n.max = String(p.ask.max || 10000); n.step = "1"; n.value = String(p.ask.value);
+            n.title = `A run estimated above this many ${p.ask.unit} is asked first; 0 asks every paid run`;
+            n.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); n.blur(); } });
+            n.addEventListener("change", async () => {
+                const v = Number(n.value);
+                if (n.value.trim() === "" || !Number.isFinite(v) || v < 0 || v > (p.ask.max || 10000)) { state.textContent = `Ask above: a whole number from 0 to ${p.ask.max || 10000} ${p.ask.unit}`; state.className = "shell-key-state shell-warn"; return; }
+                const patch = { [p.ask.setting]: { ...((shellState.settings || {})[p.ask.setting] || {}), [p.ask.key]: Math.round(v) } };
+                await window.scumble.settings.set(patch);
+                if (shellState.settings) Object.assign(shellState.settings, patch);
+                await loadProviders();
+                await renderProviders();
+            });
+            const unit = document.createElement("span");
+            unit.textContent = `${p.ask.unit} per run (the estimate)`;
+            box.appendChild(n);
+            box.appendChild(unit);
+            row.appendChild(al);
+            row.appendChild(box);
+        }
         const state = document.createElement("span");
         const k = p.key || {};
         // a key stored on another PC or Windows account (DPAPI cannot read it here, keys.js stale): kept, never cleared

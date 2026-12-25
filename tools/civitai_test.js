@@ -92,6 +92,7 @@ function problems(obj, name) {
 
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const wfOf = (status, extra = {}) => ({ id: WF, status, steps: [{ $type: "imageGen", name: "0", status, ...extra }], cost: { base: 4, tips: {}, total: 4 } });
+const quoteOf = (total, extra = {}) => ({ id: null, status: "unassigned", steps: [], cost: { base: total, tips: { civitai: 0, creators: 0 }, total }, transactions: { list: [], insufficientBuzz: false }, ...extra });
 const done = (images = [{ type: "image", id: "b1", available: true, url: OUT, nsfwLevel: "pg" }], extra = {}) => wfOf("succeeded", { output: { images }, ...extra });
 
 /**
@@ -100,7 +101,7 @@ const done = (images = [{ type: "image", id: "b1", available: true, url: OUT, ns
  * `abortAt` (the read count at which the run is cancelled). Answers what was sent and what came back.
  */
 async function run(req, plan = {}) {
-    const shot = { posts: [], reads: 0, deletes: [], pictureHeaders: [], sleeps: [], progress: [], logs: [], out: null, err: null, errObj: null };
+    const shot = { posts: [], quotes: [], order: [], asks: [], reads: 0, deletes: [], pictureHeaders: [], sleeps: [], progress: [], logs: [], out: null, err: null, errObj: null };
     const submits = plan.submits || [() => json(202, wfOf("unassigned"))];
     const reads = plan.reads || [wfOf("processing", { estimatedProgressRate: 0.5 }), done()];
     const pictures = plan.pictures || [() => new Response(RESULT, { status: 200, headers: { "content-type": "image/png" } })];
@@ -108,7 +109,15 @@ async function run(req, plan = {}) {
     let pics = 0;
     const fake = async (url, init = {}) => {
         const u = new URL(String(url)), method = String(init.method || "GET").toUpperCase();
+        if (u.host === "orchestration.civitai.com" && method === "POST" && u.pathname === "/v2/consumer/workflows" && u.searchParams.get("whatif") === "true") {
+            shot.quotes.push({ url: String(url), auth: init.headers && init.headers.Authorization, body: init.body });
+            shot.order.push("quote");
+            const q = plan.quotes || [() => json(200, quoteOf(4))];
+            const a = q[Math.min(shot.quotes.length - 1, q.length - 1)];
+            return typeof a === "function" ? a() : a;
+        }
         if (u.host === "orchestration.civitai.com" && method === "POST" && u.pathname === "/v2/consumer/workflows") {
+            shot.order.push("submit");
             shot.posts.push({ url: String(url), auth: init.headers && init.headers.Authorization, body: init.body });
             const a = submits[Math.min(shot.posts.length - 1, submits.length - 1)];
             return typeof a === "function" ? a() : a;
@@ -135,10 +144,13 @@ async function run(req, plan = {}) {
         sleep: async (ms) => { shot.sleeps.push(ms); if (ac.signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" }); },
         progress: (f) => shot.progress.push(f), opaque: () => true, toJpeg: () => null,
     };
+    if (plan.askAbove !== undefined) ctx.askAbove = plan.askAbove;
+    if (plan.ask) ctx.ask = async (spec) => { shot.asks.push(spec); return typeof plan.ask === "function" ? plan.ask(spec, ac) : plan.ask; };
     try { shot.out = await (req.kind === "text" ? civitai.generate(req, ctx) : civitai.edit(req, ctx)); } catch (e) { shot.err = String(e && e.message || e); shot.errObj = e; } finally { globalThis.fetch = realFetch; }
     shot.ctx = ctx;
     shot.body = shot.posts.length ? JSON.parse(shot.posts[0].body) : null;
     shot.input = shot.body ? shot.body.steps[0].input : null;
+    shot.quoteBody = shot.quotes.length ? JSON.parse(shot.quotes[0].body) : null;
     return shot;
 }
 
@@ -282,6 +294,63 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("problemText: title, detail, field errors; the key scrubbed", civitai._problemText({ title: "T", detail: "D " + KEY, errors: { f: ["a", "b"] } }, KEY) === "T D [key] f: a b");
         const lay = civitai.layout({ kind: "edit", options: V.options, references: [REF[0]], original: 0 });
         check("layout: the crop at images[0], the reference at images[1], max 2", lay.max === 2 && eq(lay.pictures.map((p) => [p.role, p.field]), [["crop", "steps[0].input.images[0]"], ["reference", "steps[0].input.images[1]"]]), short(lay));
+    });
+
+    await section("9. the Buzz estimate before the run (C2)", async () => {
+        const { limitOf } = require(path.join(PROV, "costgate.js"));
+        let x = await run(ereq());
+        check("a whatif first: one POST to ?wait=0&whatif=true with the key, before the real one", x.quotes.length === 1 && x.quotes[0].url === `${API}/v2/consumer/workflows?wait=0&whatif=true` && x.quotes[0].auth === "Bearer " + KEY && eq(x.order, ["quote", "submit"]), short({ q: x.quotes.map((q) => q.url), order: x.order }));
+        check("... the same workflow under its own externalId scumble-run-42-q", x.quoteBody && x.quoteBody.externalId === "scumble-run-42-q" && eq({ ...x.quoteBody, externalId: 0 }, { ...x.body, externalId: 0 }) && !problems(x.quoteBody, "WorkflowTemplate").length, short(x.quoteBody && x.quoteBody.externalId));
+        check("4 Buzz, under the default 100: no question, the estimate in the bar at once", !x.err && !x.asks.length && x.progress.some((f) => f.note === "about 4 Buzz" && f.urgent === true && f.status === "estimate"), x.err || short(x.progress));
+        check("... the notes say what Civitai charged, info has the estimate", x.out && eq(x.out.notes, ["Civitai charged 4 Buzz."]) && x.out.info.estimate === 4, short(x.out && [x.out.notes, x.out.info]));
+        const long = await run(ereq({ runId: "r".repeat(200) }));
+        check("a long run id: the whatif's id at most 128 characters, ending -q, unlike the real one", long.quoteBody.externalId.length <= 128 && /-q$/.test(long.quoteBody.externalId) && long.quoteBody.externalId !== long.body.externalId && long.body.externalId.length <= 128, short([long.quoteBody.externalId.length, long.body.externalId.length]));
+
+        const over = { quotes: [() => json(200, quoteOf(150))] };
+        x = await run(ereq(), { ...over, ask: "yes" });
+        check("150 Buzz, above 100, answered yes: asked once, then the run goes", !x.err && x.asks.length === 1 && x.posts.length === 1 && x.out, x.err);
+        check("... the question names the estimate and the threshold, Run (about 150 Buzz) / Don't run", /about 150 Buzz for this run, above the 100 Buzz/.test(x.asks[0].message) && x.asks[0].ok === "Run (about 150 Buzz)" && x.asks[0].cancel === "Don't run" && /Settings › API providers › Civitai/.test(x.asks[0].detail) && /Civitai/.test(x.asks[0].title), short(x.asks[0]));
+        x = await run(ereq(), { ...over, ask: "no" });
+        check("... answered Don't run: not sent, nothing charged, jobSent false", x.err && /not sent \(about 150 Buzz\): you chose Don't run\. Nothing was charged\./.test(x.err) && !x.posts.length && x.ctx.jobSent === false, x.err);
+        x = await run(ereq(), { ...over, ask: "timeout" });
+        check("... no answer within a minute: not sent", x.err && /no answer came within a minute/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), { ...over, ask: "nowindow" });
+        check("... the question could not be shown: not sent", x.err && /could not be shown/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), over);
+        check("... with no window to ask in (no ctx.ask): refused with the estimate and where the threshold is", x.err && /about 150 Buzz/.test(x.err) && /no Scumble window to ask in/.test(x.err) && /Ask above/.test(x.err) && /Nothing was sent/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), { ...over, askAbove: 500 });
+        check("Ask above 500: 150 Buzz runs unasked", !x.err && x.posts.length === 1, x.err);
+        x = await run(ereq(), { quotes: [() => json(200, quoteOf(1))], askAbove: 0, ask: "yes" });
+        check("Ask above 0: 1 Buzz asks", !x.err && x.asks.length === 1, x.err);
+        x = await run(ereq(), { quotes: [() => json(200, quoteOf(0))], askAbove: 0 });
+        check("... 0 Buzz runs unasked even at 0", !x.err && x.posts.length === 1, x.err);
+        x = await run(ereq(), { quotes: [() => json(200, quoteOf(150))], askAbove: "250" });
+        check("a stored threshold \"250\" counts as 250", !x.err && x.posts.length === 1, x.err);
+
+        x = await run(ereq(), { quotes: [() => json(200, quoteOf(40, { transactions: { list: [], insufficientBuzz: true } }))], ask: "yes" });
+        check("not enough Buzz: refused with the estimate and where to buy, never asked, nothing sent", x.err && /does not hold enough Buzz for this run \(about 40 Buzz, Civitai's estimate\)/.test(x.err) && /civitai\.com\/purchase\/buzz/.test(x.err) && !x.asks.length && !x.posts.length, x.err);
+        x = await run(ereq(), { quotes: [() => json(402, { title: "Payment Required", detail: "Insufficient buzz" })] });
+        check("a whatif answered 402: the Buzz words, nothing sent", x.err && /does not hold enough Buzz/.test(x.err) && /purchase\/buzz/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), { quotes: [() => json(200, { id: null, status: "unassigned", steps: [] })] });
+        check("a whatif without a cost and no window: refused, no estimate", x.err && /Civitai gave no estimate for this run/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), { quotes: [() => json(200, { id: null, status: "unassigned", steps: [] })], ask: "yes" });
+        check("... with a window: asked (Run), then sent; no estimate in the bar", !x.err && x.asks.length === 1 && x.asks[0].ok === "Run" && x.posts.length === 1 && !x.progress.some((f) => f.note), x.err);
+        x = await run(ereq(), { quotes: [() => json(200, quoteOf(9, { cost: { base: 9, tips: { civitai: 0, creators: 0 }, total: 9, variable: true } }))], askAbove: 5, ask: "yes" });
+        check("a price that is a cap: the question says what is not used is refunded", /refunded/.test(x.asks[0] && x.asks[0].detail), short(x.asks[0]));
+        x = await run(ereq(), { quotes: [() => json(503, {})] });
+        check("four 503s on the whatif: nothing sent, jobSent still false, no words about a charge", x.err && /Civitai's estimate got no answer after 4 tries/.test(x.err) && /Nothing was sent/.test(x.err) && !/charged/.test(x.err) && x.quotes.length === 4 && !x.posts.length && x.ctx.jobSent === false, x.err);
+        x = await run(ereq(), { quotes: [() => json(400, { title: "Bad Request", detail: "The prompt was blocked by content moderation." })] });
+        check("a whatif refused by moderation: blocked, never sent again", x.errObj && x.errObj.blocked === true && x.quotes.length === 1 && !x.posts.length, x.err);
+        x = await run(ereq(), { quotes: [() => json(401, { title: "Unauthorized" })] });
+        check("a whatif refused for the key: the key named, nothing sent", x.err && /refused the key/.test(x.err) && !x.posts.length, x.err);
+        x = await run(ereq(), { ...over, ask: (spec, ac) => { ac.abort(); return "cancelled"; } });
+        check("Cancel while the question is open: an AbortError, nothing sent, no DELETE, jobSent false", x.errObj && x.errObj.name === "AbortError" && !x.posts.length && !x.deletes.length && x.ctx.jobSent === false, short({ err: x.err, jobSent: x.ctx.jobSent }));
+        x = await run(treq(), { ...over, ask: "yes" });
+        check("a new image goes through the same estimate", !x.err && x.quotes.length === 1 && x.asks.length === 1 && x.quoteBody.steps[0].input.operation === "createImage", x.err);
+        check("limitOf: \"250\" 250, -5 0, 20000 10000, \"x\" / null / \"\" the default 100, 12.6 13", limitOf("250") === 250 && limitOf(-5) === 0 && limitOf(20000) === 10000 && limitOf("x") === 100 && limitOf(null) === 100 && limitOf("") === 100 && limitOf(12.6) === 13);
+        const idx = fs.readFileSync(path.join(PROV, "index.js"), "utf8"), main = fs.readFileSync(path.join(ROOT, "electron", "main", "main.js"), "utf8"), set = fs.readFileSync(path.join(ROOT, "electron", "main", "settings.js"), "utf8");
+        check("index.js hands the run's ask hook and the threshold to the adapter, and the key row its field", /ctx\.ask = \(spec\) => hooks\.ask\(spec, ac\.signal\)/.test(idx) && /if \(p\.askField\) ctx\.askAbove = askFieldOf\(p\)\.value/.test(idx) && /ask: askFieldOf\(p\)/.test(idx));
+        check("main.js answers the ask from the window that started the run, a minute at most; settings default 100", /ask: \(spec, signal\) => askForRun\(sender, spec, signal\)/.test(main) && /RUN_ASK_MS = 60 \* 1000/.test(main) && /civitai: \{ askAbove: 100 \}/.test(set) && civitai.askField.default === 100 && civitai.askField.max === 10000);
     });
 
     const failed = results.filter((x) => !x).length;

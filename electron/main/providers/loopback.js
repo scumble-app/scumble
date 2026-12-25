@@ -13,6 +13,7 @@
 const zlib = require("node:zlib");
 
 const { layoutOf, refRoles } = require("./refs");
+const { costGate } = require("./costgate");
 
 function crc32(buf) {
     let c = ~0;
@@ -97,7 +98,9 @@ module.exports = {
     needsKey: false,
     // the crop as `image`, then the references in order (docs/PLAN_REFS.md C3). Test hooks for the gates:
     // options.drops (a sentence) declares a drop, so index.js strips every reference; options.max_images is a cap;
-    // options.no_seed answers without a seed, as a route that sends none (FLUX 3 Image) does
+    // options.no_seed answers without a seed, as a route that sends none (FLUX 3 Image) does;
+    // params.estimate (Buzz), params.ask_above and params.insufficient: an edit goes through costgate.js first, as a
+    // Civitai run does after its whatif (the ask in the window, tools/editor_test.py's C2 step)
     layout(req) {
         const o = req.options || {};
         if (typeof o.drops === "string" && o.drops.trim()) return layoutOf({ seq: [["crop", "image"]], drops: o.drops.trim() });
@@ -115,6 +118,11 @@ module.exports = {
         // params.progress: frames the run reports through ctx.progress, spread over its delay, as Comfy Cloud's live
         // events come (the status row's bar, tools/generate_test.py)
         const frames = Array.isArray(req.params.progress) && ctx && typeof ctx.progress === "function" ? req.params.progress : [];
+        if (req.params.estimate != null) {
+            if (ctx) ctx.jobSent = false;   // nothing has gone anywhere until the gate lets it
+            await costGate({ total: req.params.estimate === "none" ? null : +req.params.estimate, insufficient: !!req.params.insufficient }, ctx, "Loopback", { unit: "Buzz", label: "Loopback", limit: req.params.ask_above, where: "the test's params" });
+            if (ctx) ctx.jobSent = true;
+        }
         const gap = frames.length ? Math.floor(delay / (frames.length + 1)) : 0;
         for (const f of frames) { await wait(gap); ctx.progress(f); }
         if (delay - gap * frames.length > 0) await wait(delay - gap * frames.length);

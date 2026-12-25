@@ -425,6 +425,12 @@ export const HostGeneratePart = {
         const ed = token.editor;
         if (!ed || !ed.runProgress || !this._editors.includes(ed)) return;
         if (token.promptId !== id) { token.promptId = id; this.syncRunBars(); }
+        // a line about the run (Civitai's estimate "about 6 Buzz", providers/costgate.js) goes after its label in the bar
+        if (typeof p.note === "string" && p.note.trim()) {
+            if (token.baseLabel == null) token.baseLabel = token.label;
+            const next = `${token.baseLabel} · ${p.note.trim().slice(0, 80)}`;
+            if (token.label !== next) { token.label = next; this.syncRunBars(); }
+        }
         token.live = true;
         const share = p.value != null || p.nodesTotal != null;
         const stepped = p.step != null && +p.steps > 0;

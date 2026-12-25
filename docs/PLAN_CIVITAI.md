@@ -355,3 +355,41 @@ What differs from the plan:
 - `preparation` is an array of resources (`WorkflowStepPreparationResource`: queue position, progress, eta), not one
   object. C3's progress text reads the first.
 - The schema gives Flux 2's prompt no `maxLength`. The 1,000 is the docs' number, kept until a live run.
+
+**C2 built 2026-12-25** (the session's word: "Nächster Schritt ist C", read as C2; not run live):
+- `providers/costgate.js` `costGate(est, ctx, who, o)` is the gate and is shared with the loopback provider. It
+  refuses a run when Buzz is short. It sends the estimate to the bar as a progress frame `{ status: "estimate", note,
+  urgent }`, and `host_generate.js` `providerProgress` puts the note after the run's label. A run at or below the
+  threshold goes unasked. Above it, or without an estimate, it calls `ctx.ask`. With no `ctx.ask` it refuses, the
+  estimate in the words. `limitOf` makes a stored threshold a whole number from 0 to 10,000 (default 100).
+- `civitai.js` sends a whatif first, under `scumble-<runId>-q` (at most 128 characters), with the same body. It goes
+  through `submit` with `{ whatif: true }`, which sends lost answers again but leaves `ctx.jobSent` false, so a Cancel
+  or a failure says nothing was sent. `estimateOf` reads `cost.total`, `cost.variable` and
+  `transactions.insufficientBuzz`. A 402 on either send reads as too little Buzz, with the link to buy Buzz. The run's
+  notes say "Civitai charged N Buzz.", and `info.estimate` keeps the whatif's number.
+- `ctx.ask`: `index.js` gives it from `hooks.ask(spec, ac.signal)` and sets `ctx.askAbove` for an adapter with
+  `askField`.
+- `main.js` `askForRun` asks in the window that started the run:
+  - not that window, or no window shown: "nowindow";
+  - otherwise `askWindow` with the new `opts` (`timeoutMs` 60 s, `signal`, `noNative`): "yes" / "no" / "timeout" /
+    "cancelled";
+  - buttons *Run (about N Buzz)* / *Don't run*, the focus on Don't run, `guardMs` 600.
+  No new IPC pair: main's existing `dialog:ask` / `dialog:dismiss` carry it.
+- *Ask above*: `settings.civitai.askAbove` (DEFAULTS `{ askAbove: 100 }`). `describeAll` gives a key row's
+  `ask` field (`askFieldOf`), and `shell_settings.js` draws a number field in the Civitai row.
+- Tests:
+  - `tools/civitai_test.js` section 9: 27 checks, 92 in all.
+  - Five mutations, all caught: no gate, the whatif under the real id, `<` for `<=`, a timeout taken as yes, the
+    short-Buzz check off.
+  - The editor gate step `a_paid_run_above_its_threshold_asks_in_the_window_first` (tiles), through loopback's
+    `params.estimate`, answers the real dialog: Run, Don't run, the run's Cancel, at the threshold, short of Buzz. It
+    fails with `main.js`'s hook taken out.
+
+What differs from the plan:
+- No `provider:ask` / `provider:answer` IPC: main's question channel already existed.
+- A whatif that names no cost asks rather than runs (with no window it is refused). Every run may ask if Civitai's
+  whatif answer has another shape: a live run settles it (§6).
+- A run an agent starts while the window is shown asks in that window, since a person can answer there. With no window
+  shown it is refused above the threshold, as Q7 says. The assistant's `policy.renders` already counts every
+  `generate`, so nothing changed there.
+- `cost.fees` (a LoRA creator's fee) waits for C6.

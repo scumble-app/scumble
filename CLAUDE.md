@@ -700,7 +700,10 @@ planning it. A new item gets its number and a few lines here; its research goes 
   coming update. **C1 built 2026-12-25, unreleased, not run** (the user: "ok, fang mit C1 an"): `providers/civitai.js`,
   the key row *Civitai*, the `civitai` variant of `flux2_klein.json` (9B / 4B, Steps 4, CFG 1), pictures inline as
   data URLs (the blob upload's body is undocumented), `tools/civitai_test.js` in the `recipes` gate; as built in the
-  plan's §7. Next: C2.
+  plan's §7. **C2 built 2026-12-25, unreleased, not run** (the Buzz estimate: a whatif under `<id>-q` before every run,
+  `providers/costgate.js`, "about N Buzz" in the bar, *Ask above* 100 Buzz in the Civitai key row, the window's own
+  question through main's `askForRun` (60 s, Cancel takes it back), refused above the threshold with no window shown,
+  not enough Buzz refused; editor step `a_paid_run_above_its_threshold_asks_in_the_window_first`). Next: C3.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.

@@ -15225,6 +15225,70 @@ try {
 }
 return out;
 """),
+    ("a_paid_run_above_its_threshold_asks_in_the_window_first", """
+// item 91 C2 (providers/costgate.js, main.js askForRun): a provider run whose estimate is above its threshold asks in
+// the app's own dialog before it is sent; Run sends it, Don't run refuses it, the run's Cancel takes the question back;
+// at or below the threshold, or without enough Buzz, no question opens. The loopback provider plays Civitai's
+// estimate (params.estimate, ask_above, insufficient) through the same gate.
+const dialogs = await import("./dialogs.js");
+const c = document.createElement("canvas"); c.width = 64; c.height = 48;
+const g = c.getContext("2d"); g.fillStyle = "#3a6"; g.fillRect(0, 0, 64, 48);
+const png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, "image/png"))).arrayBuffer());
+const frames = [];
+const off = window.scumble.providers.onProgress((f) => frames.push(f));
+const req = (runId, params) => ({ provider: "loopback", model: "loopback", kind: "edit", prompt: "c2", image: png, references: [], params, runId });
+const openQ = async () => { for (let i = 0; i < 100; i++) { const d = document.querySelector("dialog.sc-dialog[open]"); if (d) return d.querySelector("div").shadowRoot; await wait(50); } return null; };
+const settle = (p) => p.then((v) => ({ ok: true, v }), (e) => ({ ok: false, err: String(e && e.message || e) }));
+const out = {};
+try {
+    if (dialogs.openCount()) throw new Error("a dialog was open before the step");
+    // 1. above: asked; the button names the estimate; "Don't run" has the focus; Run sends it
+    let p = settle(window.scumble.providers.edit(req("c2-yes", { estimate: 150, ask_above: 100 })));
+    let q = await openQ();
+    if (!q) throw new Error("no question opened for a run estimated above its threshold");
+    const btns = Array.from(q.querySelectorAll("button"));
+    out.question = { text: q.textContent.slice(0, 300), buttons: btns.map((b) => b.textContent), focus: q.activeElement ? q.activeElement.textContent : null };
+    if (btns.length !== 2 || btns[0].textContent !== "Run (about 150 Buzz)" || btns[1].textContent !== "Don't run") throw new Error("the question's buttons: " + JSON.stringify(out.question.buttons));
+    if (!q.textContent.includes("about 150 Buzz for this run, above the 100 Buzz")) throw new Error("the question does not name the estimate and the threshold: " + out.question.text);
+    if (out.question.focus !== "Don't run") throw new Error("the focus is not on Don't run: " + out.question.focus);
+    await wait(700);   // the guard: no button answers in the first 600 ms
+    btns[0].click();
+    let r = await p;
+    if (!r.ok || !r.v || !r.v.bytes || !r.v.bytes.length) throw new Error("Run did not send the run: " + JSON.stringify(r).slice(0, 300));
+    if (!frames.some((f) => f.runId === "c2-yes" && f.note === "about 150 Buzz")) throw new Error("the estimate did not reach the window as a progress note: " + JSON.stringify(frames).slice(0, 300));
+    out.yes = "sent";
+    // 2. Don't run: refused, nothing charged
+    p = settle(window.scumble.providers.edit(req("c2-no", { estimate: 150, ask_above: 100 })));
+    q = await openQ();
+    if (!q) throw new Error("no question for the second run");
+    await wait(700);
+    q.querySelectorAll("button")[1].click();
+    r = await p;
+    if (r.ok || !r.err.includes("not sent (about 150 Buzz): you chose Don't run. Nothing was charged.")) throw new Error("Don't run: " + JSON.stringify(r).slice(0, 300));
+    out.no = r.err;
+    // 3. the run's Cancel while the question is open: the question goes, the run ends before anything went out
+    p = settle(window.scumble.providers.edit(req("c2-cancel", { estimate: 150, ask_above: 100 })));
+    q = await openQ();
+    if (!q) throw new Error("no question for the third run");
+    await window.scumble.providers.cancel("c2-cancel");
+    r = await p;
+    await wait(100);
+    if (r.ok || !r.err.includes("before the job went to Loopback")) throw new Error("Cancel during the question: " + JSON.stringify(r).slice(0, 300));
+    if (document.querySelector("dialog.sc-dialog[open]") || dialogs.openCount()) throw new Error("the question stayed open after the run's Cancel");
+    out.cancel = r.err;
+    // 4. at or below the threshold: no question
+    r = await settle(window.scumble.providers.edit(req("c2-under", { estimate: 100, ask_above: 100 })));
+    if (!r.ok || dialogs.openCount()) throw new Error("a run at its threshold asked or failed: " + JSON.stringify(r).slice(0, 300));
+    // 5. not enough Buzz: refused without a question
+    r = await settle(window.scumble.providers.edit(req("c2-poor", { estimate: 40, ask_above: 100, insufficient: true })));
+    if (r.ok || !r.err.includes("does not hold enough Buzz") || dialogs.openCount()) throw new Error("not enough Buzz: " + JSON.stringify(r).slice(0, 300));
+    out.poor = r.err;
+} finally {
+    off();
+    dialogs.cancelAll();
+}
+return out;
+"""),
     ("cleanup", """
 for (const id of [window.__tv, window.__t3, window.__t2, window.__t]) { try { await run("close_document", { doc: id }); } catch (_) { /* gone */ } }
 return "ok";

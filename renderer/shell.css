@@ -100,6 +100,8 @@ body.shell-canvas-only #editor-host { position: fixed !important; inset: 0 !impo
 .shell-provider input { width: 100%; background: var(--sc-field, #111); color: var(--sc-fg, #ddd); border: 1px solid var(--sc-line, #333); border-radius: var(--sc-radius, 3px); padding: 3px 6px; font: inherit; }
 .shell-provider .shell-base-label { grid-column: 1; color: var(--sc-muted, #888); font-size: 12px; }
 .shell-provider .shell-base-url { grid-column: 2 / -1; }
+.shell-provider .shell-ask-above { grid-column: 2 / -1; display: flex; gap: 6px; align-items: center; color: var(--sc-muted, #888); font-size: 12px; }
+.shell-provider .shell-ask-above input { width: 90px; }
 .shell-provider .shell-key-state { grid-column: 1 / -1; color: var(--sc-muted, #888); font-size: 12px; }
 .shell-provider .shell-key-state.set { color: var(--sc-ok, #7cc47f); }
 .shell-recipe .shell-recipe-name { color: var(--sc-fg, #ddd); }

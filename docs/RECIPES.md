@@ -4268,6 +4268,21 @@ Cancel sends `DELETE /v2/consumer/workflows/{id}` (Civitai refunds a job that ha
 goes again with the same body (Retry-After honoured), at most four sends, and Civitai answers the workflow it already has
 instead of a second paid one. Any other 4xx ends the run at once ("Nothing was charged"); a 401 names the key.
 
+**The Buzz estimate (C2).** Before the real submit the same workflow goes with `whatif=true` under its own
+`externalId`, `scumble-<runId>-q` (Civitai answers an earlier workflow for a reused id, a whatif's included); its
+lost answers are sent again as the submit's are, and nothing it ends with was sent. Its `cost.total` and
+`transactions.insufficientBuzz` go through `electron/main/providers/costgate.js`:
+- not enough Buzz (`insufficientBuzz`, or a 402 on either send) is refused with the estimate and
+  https://civitai.com/purchase/buzz;
+- the estimate shows in the run's bar at once ("about 6 Buzz", a progress frame with `note`);
+- at or below `settings.civitai.askAbove` (100 Buzz; the Civitai key row's *Ask above*, 0 to 10,000) the run goes
+  unasked; above it, or when the whatif names no cost, the window that started the run asks first in the app's own
+  dialog (main.js `askForRun`: *Run (about N Buzz)* / *Don't run*, the focus on Don't run, no button for 600 ms, no
+  answer within a minute counts as no; the run's Cancel takes the question back);
+- a run with no shown window to ask in (headless, hidden) is refused above the threshold, the estimate in the words.
+The run's notes say what Civitai charged (the finished workflow's `cost.total`); `info.estimate` holds the whatif's.
+The creator fees of LoRAs (`cost.fees`) come with C6.
+
 **Safe for work only.** `allowMatureContent: false` and `upgradeMode: "manual"`: nothing is paid in yellow Buzz, and a
 picture Civitai rates as mature (`available: false`, an `nsfwLevel`) is a plain error, not a download. A refusal that
 names Civitai's moderation (a 4xx, a failed step's `output.errors`, a picture's `blockedReason`) is an error marked
@@ -4295,5 +4310,9 @@ No mask goes on Klein (its input has none): the crop is edited whole and the sti
 body against the schema excerpt: the variant's rows inside the schema's ranges, an edit's and a new image's fields,
 the refusals before anything is sent (pictures, the grid, the prompt's length), the resend with one `externalId`
 after a lost answer, a 401, field errors and a moderation refusal sent once, a failed / expired / canceled / withheld
-/ blocked workflow, Cancel's `DELETE`, and an expired picture link read again from the workflow.
+/ blocked workflow, Cancel's `DELETE`, an expired picture link read again from the workflow, and the estimate (the
+whatif's id and body, the threshold and its question answered yes / no / not at all / cancelled, no window, not enough
+Buzz, a 402, no cost named, a whatif without answer or refused). The `editor` gate's step
+`a_paid_run_above_its_threshold_asks_in_the_window_first` drives the loopback provider through the same gate
+(`params.estimate`, `ask_above`, `insufficient`) and answers the real dialog.
 `tools/refs_layout_test.js` and `tools/recipes_test.js` know the variant.

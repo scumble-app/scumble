@@ -10,7 +10,10 @@ the section for its version; `docs/` and the commit history hold the technical d
   makes the picture at the size you ask for (512 to 2048 pixels a side) and takes up to two reference pictures. Scumble
   asks Civitai for safe-for-work results only, so nothing is paid in yellow Buzz and a result Civitai rates as mature
   is not delivered; a prompt Civitai's moderation refuses is never sent again. A send whose answer was lost goes again
-  under the same id, so it is not paid twice. Not run yet.
+  under the same id, so it is not paid twice. Before every run Scumble asks Civitai what it will cost and shows "about
+  N Buzz" in the run's bar; above 100 Buzz (*Ask above* in the Civitai row of Settings › API providers) it asks you
+  first, and a run the account has not enough Buzz for is refused before it is sent. The status line says what Civitai
+  charged. Not run yet.
 
 ## 0.1.65 - 2026-12-18
 

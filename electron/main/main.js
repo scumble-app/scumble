@@ -592,28 +592,66 @@ async function reloadWindow(ignoreCache) {
  * cancelId, danger }. Resolves with the index of the button pressed. The window says at once that it shows the question;
  * when it does not within ASK_SHOWN_MS (busy, hung, crashed, still starting), or goes away before it answers, main asks
  * in the native box instead and takes the window's question back.
+ * `opts` (a question a run asks, askForRun): `timeoutMs` takes it back unanswered after that long, `signal` takes it back
+ * when it aborts, `noNative` answers -1 instead of the native box; a question taken back answers -1.
  */
-function askWindow(spec) {
+function askWindow(spec, opts = {}) {
     const native = () => dialog.showMessageBox(win, {
         type: spec.type || "question", noLink: true, buttons: spec.buttons, defaultId: spec.defaultId || 0,
         cancelId: spec.cancelId != null ? spec.cancelId : spec.buttons.length - 1,
         message: spec.message || spec.title || "", detail: spec.detail || undefined,
     }).then(({ response }) => response);
-    if (!win || win.isDestroyed() || win.webContents.isCrashed() || !bridge.ready) return native();
+    if (!win || win.isDestroyed() || win.webContents.isCrashed() || !bridge.ready) return opts.noNative ? Promise.resolve(-1) : native();
+    if (opts.signal && opts.signal.aborted) return Promise.resolve(-1);
     const id = ++askSeq;
     return new Promise((resolve) => {
-        let settled = false;
-        const end = (v) => { if (settled) return; settled = true; clearTimeout(timer); askWaits.delete(id); resolve(v); };
+        let settled = false, answerTimer = null;
+        const end = (v) => {
+            if (settled) return;
+            settled = true; clearTimeout(timer); clearTimeout(answerTimer); askWaits.delete(id);
+            if (opts.signal) opts.signal.removeEventListener("abort", takeBack);
+            resolve(v);
+        };
+        const takeBack = () => {
+            if (settled) return;
+            if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send("dialog:dismiss", id);
+            end(-1);
+        };
         const fallBack = () => {
             if (settled) return;
+            if (opts.noNative) { takeBack(); return; }
             askWaits.delete(id);
             if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send("dialog:dismiss", id);
             native().then(end, () => end(spec.cancelId != null ? spec.cancelId : spec.buttons.length - 1));
         };
         const timer = setTimeout(fallBack, ASK_SHOWN_MS);
+        if (opts.timeoutMs > 0) answerTimer = setTimeout(takeBack, opts.timeoutMs);
+        if (opts.signal) opts.signal.addEventListener("abort", takeBack, { once: true });
         askWaits.set(id, { shown: () => clearTimeout(timer), answer: end, gone: () => { clearTimeout(timer); fallBack(); } });
         win.webContents.send("dialog:ask", { id, spec });
     });
+}
+
+const RUN_ASK_MS = 60 * 1000;   // a run's question unanswered this long counts as no (costgate.js)
+
+/**
+ * A provider run's question before it pays (costgate.js: Civitai's estimate above its threshold), asked in the window
+ * that started the run: "yes", "no", "timeout" (no answer within RUN_ASK_MS), "cancelled" (the run's Cancel took it
+ * back), "nowindow" (the run came from no shown window: headless, hidden, another page). "Don't run" has the focus and
+ * no button answers in the first 600 ms, since the question opens unasked under a pointer that just clicked Generate.
+ */
+async function askForRun(sender, spec, signal) {
+    if (!windowVisible() || !sender || sender.isDestroyed() || sender !== win.webContents) return "nowindow";
+    const s = spec || {};
+    const t0 = Date.now();
+    const i = await askWindow({
+        title: String(s.title || ""), message: String(s.message || ""), detail: String(s.detail || ""),
+        buttons: [String(s.ok || "Run"), String(s.cancel || "Don't run")], defaultId: 0, cancelId: 1, focusId: 1, guardMs: 600,
+    }, { timeoutMs: RUN_ASK_MS, signal, noNative: true });
+    if (i === 0) return "yes";
+    if (i === 1) return "no";
+    if (signal && signal.aborted) return "cancelled";
+    return Date.now() - t0 >= RUN_ASK_MS - 100 ? "timeout" : "nowindow";
 }
 
 /** A second close while the window saves: wait, or quit now and lose the last seconds. */
@@ -1389,6 +1427,7 @@ function installIpc() {
         const sender = e.sender, page = cloudAsks.page;
         return providers.edit(request, {
             progress: (p) => { if (!sender.isDestroyed()) sender.send("provider:progress", p); },
+            ask: (spec, signal) => askForRun(sender, spec, signal),
             pageGone: () => sender.isDestroyed() || page !== cloudAsks.page,
             cloudJobsChanged: () => send("provider:cloudJobsChanged"),
         });

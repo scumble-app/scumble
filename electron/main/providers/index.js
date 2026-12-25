@@ -49,6 +49,7 @@ const settings = require("../settings");
 const { MARKER_ANY, TOKEN, REF_NAME_DEFAULT, validRefName, nameOf, refRoles, layoutOf, countOf, checkLayout, resolveMarkers, checkPictures } = require("./refs");
 const boxes = require("./boxes");   // the box rows of a prompt (item 28, docs/PLAN_BOXES.md)
 const { noKeyText, scrub } = require("./util");   // a key stored on another PC or Windows account says so (keys.js stale)
+const { limitOf } = require("./costgate");
 
 // how much of a prompt goes into a log record
 const PROMPT_LOG = 500;
@@ -90,6 +91,14 @@ function baseFieldOf(p) {
     return { setting: p.baseField.setting, value: typeof s.base === "string" ? s.base : "", placeholder: p.baseField.placeholder || "" };
 }
 
+/** A key row's "Ask above" field (an adapter with `askField`, Civitai's Buzz threshold): its stored value, made safe. */
+function askFieldOf(p) {
+    if (!p || !p.askField) return null;
+    const f = p.askField;
+    const s = settings.get()[f.setting] || {};
+    return { setting: f.setting, key: f.key, unit: f.unit, max: f.max, value: limitOf(s[f.key], f.default, f.max) };
+}
+
 function keyNameOf(id, p) {
     return p && p.keyName ? p.keyName : id;
 }
@@ -100,7 +109,7 @@ function keyNameOf(id, p) {
  */
 function describeAll() {
     // loopback is the smoke test's own provider, compat has its own settings section (URL, model, key), inapp needs no key
-    return Object.entries(PROVIDERS).filter(([id]) => id !== "loopback" && id !== "compat" && id !== "inapp").map(([id, p]) => ({ id, label: p.label, keyUrl: p.keyUrl, keyHint: p.keyHint || "", key: keys.describe(keyNameOf(id, p)), balance: typeof p.balance === "function", sharesKey: p.keyName || null, base: baseFieldOf(p) }));
+    return Object.entries(PROVIDERS).filter(([id]) => id !== "loopback" && id !== "compat" && id !== "inapp").map(([id, p]) => ({ id, label: p.label, keyUrl: p.keyUrl, keyHint: p.keyHint || "", key: keys.describe(keyNameOf(id, p)), balance: typeof p.balance === "function", sharesKey: p.keyName || null, base: baseFieldOf(p), ask: askFieldOf(p) }));
 }
 
 function toBuffer(v) {
@@ -296,6 +305,9 @@ async function edit(request, hooks = {}) {
     if (runId && cancelledEarly.delete(runId)) ac.abort();
     const ctx = contextFor(id, p, key, ac.signal);
     if (runId && hooks && typeof hooks.progress === "function") ctx.progress = progressSender(runId, hooks.progress);
+    // a question before a paid run (costgate.js, Civitai's estimate above its threshold): the window that asked for the
+    // run answers it; the run's Cancel takes it back. Without the hook (or without a shown window) there is no one to ask
+    if (hooks && typeof hooks.ask === "function") ctx.ask = (spec) => hooks.ask(spec, ac.signal);
     // the request's shape for the log: never the key, never the pixels
     const shape = () => ({ model: req.model, kind: verb === "upscale" ? "upscale" : text ? "text" : relight ? "relight" : split ? "layers" : "edit", factor: upscale ? req.factor : undefined, image: req.image ? req.image.length : 0, mask: req.mask ? req.mask.length : 0, references: req.references.length, original: req.original, boxes: req.boxes.length, loras: req.loras ? req.loras.rows.length : 0, params: req.params, fields: req.fields, options: req.options, prompt: String(req.prompt || "").slice(0, PROMPT_LOG) });
     let out, named, lay, notes = [], sentBoxes = 0;
@@ -621,6 +633,8 @@ function contextFor(id, p, key, signal) {
     };
     // Comfy Cloud: the Comfy API v2 through the SDK, or the legacy API for one release (docs/PLAN_COMFY_SDK.md 3.9)
     if (id === "comfycloud") ctx.cloudApi = ((settings.get().comfycloud || {}).api === "legacy") ? "legacy" : "v2";
+    // the threshold above which a run is asked first (Civitai's "Ask above ... Buzz", costgate.js)
+    if (p.askField) ctx.askAbove = askFieldOf(p).value;
     // a v2 job is noted while it runs, so a crash leaves it for the next start (S6); a note a full file pushes out is
     // named in the log (its picture can only be fetched by hand then)
     if (id === "comfycloud" && userData()) ctx.jobs = cloudjobs.store(userData(), { pushedOut: notesPushedOut });

@@ -11,6 +11,12 @@
 // nothing is paid in yellow Buzz, a result Civitai withholds as mature is a plain error. A refusal by Civitai's
 // moderation is never sent again (repeated refused prompts can get the account muted).
 //
+// The Buzz estimate (C2): before the real submit the same workflow goes with `whatif=true` under its own externalId
+// (`<externalId>-q`: Civitai answers an earlier workflow for a reused id, a whatif's included). Its `cost.total` and
+// `transactions.insufficientBuzz` go through costgate.js: not enough Buzz is refused, the estimate shows in the run's
+// bar, above the key row's "Ask above" (settings.civitai.askAbove, 100 Buzz) the window asks first. The run's notes
+// say what Civitai charged (the finished workflow's `cost.total`).
+//
 // Pictures go inline as data URLs (the schema's `images`: "Either A URL, A DataURL or a Base64 string"); the blob
 // upload's request body is not described in the OpenAPI file, so it is not used yet. `options.max_bytes` holds each
 // picture to that size (an opaque one over it goes as JPEG, util.withinBytes). The answer is asked as PNG
@@ -31,6 +37,7 @@
 const crypto = require("node:crypto");
 const { dataUri, downloadImage, pollJob, askStop, isAbort, scrub, retryAfterMs, pngSize, textShape, withinBytes } = require("./util");
 const { layoutOf, refRoles, countOf } = require("./refs");
+const { costGate, limitOf } = require("./costgate");
 
 const HOST = "orchestration.civitai.com";
 const BASE = `https://${HOST}`;
@@ -41,6 +48,9 @@ const POLL_LATER_MS = 30000;
 const TERMINAL = new Set(["succeeded", "failed", "expired", "canceled"]);
 // words in a failure that name Civitai's moderation: such a run is never sent again
 const BLOCKED = /\bblock|moderat|prohibit|policy|not allowed|violat/i;
+const BUY_URL = "https://civitai.com/purchase/buzz";
+const ASK_FIELD = { setting: "civitai", key: "askAbove", unit: "Buzz", default: 100, max: 10000 };
+const WHERE = "Settings › API providers › Civitai";
 
 const sleepOf = (ctx) => (ms) => (ctx && typeof ctx.sleep === "function" ? ctx.sleep(ms) : new Promise((r) => setTimeout(r, ms)));
 
@@ -55,6 +65,17 @@ function whoOf(req) {
 function externalIdOf(req, ctx) {
     const raw = String(req.runId || (ctx && typeof ctx.uuid === "function" ? ctx.uuid() : crypto.randomUUID()));
     return ("scumble-" + raw.replace(/[^A-Za-z0-9_-]/g, "-")).slice(0, 128);
+}
+
+/** The whatif's own externalId: the run's with "-q" (a reused id answers the earlier workflow instead). */
+const quoteIdOf = (externalId) => String(externalId).slice(0, 126) + "-q";
+
+/** What a whatif answer says: { total (whole Buzz, null when it names none), insufficient, variable }. */
+function estimateOf(wf) {
+    const c = wf && wf.cost && typeof wf.cost === "object" ? wf.cost : null;
+    const total = c && c.total != null && Number.isFinite(+c.total) ? Math.max(0, Math.round(+c.total)) : null;
+    const t = wf && wf.transactions && typeof wf.transactions === "object" ? wf.transactions : null;
+    return { total, insufficient: !!(t && t.insufficientBuzz === true), variable: !!(c && c.variable === true) };
 }
 
 /** A size on the grid: the asked shape, the long side at most `max`, the short at least `min`, both multiples of `step`. */
@@ -181,8 +202,10 @@ function textLayout(req) {
  * Sends the workflow; a send without an answer, or with 408 / 425 / 429 / 5xx, goes again with the same externalId
  * (Civitai answers the existing workflow then), honouring Retry-After. Answers the workflow JSON.
  */
-async function submit(body, ctx, who) {
-    const url = `${BASE}/v2/consumer/workflows?wait=0`;
+async function submit(body, ctx, who, { whatif = false } = {}) {
+    const url = `${BASE}/v2/consumer/workflows?wait=0${whatif ? "&whatif=true" : ""}`;
+    // a whatif runs nothing: a lost answer is asked again by its own id, and ctx.jobSent stays as it is (false)
+    const what = whatif ? "Civitai's estimate" : "the submit";
     const headers = { Authorization: "Bearer " + ctx.key, "Content-Type": "application/json" };
     const text = JSON.stringify(body);
     let last = "";
@@ -193,13 +216,17 @@ async function submit(body, ctx, who) {
         } catch (err) {
             if (isAbort(err, ctx)) throw err;
             last = scrub(String((err && err.message) || err), ctx.key);
-            ctx.jobSent = undefined;   // it may have arrived: the next send asks for it by its id
+            if (!whatif) ctx.jobSent = undefined;   // it may have arrived: the next send asks for it by its id
             if (attempt < SUBMIT_TRIES) await sleepOf(ctx)(2000 * attempt);
             continue;
         }
         if (r.ok) {
             let j = null;
             try { j = await r.json(); } catch (_) { j = null; }
+            if (whatif) {
+                if (!j || typeof j !== "object") throw new Error(`${who}: Civitai's estimate came back unreadable. Nothing was sent.`);
+                return j;
+            }
             if (!j || typeof j !== "object" || !j.id) throw new Error(scrub(`${who}: Civitai answered the submit without a workflow id; the job may still run and be charged.`, ctx.key));
             return j;
         }
@@ -207,13 +234,15 @@ async function submit(body, ctx, who) {
         if (!transient(r.status)) {
             // a 4xx refusal: nothing ran (a 401 names the key, a moderation refusal is never sent again)
             if (r.status === 401) throw new Error(`${who}: Civitai refused the key (${words}). Check it in Settings › API providers. Nothing was charged.`);
+            if (r.status === 402) throw new Error(`${who}: Civitai says the account does not hold enough Buzz for this run (${words}). Buy Buzz at ${BUY_URL}. Nothing was charged.`);
             if (BLOCKED.test(words)) throw Object.assign(new Error(`${who}: Civitai's moderation refused this run (${words}). Change the prompt or the pictures; sending the same again can get the account muted.`), { blocked: true });
             throw new Error(`${who}: Civitai refused the run (HTTP ${r.status}: ${words}). Nothing was charged.`);
         }
         last = `HTTP ${r.status}${words ? " " + words : ""}`;
-        ctx.jobSent = undefined;
+        if (!whatif) ctx.jobSent = undefined;
         if (attempt < SUBMIT_TRIES) await sleepOf(ctx)(retryAfterMs(r, 2000 * attempt));
     }
+    if (whatif) throw new Error(scrub(`${who}: ${what} got no answer after ${SUBMIT_TRIES} tries (${last}). Nothing was sent; try again later.`, ctx.key));
     throw new Error(scrub(`${who}: the submit got no answer after ${SUBMIT_TRIES} tries (${last}); a job may have started at Civitai and be charged.`, ctx.key));
 }
 
@@ -256,6 +285,8 @@ module.exports = {
     label: "Civitai",
     keyUrl: "https://civitai.com/user/account",
     keyHint: "API key from civitai.com › Account settings › API Keys",
+    // the key row's "Ask above ... Buzz" (providers/index.js askFieldOf, renderer/shell_settings.js)
+    askField: ASK_FIELD,
     generate(req, ctx) {
         return this.edit(req, ctx);   // inputFor() runs createImage (or editImage with the references) for kind "text"
     },
@@ -266,15 +297,21 @@ module.exports = {
     _workflowOf: workflowOf,
     _gridSize: gridSize,
     _problemText: problemText,
+    _estimateOf: estimateOf,
     async edit(req, ctx) {
         const o = req.options || {};
         if (!o.engine || !o.model) throw new Error("This Civitai recipe names no engine and model (options.engine, options.model).");
         const who = whoOf(req);
         const sent = {};
         const input = inputFor(req, ctx, sent);
-        const body = workflowOf(input, externalIdOf(req, ctx));
+        const externalId = externalIdOf(req, ctx);
+        const body = workflowOf(input, externalId);
         const auth = "Bearer " + ctx.key;
         ctx.jobSent = false;
+        // the price first (C2): the same workflow as a whatif under its own id; refused, or asked, before the real one
+        const est = estimateOf(await submit(workflowOf(input, quoteIdOf(externalId)), ctx, who, { whatif: true }));
+        sent.estimate = est.total == null ? undefined : est.total;
+        await costGate(est, ctx, who, { unit: "Buzz", label: "Civitai", limit: ctx.askAbove == null ? ASK_FIELD.default : limitOf(ctx.askAbove, ASK_FIELD.default, ASK_FIELD.max), where: WHERE, buyUrl: BUY_URL });
         let wf = await submit(body, ctx, who);
         ctx.jobSent = true;
         const id = String(wf.id);
@@ -338,7 +375,8 @@ module.exports = {
             }
             throw err;
         }
-        const cost = wf.cost && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
-        return { bytes: file.bytes, mime: file.mime, seed: input.seed, info: { model: `${o.engine}/${o.model}${input.modelVersion ? " " + input.modelVersion : ""}`, id, buzz: cost, ...sent } };
+        const cost = wf.cost && wf.cost.total != null && Number.isFinite(+wf.cost.total) ? +wf.cost.total : undefined;
+        const notes = [cost != null ? `Civitai charged ${cost} Buzz.` : sent.estimate != null ? `Civitai estimated about ${sent.estimate} Buzz.` : ""].filter(Boolean);
+        return { bytes: file.bytes, mime: file.mime, seed: input.seed, notes, info: { model: `${o.engine}/${o.model}${input.modelVersion ? " " + input.modelVersion : ""}`, id, buzz: cost, ...sent } };
     },
 };
