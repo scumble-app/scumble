@@ -684,6 +684,16 @@ planning it. A new item gets its number and a few lines here; its research goes 
   tool (L). A pass of its own after the relight shader (its ten sampler units are full, `relightAux`), screened over,
   at a reduced size and brought back up at 15k, more sources than `LIGHT_MAX`. MCP and the assistant. About 3-5 days
   (inferred); looks judged by the user's eye. Item 89's glow may feed it later. Not planned yet.
+- 91: **Civitai as a provider** (the user, 2026-12-25: "können wir ... die civitai api zum gennerieren nutzen ?", then
+  "ja" to an item and a plan). Civitai's Orchestration API (`https://orchestration.civitai.com`, not the read-only site
+  API): a Bearer key from the user's account, paid in Buzz (`whatif=true` prices a workflow), submit and poll
+  (`POST /v2/consumer/workflows`, `GET .../{id}`; images back as signed URLs with an `nsfwLevel`). Engines: SD1, SDXL,
+  Flux 1, Flux 2 (Klein, Dev, Pro, Max), Z-Image, Qwen and more; `editImage` with reference pictures (Klein up to 2,
+  Qwen up to 10), `createVariant` with `strength`, pictures as URL or base64; LoRAs by AIR (`urn:air:...` with a
+  strength), so any Civitai LoRA without a download. No mask field found (the crop is edited whole, the stitch keeps
+  the selection), no raw ComfyUI graph. An official MCP at `/mcp/v2` (Bearer only, no OAuth). Read from
+  developer.civitai.com 2026-12-25 (the docs, not run). Plan: `docs/PLAN_CIVITAI.md` (a Fable session). For a coming
+  update.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
