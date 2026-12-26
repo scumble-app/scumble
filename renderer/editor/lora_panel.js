@@ -25,7 +25,7 @@
 //
 // A Civitai route (item 91 C6, host.loraSource "civitai"): a row names a LoRA by its AIR, typed or pasted as a
 // civitai.com link into a small dialog (openAirPicker); main resolves it through Civitai's public site API
-// (provider:civitaiResource) into the AIR, the model's name, its base model and trigger words, which the row keeps.
+// (host.civitaiResource, main's provider:civitaiResource) into the AIR, the model's name, its base model and trigger words, which the row keeps.
 // An AIR the site API does not show is kept as typed, marked unchecked. Main's adapter refuses a run whose row is no
 // AIR or whose base model does not fit the recipe (civitai_air.js lorasMap).
 
@@ -426,8 +426,7 @@ export function openAirPicker(host, ed, index) {
         pk.busy = true;
         use.disabled = true;
         note.textContent = "Asking Civitai \u2026";
-        let got;
-        try { got = await window.scumble.providers.civitaiResource(text, "lora"); } catch (err) { got = { error: String((err && err.message) || err) }; }
+        const got = await host.civitaiResource(text, "lora");
         pk.busy = false;
         use.disabled = false;
         if (picker !== pk) return;

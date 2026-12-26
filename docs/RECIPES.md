@@ -4309,7 +4309,7 @@ Steps and CFG are Settings rows on each; the negative prompt goes as `negativePr
 (`settings.recipeLoras["<id>@civitai"]`, `host.loraKey`), so a recipe's ComfyUI or Comfy Cloud files and its Civitai
 AIRs never mix. A row's name is typed or pasted as an AIR or a civitai.com link into the row's small dialog; main
 resolves it through Civitai's public site API (`providers/civitai_air.js` `resolveResource`, IPC
-`provider:civitaiResource`; only civitai.com and civitai.green are asked, never with the key): `models/{id}` for a
+`provider:civitaiResource`, asked from the renderer through `host.civitaiResource`; only civitai.com and civitai.green are asked, never with the key): `models/{id}` for a
 page link (its newest version), then `model-versions/{id}` for the AIR, the model's name, its base model, its type
 (a LoRA, LoCon or DoRA) and its trigger words, which the row keeps and shows (the base in grey, the words as chips).
 An AIR the site API does not show (early access, removed, no network) is kept as typed and marked unchecked; a link
@@ -4358,8 +4358,11 @@ after a lost answer, a 401, field errors and a moderation refusal sent once, a f
 whatif's id and body, the threshold and its question answered yes / no / not at all / cancelled, no window, not enough
 Buzz, a 402, no cost named, a whatif without answer or refused), the job's note (made at the submit, kept or taken
 out by how the run ended, in flight while it runs), the Cancel's refund line, the stage in the bar, and
-`recoverJobs` over every status, Qwen's and Z-Image's bodies against their schemas (`tools/cloudjobs_test.js` holds `recoverCloudJobs`'s dispatch by provider). The
-`editor` gate's step
+`recoverJobs` over every status, Qwen's and Z-Image's bodies against their schemas, SDXL's variant and its Checkpoint
+row, and the AIR resolver (`parseRef`, the site API's answers, the base-model table, the run's map and the fees)
+(`tools/cloudjobs_test.js` holds `recoverCloudJobs`'s dispatch by provider). The `editor` gate's step
 `a_paid_run_above_its_threshold_asks_in_the_window_first` drives the loopback provider through the same gate
-(`params.estimate`, `ask_above`, `insufficient`) and answers the real dialog.
+(`params.estimate`, `ask_above`, `insufficient`) and answers the real dialog. The `loras` gate's step
+`civitai_rows_by_air_through_the_dialog` drives the LoRAs section's AIR dialog, `status`, `list_loras` and
+`set_generation` on flux2_klein's Civitai route with `host.civitaiResource` stood in for (no network).
 `tools/refs_layout_test.js` and `tools/recipes_test.js` know the variant.

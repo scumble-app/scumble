@@ -491,3 +491,79 @@ What differs from the plan:
   after the row was set, so the run's own check decides).
 - The ecosystem a version answer without `air` gets (flux2, qwen, pony, illustrious, sdxl, zimage) is inferred; a
   live read shows whether the site API always names `air`.
+
+**C7 built 2026-12-26** (the user: "ok, mach mit entwicklung weiter"; not run live):
+- `docs/MANUAL.md` has a chapter *Civitai: hosted models paid in Buzz* (slug `civitai`, after *LoRAs on your
+  ComfyUI*): the key, the five recipes and what each takes, the estimate and *Ask above*, SFW only, LoRAs by link, the
+  stage words and the Cancel, the kept notes, what leaves the machine; it says plainly that it was built from Civitai's
+  docs and not run. The LoRAs chapter and *Where it renders* name Civitai.
+- `docs/BUGS.md` "Civitai: what its documentation left open" lists §6's points as they stand in the code now.
+- `docs/RECIPES.md`'s section was read through once: its Tests paragraph names sections 12 and 13 of
+  `civitai_test.js` and the new gate step.
+- `host.civitaiResource(text, want)` (`host_presets.js`): the renderer asks main's resolver through it (the LoRAs
+  section's dialog and `set_generation`), so a gate can stand in for the site API, as `host.loraHeader` does.
+- The gate step C6 left open: `tools/loras_test.py` `civitai_rows_by_air_through_the_dialog` (tiles): flux2_klein on
+  its Civitai route, the section with source civitai, + opens the AIR dialog with its field focused, an empty Enter
+  asks nothing, a refused link keeps its words in the dialog and the row empty, an answered link taken with Use stores
+  the AIR, name, base and trigger words under `flux2_klein@civitai` (the recipe's ComfyUI rows untouched) and the row
+  shows them (a chip appends its word), an AIR the site API does not show is kept "(unchecked)" with its note in the
+  status line, Escape and a press outside ask nothing, strength and tick decide `airLoraRows`; `status`, `list_loras`
+  and `set_generation` (a link resolved, a refused one changing nothing) on the route; the bfl route hides the section
+  with the reason naming Civitai. One mutation (the dialog drops the base) caught.
+- §8: the live-test list for the user's first run, in German.
+
+What differs from the plan:
+- The plan's "about 24 to 48 Buzz for the first three runs on Klein 4B" was reckoned at the schema's defaults (Steps
+  20, CFG 5). The variant ships Steps 4 and CFG 1 (C1), so by the docs' formula the first three runs cost about 8 Buzz;
+  the whole list of §8 comes to about 100.
+- The look in the app was one screenshot of the section and the dialog against the stand-in (no key, no network).
+
+## 8. The first live run (for the user; German, as the user reads it)
+
+Kosten nach Civitais Formel mit Scumbles Voreinstellungen (Steps 4, CFG 1 bei Klein); was zählt, ist die Schätzung in
+der Leiste. Die ganze Liste kostet etwa 100 Buzz; auf dem Konto sollten mindestens 150 blaue oder grüne Buzz sein (gelbe
+werden nie benutzt). Claude richtet vorher alles über CDP ein und liest nach jedem Lauf das Log; du tippst nur den Key,
+drückst Generate und schaust hin.
+
+**Vorbereitung (Claude):** eine Testinstanz vom aktuellen `main` mit eigenem Profil starten (`dist/live-keys`,
+`--no-comfy`, Port 9555), ein Testfoto laden, das Rezept wählen.
+
+1. **Kontostand notieren.** Öffne civitai.com, notiere deinen Buzz-Stand (blau und grün getrennt).
+2. **Key eintragen.** In der Testinstanz: Settings › API providers › Zeile *Civitai*: Key einfügen, Speichern. *Ask
+   above* bleibt auf 100.
+3. **Lauf 1, Klein 4B, Generate new (etwa 1-2 Buzz).** Rezept *FLUX.2 [klein]*, Anbieter Civitai, Model `4b`.
+   Generate new, 1024 × 1024, Prompt "a red bicycle against a white wall". Schau: Steht "about N Buzz" in der Leiste,
+   bevor das Bild kommt? Dann "waiting for a Civitai worker" oder "loading the model"? Kommt ein Bild, und nennt die
+   Statuszeile "Civitai charged N Buzz"? Notiere N. (Fehlt die Schätzung oder fragt Scumble bei 1-2 Buzz nach, hat
+   Civitais Kostenantwort eine andere Form: Lauf abbrechen, Claude liest das Log.)
+4. **Lauf 2, Klein 4B, Generate auf einer Auswahl (etwa 2-3 Buzz).** Auf dem Foto ein Objekt auswählen, Prompt "make
+   it blue", Generate. Schau: Landet das Ergebnis passend in der Auswahl?
+5. **Lauf 3, Klein 4B mit einer Referenz (etwa 3-4 Buzz).** Claude legt eine große Referenzebene an (ein Foto um
+   4000 × 3000). Gleiche Auswahl, Prompt "make it look like @img1", Generate. Schau: Geht es durch oder kommt ein Fehler
+   zur Bildgröße? (Das klärt die Grenze für Bilder im Request.)
+6. **Abbrechen (0-2 Buzz).** Lauf 2 noch einmal, und sofort *Cancel*, solange "waiting" oder "loading" dasteht. Schau:
+   Sagt die Statuszeile "Civitai refunds it" oder "charges it"?
+7. **Lauf 4, Klein 9B mit LoRA (etwa 4-6 Buzz).** Model `9b`. Auf civitai.com eine LoRA mit Basis "Flux.2 Klein 9B"
+   suchen, ihren Link kopieren. Im LoRAs-Bereich **+**, Link einfügen, Enter. Schau: Name, graue Zeile "for Flux.2 Klein
+   9B", Trigger-Chips? Dann Generate auf der Auswahl. Schau: Steht "LoRA fees" neben der Schätzung (falls die LoRA eine
+   Gebühr hat)? Sieht das Ergebnis nach der LoRA aus? (Das klärt, ob 9B auf fal LoRAs nimmt.)
+8. **Falsche Basis (0 Buzz).** Im LoRAs-Bereich eine Klein-4B-LoRA dazunehmen (Link), Model bleibt `9b`, Generate.
+   Schau: Lehnt Scumble ab, bevor die Schätzung kommt? Danach die Zeile wieder löschen.
+9. **Lauf 5, Qwen Image Edit 2511 mit Rückfrage (etwa 40-48 Buzz).** In der Civitai-Zeile *Ask above* auf 10 setzen.
+   Rezept *Qwen Image Edit 2511*, Auswahl, zwei Referenzebenen, Prompt "put the object from @img1 on the table",
+   Generate. Schau: Fragt der Dialog "Run (about N Buzz)" / "Don't run"? *Run*. Hat das Ergebnis die Größe der
+   Auswahl? Danach *Ask above* zurück auf 100.
+10. **Lauf 6, Z-Image Turbo (etwa 8 Buzz).** Rezept *Z-Image Turbo*, Anbieter Civitai, Generate new 1024 × 1024,
+    Prompt "a lighthouse at dusk". Schau: kommt ein Bild?
+11. **Lauf 7, SDXL (hosted) (etwa 8 Buzz).** Rezept *SDXL (hosted)*, Checkpoint so lassen, Auswahl, Prompt "a wooden
+    chair", Strength 0.7, Generate.
+12. **Lauf 8, SDXL mit einem Pony-Checkpoint (etwa 8 Buzz).** Auf civitai.com einen Pony-Checkpoint suchen, seinen
+    Link in die Zeile *Checkpoint* einfügen, Generate wie in Schritt 11. Schau: läuft er, oder lehnt Civitai ab?
+13. **Wiederaufnahme (etwa 2 Buzz).** Lauf 1 noch einmal starten und Scumble schließen, solange "waiting" oder
+    "loading" dasteht. Claude startet es wieder. Schau: Öffnet sich das Bild nach höchstens zwei Minuten als eigenes
+    Dokument?
+14. **Kontostand vergleichen.** civitai.com: neuer Buzz-Stand. Passt die Differenz zur Summe der "Civitai charged"-Zahlen?
+
+Danach liest Claude das Log der Testinstanz (die Kostenantworten, die Warnungen, die Fehltexte) und trägt in §6 und
+`docs/BUGS.md` ein, was der Lauf geklärt hat. Ein Prompt, den Civitais Moderation ablehnt, wird nicht wiederholt
+(wiederholte Ablehnungen können das Konto sperren); ein solches Ergebnis notieren und weitermachen.

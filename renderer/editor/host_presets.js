@@ -249,6 +249,17 @@ export const HostPresetsPart = {
         } catch (_) { return null; }
     },
 
+    /**
+     * A Civitai resource by its AIR or civitai.com link (item 91 C6; main's provider:civitaiResource, the public site
+     * API, no key): `{ air, label, base, type, words, checked, note? }` or `{ error }`, never a throw. The LoRAs
+     * section's dialog and set_generation ask here; the `loras` gate stands in.
+     */
+    async civitaiResource(text, want) {
+        try {
+            return (await window.scumble.providers.civitaiResource(text, want)) || { error: "Civitai gave no answer." };
+        } catch (err) { return { error: String((err && err.message) || err) }; }
+    },
+
     /** ComfyUI's /view_metadata answer for a LoRA file reduced as main reduces a header (loraMeta), or null (a 404: no metadata; no server). */
     async loraServerMeta(name) {
         const st = this.server && this.server.state;

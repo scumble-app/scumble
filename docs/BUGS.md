@@ -122,6 +122,30 @@ folder; the new code keeps a whole `.part` that checks, so the next Download fin
 
 ## Open
 
+### Civitai: what its documentation left open (built 2026-12-25, item 91; read, never run)
+
+The Civitai provider (`electron/main/providers/civitai.js`, `civitai_air.js`, `docs/PLAN_CIVITAI.md`) was written from
+Civitai's developer pages and its OpenAPI file and tested against a mock. These are guesses in the code until the
+first live run (`docs/PLAN_CIVITAI.md` §8 has the steps) or Civitai's support answers them:
+
+- **The whatif's answer.** The gate reads `cost.total` and `transactions.insufficientBuzz`. If a real answer fills
+  other fields, every run asks (no cost named) or a run short of Buzz is only refused by the submit's 402. Seen in the
+  bar: "about N Buzz" missing.
+- **Pictures inline.** The crop and the references go as data URLs; the size limit of an inline picture is not
+  documented (8 MB per picture is Scumble's own cap, larger opaque ones go as JPEG). The blob upload is not used: its
+  request body is not in the OpenAPI file, so moderation answers only at the run, not before it.
+- **Mature results.** With `allowMatureContent: false` and `upgradeMode: "manual"`, whether Civitai withholds a
+  mature picture (`available: false`) or fails the step, and how that differs from a `blocked` workflow.
+- **Klein.** Its edit picture cap (the docs 2, the schema 7, "four for the 9B variants"; Scumble sends 2), whether 9B
+  takes LoRAs on fal's workers, and the prompt cap of 1,000 characters (the schema has none).
+- **Qwen 2511 edits** send no width and height (read-only in the schema): whether the answer keeps the crop's size.
+- **SDXL checkpoints of other families.** Whether sdcpp `sdxl` runs Pony and Illustrious checkpoints, whose AIRs name
+  their own ecosystem; the base-model table lets them through.
+- **The site API.** Whether a version's answer always names `air` (without it the ecosystem is inferred from
+  `baseModel`), and how an early-access version answers.
+- **Smaller:** whether a 429 always carries `Retry-After`; whether `DELETE` on a finished workflow deletes it (not
+  sent, Q8); no Buzz balance endpoint was found.
+
 ### Deep paint, Stay on surface: what the first build does not do (built 2026-11-18)
 
 The switch limits a brush or eraser stroke on a Deep paint layer to the surface under its first point

@@ -85,6 +85,16 @@ shown in the row); list_recipes: the Cloud recipe takes rows, cloud_ideogram_4 n
 the bearer (the test key) on every v2 call, X-API-Key on the node list and the asset reads, the comma form of
 include_tags.
 
+Then a recipe on Civitai (item 91 C6 / C7): flux2_klein on its `civitai` route, host.civitaiResource stood in for
+(main's site API read, so nothing leaves the machine): the section shows with source civitai, + opens the AIR dialog
+(its field focused), an empty Enter asks nothing, a link the site API refuses leaves its words in the dialog and the row
+empty, an answered link taken with Use stores the AIR with the model's name, base model and trigger words under
+flux2_klein@civitai (the recipe's ComfyUI rows untouched), the row shows the name, "for <base>" in grey and the chips
+(a chip appends its word to the prompt), an AIR the site API does not show is kept marked "(unchecked)" with its note in
+the status line, Escape and a press outside ask nothing, the strength and the tick decide what host.airLoraRows sends;
+status and list_loras say source civitai; set_generation resolves a link, a refused one changes nothing; the recipe's
+bfl route hides the section with the reason naming Civitai.
+
 Every stub, the recipe, the rows, the stored settings.recipeLoras and the mock's key and address are put back whatever
 happens.
 
@@ -919,6 +929,127 @@ try {
     host.setRecipe(klein3);
     try { await run("close_document", { doc, force: true }); } catch (_) { /* gone */ }
     host.shell.activate(ednow(window.__lr));
+}
+"""),
+    ("civitai_rows_by_air_through_the_dialog", r"""
+// item 91 C6 / C7: flux2_klein on its Civitai route takes rows by AIR or civitai.com link through the section's own
+// dialog; host.civitaiResource (main's provider:civitaiResource, the public site API) is stood in for, so nothing leaves
+// the machine. The rows are kept under flux2_klein@civitai, apart from the same recipe's ComfyUI rows.
+const ed = ednow(window.__lr);
+host.shell.activate(ed);
+const raw = host.shell.recipes().find((x) => x.id === "flux2_klein");
+if (!raw) throw new Error("flux2_klein is not listed");
+const realRes = host.civitaiResource;
+const asked = [];
+let answer = null;
+host.civitaiResource = async (text, want) => { asked.push([text, want]); await wait(20); return typeof answer === "function" ? answer(text) : answer; };
+const KEY = "flux2_klein@civitai";
+const airRows = () => JSON.parse(JSON.stringify((host.loras || {})[KEY] || []));
+const local = [{ name: "klein\\local_style.safetensors", strength: 1, on: true }];
+try {
+    host.setRecipe(host.shell.resolveRecipe(raw, "civitai"));
+    const r = host.recipe;
+    if (r.provider !== "civitai" || !host.airRoute(r) || host.loraKey(r) !== KEY || host.loraSource(r) !== "civitai") throw new Error("the Civitai route: " + JSON.stringify({ provider: r.provider, key: host.loraKey(r), source: host.loraSource(r) }));
+    host.loras = { flux2_klein: local };
+    panel.renderAll(host);
+    const p = P(ed);
+    p.section.open = true;
+    if (p.section.hidden || p.section.dataset.source !== "civitai" || !/each by its AIR or its civitai\.com page link/.test(p.summary.title) || rowEls(ed).length || !/by its AIR or civitai\.com link/.test(p.note.textContent))
+        throw new Error("the empty section: " + JSON.stringify({ hidden: p.section.hidden, source: p.section.dataset.source, title: p.summary.title, rows: rowEls(ed).length, note: p.note.textContent }));
+    // + adds a row and opens the AIR dialog, its field focused; Enter on an empty field asks nothing
+    p.add.click();
+    let st = panel.openPickerState();
+    const title = st && st.el.querySelector(".ipc-lp-title");
+    if (!st || st.index !== 0 || st.el.dataset.source !== "civitai" || !title || title.textContent !== "LoRA on Civitai") throw new Error("the AIR dialog: " + JSON.stringify(st && { index: st.index, source: st.el.dataset.source, title: title && title.textContent }));
+    await wait(30);
+    if (document.activeElement !== st.search) throw new Error("the field has no focus: " + (document.activeElement && document.activeElement.className));
+    if (!/^Add by AIR or link$/.test(nameBtn(ed, 0).textContent)) throw new Error("the empty row: " + nameBtn(ed, 0).textContent);
+    const note = () => st.el.querySelector(".ipc-lp-note").textContent;
+    key(st.search, "Enter");
+    if (note() !== "Type an AIR or paste a civitai.com link." || asked.length) throw new Error("an empty Enter: " + JSON.stringify({ note: note(), asked }));
+    // a link the site API refuses: the words stay in the dialog, the row stays empty
+    answer = { error: "Civitai has no model 999999." };
+    typeIn(st.search, "https://civitai.com/models/999999");
+    key(st.search, "Enter");
+    if (!(await until(() => note() === "Civitai has no model 999999."))) throw new Error("the refusal: " + note());
+    if (!panel.openPickerState() || airRows()[0].name !== "" || JSON.stringify(asked) !== JSON.stringify([["https://civitai.com/models/999999", "lora"]])) throw new Error("after the refusal: " + JSON.stringify({ open: !!panel.openPickerState(), row: airRows()[0], asked }));
+    // a link it answers, taken with Use: the AIR stored with the model's name, its base and its trigger words
+    const AIR1 = "urn:air:flux2:lora:civitai:123@456";
+    answer = { air: AIR1, label: "Neon Lines (v2)", base: "Flux.2 Klein 9B", type: "LORA", words: ["neonlines", "glow"], checked: true };
+    typeIn(st.search, "https://civitai.com/models/123?modelVersionId=456");
+    st.el.querySelector(".ipc-air-use").click();
+    if (!(await until(() => !panel.openPickerState()))) throw new Error("Use left the dialog open: " + note());
+    const row0 = airRows()[0];
+    if (row0.name !== AIR1 || row0.label !== "Neon Lines (v2)" || row0.base !== "Flux.2 Klein 9B" || JSON.stringify(row0.words) !== '["neonlines","glow"]' || row0.checked !== true || row0.strength !== 1 || row0.on !== true)
+        throw new Error("the stored row: " + JSON.stringify(row0));
+    if (JSON.stringify(host.loras.flux2_klein) !== JSON.stringify(local)) throw new Error("the ComfyUI rows of the same recipe changed: " + JSON.stringify(host.loras.flux2_klein));
+    if (!(await until(async () => (((await stored())[KEY] || [])[0] || {}).name === AIR1))) throw new Error("the store: " + JSON.stringify((await stored())[KEY]));
+    const r0 = rowEls(ed)[0];
+    const hint = r0.querySelector(".ipc-lora-hint"), chips = Array.from(r0.querySelectorAll(".ipc-lora-chip")).map((c) => c.textContent);
+    if (r0.querySelector(".ipc-lora-stem").textContent !== "Neon Lines (v2)" || r0.querySelector(".ipc-lora-miss") || !hint || hint.textContent !== "for Flux.2 Klein 9B" || hint.classList.contains("ipc-lora-amber") || JSON.stringify(chips) !== '["neonlines","glow"]' || !nameBtn(ed, 0).title.includes(AIR1))
+        throw new Error("the row as shown: " + JSON.stringify({ stem: r0.querySelector(".ipc-lora-stem").textContent, hint: hint && hint.textContent, chips, title: nameBtn(ed, 0).title }));
+    // a trigger chip appends its word to the prompt
+    await run("set_prompt", { doc: window.__lr, text: "a city street at night" });
+    r0.querySelector(".ipc-lora-chip").click();
+    if (!/^a city street at night.+neonlines$/.test(ed.promptText)) throw new Error("the chip: " + JSON.stringify(ed.promptText));
+    // an AIR the site API does not show: kept as typed, marked unchecked, its note in the status line
+    const AIR2 = "urn:air:flux2:lora:civitai:777@888";
+    const said = "Civitai's site API does not show " + AIR2 + ": it goes as typed, unchecked.";
+    answer = { air: AIR2, checked: false, words: [], note: said };
+    p.add.click();
+    st = panel.openPickerState();
+    if (!st || st.index !== 1) throw new Error("the second + opened " + JSON.stringify(st && st.index));
+    typeIn(st.search, AIR2);
+    key(st.search, "Enter");
+    if (!(await until(() => !panel.openPickerState()))) throw new Error("Enter left the dialog open");
+    const row1 = airRows()[1];
+    const miss = rowEls(ed)[1].querySelector(".ipc-lora-miss");
+    if (row1.name !== AIR2 || row1.checked !== false || "label" in row1 || !miss || miss.textContent !== "(unchecked)" || rowEls(ed)[1].querySelector(".ipc-lora-stem").textContent !== AIR2 || !/did not show this version/.test(nameBtn(ed, 1).title))
+        throw new Error("the unchecked row: " + JSON.stringify({ row1, miss: miss && miss.textContent, title: nameBtn(ed, 1).title }));
+    if (ed.status !== said || ed.statusKind !== "warn") throw new Error("the status line: " + JSON.stringify([ed.status, ed.statusKind]));
+    // the row's name opens the dialog with its AIR; Escape and a press outside close it and ask nothing
+    const n0 = asked.length;
+    nameBtn(ed, 0).click();
+    st = panel.openPickerState();
+    if (!st || st.search.value !== AIR1) throw new Error("the dialog of row 0: " + JSON.stringify(st && st.search.value));
+    key(st.search, "Escape");
+    if (panel.openPickerState()) throw new Error("Escape left it open");
+    nameBtn(ed, 1).click();
+    ed.canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    if (panel.openPickerState() || asked.length !== n0 || airRows()[0].name !== AIR1 || airRows()[1].name !== AIR2) throw new Error("a close without Use: " + JSON.stringify({ open: !!panel.openPickerState(), asked: asked.length - n0, rows: airRows().map((x) => x.name) }));
+    // the strength and the tick as on a ComfyUI row; a run sends only the switched-on rows (host.airLoraRows)
+    setNum(strEl(ed, 0), "0.7");
+    const tick = P(ed).list.querySelector('.ipc-lora-row[data-index="1"] .ipc-lora-on');
+    tick.checked = false;
+    tick.dispatchEvent(new Event("change", { bubbles: true }));
+    const sends = host.airLoraRows(host.recipe);
+    if (JSON.stringify(sends) !== JSON.stringify([{ name: AIR1, strength: 0.7, on: true, base: "Flux.2 Klein 9B", label: "Neon Lines (v2)" }]) || P(ed).count.textContent !== "1 on")
+        throw new Error("what a run sends: " + JSON.stringify({ sends, count: P(ed).count.textContent }));
+    // status and list_loras on the Civitai route
+    const stl = (await run("status", { doc: window.__lr })).loras;
+    if (stl.source !== "civitai" || !stl.takes || stl.family !== "klein" || stl.rows.length !== 2 || stl.rows[0].label !== "Neon Lines (v2)" || stl.rows[0].base !== "Flux.2 Klein 9B" || JSON.stringify(stl.rows[0].triggers) !== '["neonlines","glow"]' || stl.rows[0].checked !== true || stl.rows[1].checked !== false || stl.rows[1].on !== false)
+        throw new Error("status loras: " + JSON.stringify(stl));
+    const ll = await run("list_loras", {});
+    if (ll.source !== "civitai" || ll.folders.length || ll.recipe_family !== "klein" || !/by its AIR \(urn:air:\.\.\.\) or its civitai\.com page link/.test(ll.note || "")) throw new Error("list_loras: " + JSON.stringify(ll));
+    // set_generation: a link resolved to its AIR (the rows replaced); a refused one changes nothing
+    answer = (text) => (/bad/.test(text) ? { error: "Civitai has no model bad." } : { air: "urn:air:flux2:lora:civitai:5@6", label: "Ink", base: "Flux.2 Klein 4B", words: [], checked: true });
+    const sg = await run("set_generation", { doc: window.__lr, loras: [{ name: "https://civitai.com/models/5", strength: 0.6 }] });
+    const after = airRows();
+    if (after.length !== 1 || after[0].name !== "urn:air:flux2:lora:civitai:5@6" || after[0].strength !== 0.6 || after[0].label !== "Ink" || after[0].base !== "Flux.2 Klein 4B" || (sg.loras || []).length !== 1)
+        throw new Error("set_generation: " + JSON.stringify({ after, sg: sg.loras }));
+    let refused = null;
+    try { await run("set_generation", { doc: window.__lr, loras: [{ name: "https://civitai.com/models/bad" }] }); } catch (e) { refused = String(e && e.message || e); }
+    if (!refused || !/^loras\[0\]: Civitai has no model bad\. Nothing was changed\.$/.test(refused) || JSON.stringify(airRows()) !== JSON.stringify(after)) throw new Error("the refused set_generation: " + JSON.stringify({ refused, rows: airRows() }));
+    // the recipe's own route (bfl) shows no section, its reason naming Civitai, and its rows are the ComfyUI ones
+    host.setRecipe(host.shell.resolveRecipe(raw, "bfl"));
+    panel.renderAll(host);
+    if (!P(ed).section.hidden || !/runs through .+, which takes no LoRAs: they go to your ComfyUI, Comfy Cloud and Civitai\.$/.test(P(ed).section.dataset.reason) || JSON.stringify(host.loraRows(host.recipe).map((x) => x.name)) !== JSON.stringify([local[0].name]))
+        throw new Error("the bfl route: " + JSON.stringify({ hidden: P(ed).section.hidden, reason: P(ed).section.dataset.reason, rows: host.loraRows(host.recipe) }));
+    return { asked: asked.length, rows: after.map((x) => x.name), stored: KEY, status: said.slice(0, 60) };
+} finally {
+    host.civitaiResource = realRes;
+    panel.closePicker();
+    host.setRecipe(klein3);
 }
 """),
     ("cleanup", r"""

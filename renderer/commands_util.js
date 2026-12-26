@@ -568,7 +568,7 @@ async function lorasFromCall(r, given) {
     if (host.loraSource(r) === "civitai") {
         const out = [];
         for (const [i, row] of rows.entries()) {
-            const got = await window.scumble.providers.civitaiResource(row.name, "lora");
+            const got = await host.civitaiResource(row.name, "lora");
             if (!got || got.error) throw new Error(`loras[${i}]: ${(got && got.error) || "Civitai gave no answer"} Nothing was changed.`);
             out.push({ ...row, name: got.air, ...(got.label ? { label: got.label } : {}), ...(got.base ? { base: got.base } : {}), words: got.words || [], checked: !!got.checked });
         }

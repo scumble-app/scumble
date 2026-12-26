@@ -713,8 +713,12 @@ planning it. A new item gets its number and a few lines here; its research goes 
   (`recipes/sdxl.json` *SDXL (hosted)*: createVariant of the crop with Strength, createImage, a Checkpoint row by AIR,
   Sampler / Schedule). **C6 built 2026-12-25, unreleased, not run** (LoRA rows by AIR or civitai.com link on all
   five Civitai variants, kept under `<id>@civitai`; `providers/civitai_air.js` resolves through the public site API, no
-  key; a base model that does not fit refused before sending; the licence fee beside the estimate; no editor gate step
-  for the row yet). Next: C7.
+  key; a base model that does not fit refused before sending; the licence fee beside the estimate). **C7 built
+  2026-12-26, unreleased** (the user: "ok, mach mit entwicklung weiter"): the manual chapter *Civitai* (slug `civitai`),
+  `docs/BUGS.md` "Civitai: what its documentation left open", `host.civitaiResource` as the renderer's seam, the gate
+  step `civitai_rows_by_air_through_the_dialog` (`loras` gate), the plan's §8: the German live-test list (14 steps,
+  about 100 Buzz; the first three Klein 4B runs about 8, not the plan's 24-48, which assumed Steps 20). The plan's
+  sessions are all built; **the live run is the user's** (key, Buzz, §8), nothing run against Civitai yet.
 - Not numbered: **B3, the macOS build** (`docs/PLAN_0_1_24.md`; the user tests on their MacBook, a friend signs and
   releases, memory `scumble-macos-friend`; public since 0.1.64, Apple Silicon only). Linux is built by CI and was never
   run. Types stage 3 (`docs/PLAN_TYPES.md`). A parked idea, not a plan: a mobile companion.
