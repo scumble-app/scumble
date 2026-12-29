@@ -643,6 +643,73 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("a variant without maxPixels still goes to its max (the rule is Civitai's alone)", Math.max(fal.ew, fal.eh) === 2048, `${fal.ew} x ${fal.eh}`);
     });
 
+    await section("15. the LoRA search: Civitai's public model list, SFW only, the previews by main (C8)", async () => {
+        const AIRM = require(path.join(PROV, "civitai_air.js"));
+        const asked = [];
+        const img = (level, id) => ({ url: `https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/${id}/orig`, nsfwLevel: level, type: "image", width: 1024 });
+        const page = {
+            items: [
+                { id: 1, name: "Neon Lines", type: "LORA", nsfw: false, nsfwLevel: 1, creator: { username: "ann" }, stats: { downloadCount: 12345, thumbsUpCount: 9 },
+                    modelVersions: [{ id: 11, name: "v2", baseModel: "Flux.2 Klein 9B", trainedWords: ["neonlines"], images: [img(8, "x-rated"), img(1, "safe-one")] }] },
+                { id: 2, name: "Mature Thing", type: "LORA", nsfw: false, nsfwLevel: 29, modelVersions: [{ id: 21, baseModel: "Flux.2 Klein 9B", images: [img(1, "a")] }] },
+                { id: 3, name: "Flagged", type: "LORA", nsfw: true, nsfwLevel: 1, modelVersions: [{ id: 31, baseModel: "Flux.2 Klein 9B", images: [img(1, "b")] }] },
+                { id: 4, name: "Four B only", type: "LORA", nsfw: false, nsfwLevel: 1, modelVersions: [{ id: 41, baseModel: "Flux.2 Klein 4B", images: [img(1, "c")] }] },
+                { id: 5, name: "Newer Qwen, older Klein", type: "LORA", nsfw: false, nsfwLevel: 3, modelVersions: [{ id: 51, baseModel: "Qwen 2.1", images: [] }, { id: 52, name: "k", baseModel: "Flux.2 Klein 9B-base", images: [img(2, "pg13")] }] },
+                { id: 6, name: "A checkpoint", type: "Checkpoint", nsfw: false, nsfwLevel: 1, modelVersions: [{ id: 61, baseModel: "Flux.2 Klein 9B", images: [] }] },
+                { id: 7, name: "No safe picture", type: "LORA", nsfw: false, nsfwLevel: 1, modelVersions: [{ id: 71, baseModel: "Flux.2 Klein 9B", images: [img(4, "r"), { url: "https://evil.example/x.jpg", nsfwLevel: 1 }] }] },
+            ],
+            metadata: { nextCursor: "17344|462|2324315" },
+        };
+        const fake = async (url, init) => { asked.push({ url, init }); return { ok: true, status: 200, json: async () => page }; };
+        const got = await AIRM.searchLoras({ query: "neon", family: "klein", size: "9b", sort: "Highest Rated" }, { fetch: fake });
+        const u = new URL(asked[0].url);
+        check("the search asks civitai.com/api/v1/models with types LORA, nsfw false, the query, the sort and Klein 9B's two base names, no key",
+            u.origin + u.pathname === "https://civitai.com/api/v1/models" && u.searchParams.get("types") === "LORA" && u.searchParams.get("nsfw") === "false" && u.searchParams.get("query") === "neon"
+            && u.searchParams.get("sort") === "Highest Rated" && eq(u.searchParams.getAll("baseModels"), ["Flux.2 Klein 9B", "Flux.2 Klein 9B-base"]) && !JSON.stringify(asked[0].init || {}).match(/authorization/i), asked[0].url);
+        const ids = got.items.map((x) => x.modelId);
+        check("a model rated above PG-13, one flagged nsfw, a 4B LoRA under 9B and a checkpoint are not listed", eq(ids, [1, 5, 7]), short(ids));
+        const n = got.items[0];
+        check("a card: name, version, base, creator, downloads, words, the first SAFE preview at 320 px (the X-rated one skipped)",
+            n.name === "Neon Lines" && n.versionId === 11 && n.base === "Flux.2 Klein 9B" && n.creator === "ann" && n.downloads === 12345 && eq(n.words, ["neonlines"])
+            && n.picture === "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/safe-one/width=320", short(n));
+        check("the version that fits is taken (the newer Qwen one skipped), PG-13 counts as safe", got.items[1].versionId === 52 && /pg13\/width=320$/.test(got.items[1].picture), short(got.items[1]));
+        check("no picture when only an R one or one on another host is there", got.items[2].picture === null);
+        check("the next page's cursor is passed on", got.next === "17344|462|2324315");
+        asked.length = 0;
+        await AIRM.searchLoras({ family: "klein", size: "4b", cursor: "17344|462|2324315" }, { fetch: fake });
+        const u2 = new URL(asked[0].url);
+        check("4B asks the 4B names, no query when none, the cursor, Most Downloaded by default", eq(u2.searchParams.getAll("baseModels"), ["Flux.2 Klein 4B", "Flux.2 Klein 4B-base"]) && !u2.searchParams.has("query") && u2.searchParams.get("cursor") === "17344|462|2324315" && u2.searchParams.get("sort") === "Most Downloaded", asked[0].url);
+        asked.length = 0;
+        const bad = await AIRM.searchLoras({ family: "klein", cursor: "a&nsfw=true" }, { fetch: fake });
+        const nof = await AIRM.searchLoras({ family: "sd15" }, { fetch: fake });
+        check("a cursor that is no cursor and an unknown family are refused before a request", bad.error && nof.error && !asked.length, short([bad, nof]));
+        check("the other families' base names: Qwen, SDXL / Pony / Illustrious / NoobAI, Z-Image Turbo and Base",
+            eq(AIRM.SEARCH_BASES.qwen(), ["Qwen"]) && eq(AIRM.SEARCH_BASES.sdxl(), ["SDXL 1.0", "Pony", "Illustrious", "NoobAI"]) && eq(AIRM.SEARCH_BASES.zimage(), ["ZImageTurbo", "ZImageBase"]));
+        const e404 = await AIRM.searchLoras({ family: "klein" }, { fetch: async () => ({ ok: false, status: 503, json: async () => null }) });
+        check("an unanswered search says so", /HTTP 503/.test(e404.error || ""), short(e404));
+        // the previews
+        const pics = [];
+        const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+        const hdr = (o) => ({ get: (k) => o[k.toLowerCase()] ?? null });
+        const pf = async (url, init) => {
+            pics.push({ url, init });
+            if (url.startsWith("https://image.civitai.com/")) return { ok: false, status: 301, headers: hdr({ location: "https://blobs-b2.civitai.com/file/x.jpg" }) };
+            return { ok: true, status: 200, headers: hdr({ "content-type": "image/jpeg", "content-length": String(jpeg.length) }), arrayBuffer: async () => jpeg };
+        };
+        const ok = await AIRM.fetchPicture(n.picture, { fetch: pf });
+        check("a preview: asked with redirect manual, the CDN's 301 to blobs-*.civitai.com followed, a data URL back", ok.src === "data:image/jpeg;base64," + jpeg.toString("base64") && pics.length === 2 && pics.every((x) => x.init.redirect === "manual"), short(ok));
+        pics.length = 0;
+        const again = await AIRM.fetchPicture(n.picture, { fetch: pf });
+        check("... and kept: asked again, no request", again.src === ok.src && !pics.length);
+        const off = await AIRM.fetchPicture("https://evil.example/width=320", { fetch: pf });
+        const orig = await AIRM.fetchPicture("https://image.civitai.com/a/b/orig", { fetch: pf });
+        check("another host, or an address that is not the search's own 320 px one, is refused unasked", off.error && orig.error && !pics.length, short([off, orig]));
+        const away = await AIRM.fetchPicture("https://image.civitai.com/a/away/width=320", { fetch: async () => ({ ok: false, status: 302, headers: hdr({ location: "https://evil.example/p.jpg" }) }) });
+        const html = await AIRM.fetchPicture("https://image.civitai.com/a/html/width=320", { fetch: async () => ({ ok: true, status: 200, headers: hdr({ "content-type": "text/html" }), arrayBuffer: async () => Buffer.from("<html>") }) });
+        const huge = await AIRM.fetchPicture("https://image.civitai.com/a/huge/width=320", { fetch: async () => ({ ok: true, status: 200, headers: hdr({ "content-type": "image/png", "content-length": String(5e6) }), arrayBuffer: async () => Buffer.alloc(10) }) });
+        check("a redirect off Civitai, a page that is no picture and one above 2 MB are refused", /evil\.example/.test(away.error || "") && /no picture/.test(html.error || "") && /too large/.test(huge.error || ""), short([away, html, huge]));
+    });
+
     const failed = results.filter((x) => !x).length;
     console.log(`\n${results.length - failed} of ${results.length} checks passed`);
     console.log(failed ? "FAIL" : "PASS");

@@ -290,6 +290,21 @@ dialog.ipc-lorapop { position: absolute; inset: auto; margin: 0; z-index: 8; wid
   background: var(--sc-raised, #262626); color: var(--sc-fg, #ddd); border: 1px solid var(--sc-border, #444); border-radius: var(--sc-radius-lg, 6px);
   box-shadow: var(--sc-shadow, 0 8px 24px rgba(0, 0, 0, 0.55)); font: 12px/1.3 var(--sc-font, system-ui, sans-serif); }
 dialog.ipc-lorapop:not([open]) { display: none; }
+/* the Civitai search (item 91 C8): a wider dialog with a grid of cards */
+dialog.ipc-lorapop.ipc-airpop { width: 460px; max-height: 520px; }
+.ipc-airpop .ipc-civ-bar { display: flex; gap: 4px; }
+.ipc-airpop .ipc-civ-bar .ipc-lp-search { flex: 1; min-width: 0; }
+.ipc-airpop .ipc-civ-sort { flex: none; background: var(--sc-field, #111); color: var(--sc-fg, #ddd); border: 1px solid var(--sc-line, #333); border-radius: var(--sc-radius, 3px); font: inherit; font-size: 11px; }
+.ipc-airpop .ipc-civ-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; overflow: auto; min-height: 0; flex: 1 1 auto; }
+.ipc-airpop .ipc-civ-grid:empty { display: none; }
+.ipc-airpop .ipc-civ-card { display: flex; flex-direction: column; gap: 2px; padding: 3px; margin: 0; border: 1px solid transparent; border-radius: var(--sc-radius, 3px); background: none; color: var(--sc-fg, #ddd); font: inherit; font-size: 11px; text-align: left; cursor: pointer; min-width: 0; }
+.ipc-airpop .ipc-civ-card:hover, .ipc-airpop .ipc-civ-card:focus-visible { border-color: var(--sc-active, #4a90d9); background: var(--sc-btn-hover, #3a3a3a); outline: none; }
+.ipc-airpop .ipc-civ-pic { aspect-ratio: 3 / 4; border-radius: var(--sc-radius, 3px); background: var(--sc-field, #111); overflow: hidden; }
+.ipc-airpop .ipc-civ-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ipc-airpop .ipc-civ-nopic { background: repeating-linear-gradient(45deg, var(--sc-field, #111) 0 6px, var(--sc-line, #333) 6px 7px); }
+.ipc-airpop .ipc-civ-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-fg-strong, #eee); }
+.ipc-airpop .ipc-civ-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-muted, #888); font-size: 10px; }
+.ipc-airpop .ipc-civ-more { align-self: center; }
 dialog.ipc-lorapop:focus { outline: none; }
 .ipc-lorapop [hidden] { display: none !important; }
 .ipc-lorapop .ipc-lp-head { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 0; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sc-muted, #888); }

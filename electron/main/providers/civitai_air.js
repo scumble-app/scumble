@@ -157,4 +157,141 @@ function lorasMap(rows, { family = null, size = null, max = 5 } = {}) {
     return { map, sent };
 }
 
-module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, FAMILIES, HOSTS, SITE };
+// ---- the LoRA search (C8): Civitai's public model list, no key ----
+//   GET https://civitai.com/api/v1/models?types=LORA&nsfw=false&limit=60&baseModels=..&query=..&sort=..&cursor=..
+//   { items: [{ id, name, type, nsfw, nsfwLevel, creator: { username }, stats: { downloadCount, thumbsUpCount },
+//               modelVersions: [{ id, name, baseModel, trainedWords, images: [{ url, nsfwLevel, type, width }] }] }],
+//     metadata: { nextCursor } }
+// Read live 2026-12-29 (no key): `baseModels` repeats and filters by the versions' base model; `nsfw=false` keeps
+// pictures at nsfwLevel 1 but still lists models made for mature results (nsfwLevel a bit mask: 1 PG, 2 PG-13, 4 R,
+// 8 X, 16 XXX, 32 blocked), so Scumble filters both itself: a model whose level has a bit above PG-13 is not listed,
+// a picture above PG-13 is never asked for.
+
+/** Civitai's base model names a family's LoRAs carry (read 2026-12-29); Klein by the Model row's size. */
+const SEARCH_BASES = {
+    klein: (size) => {
+        const n = String(size || "").match(/^(\d+)b/i);
+        const sizes = n ? [n[1]] : ["9", "4"];
+        return sizes.flatMap((s) => [`Flux.2 Klein ${s}B`, `Flux.2 Klein ${s}B-base`]);
+    },
+    qwen: () => ["Qwen"],
+    sdxl: () => ["SDXL 1.0", "Pony", "Illustrious", "NoobAI"],
+    zimage: () => ["ZImageTurbo", "ZImageBase"],
+};
+const SORTS = new Set(["Most Downloaded", "Highest Rated", "Newest"]);
+const SAFE_LEVEL = 3;              // PG and PG-13: what civitai.green shows
+const safe = (level) => Number.isInteger(+level) && +level > 0 && (+level & ~SAFE_LEVEL) === 0;
+const PICTURE_HOSTS = /^(image\.civitai\.com|[a-z0-9-]+\.civitai\.com)$/i;
+const PICTURE_MAX = 2 * 1024 * 1024;
+const PICTURE_WIDTH = 320;
+
+/**
+ * One page of LoRAs for a family: `{ items: [{ modelId, versionId, name, version, base, creator, downloads, likes,
+ * words, picture }], next, bases }` or `{ error }`. `picture` is a safe preview's address at 320 px (null when the
+ * version shows none); a model or version made for another base is left out. Never throws.
+ * @param {{ query?: string, family?: string, size?: string, sort?: string, cursor?: string }} a
+ * @param {{ fetch?: Function }} [o]
+ */
+async function searchLoras(a, o = {}) {
+    const fetcher = typeof o.fetch === "function" ? o.fetch : globalThis.fetch;
+    const family = a && SEARCH_BASES[a.family] ? a.family : null;
+    if (!family) return { error: "This recipe names no LoRA family, so there is nothing to search for." };
+    const bases = SEARCH_BASES[family](a.size);
+    const q = String((a && a.query) || "").trim().slice(0, 120);
+    const sort = SORTS.has(a && a.sort) ? a.sort : "Most Downloaded";
+    const cursor = a && a.cursor != null ? String(a.cursor) : "";
+    if (cursor && !/^[\w|.:-]{1,80}$/.test(cursor)) return { error: "That page of results cannot be asked for." };
+    const u = new URL(`${SITE}/models`);
+    u.searchParams.set("types", "LORA");
+    u.searchParams.set("nsfw", "false");
+    // 60 a page: the SFW filter leaves about one in five of what Civitai lists (seen live 2026-12-29)
+    u.searchParams.set("limit", "60");
+    u.searchParams.set("sort", sort);
+    if (q) u.searchParams.set("query", q);
+    for (const b of bases) u.searchParams.append("baseModels", b);
+    if (cursor) u.searchParams.set("cursor", cursor);
+    let got;
+    try { got = await getJson(u.href, fetcher); } catch (err) { return { error: `Civitai's site API did not answer (${String((err && err.message) || err).slice(0, 120)}).` }; }
+    if (!got.json) return { error: `Civitai's site API did not answer the search (HTTP ${got.status}).` };
+    const fam = FAMILIES[family];
+    const want = String(a.size || "").match(/^(\d+)b/i);
+    const fits = (b) => fam.test(b) && (family !== "klein" || !want || !/(\d+)\s*b\b/i.test(b) || b.match(/(\d+)\s*b\b/i)[1] === want[1]);
+    const items = [];
+    for (const m of Array.isArray(got.json.items) ? got.json.items : []) {
+        if (!m || m.nsfw === true || !safe(m.nsfwLevel)) continue;
+        if (!TYPES.lora.has(String(m.type || "").toLowerCase())) continue;
+        const v = (Array.isArray(m.modelVersions) ? m.modelVersions : []).find((x) => x && x.id && typeof x.baseModel === "string" && fits(x.baseModel));
+        if (!v) continue;
+        const pic = (Array.isArray(v.images) ? v.images : []).find((i) => i && i.type !== "video" && safe(i.nsfwLevel) && pictureUrl(i.url));
+        items.push({
+            modelId: m.id, versionId: v.id,
+            name: String(m.name || "").slice(0, 120), version: String(v.name || "").slice(0, 80), base: v.baseModel.slice(0, 80),
+            creator: m.creator && typeof m.creator.username === "string" ? m.creator.username.slice(0, 60) : null,
+            downloads: m.stats && Number.isFinite(+m.stats.downloadCount) ? +m.stats.downloadCount : null,
+            likes: m.stats && Number.isFinite(+m.stats.thumbsUpCount) ? +m.stats.thumbsUpCount : null,
+            words: (Array.isArray(v.trainedWords) ? v.trainedWords : []).filter((w) => typeof w === "string" && w.trim()).map((w) => w.trim().slice(0, 60)).slice(0, 6),
+            picture: pic ? pictureUrl(pic.url) : null,
+        });
+    }
+    const next = got.json.metadata && got.json.metadata.nextCursor != null ? String(got.json.metadata.nextCursor) : null;
+    return { items, next: next && /^[\w|.:-]{1,80}$/.test(next) ? next : null, bases };
+}
+
+/** A preview's address at the search's width, or null for anything not on Civitai's picture hosts. */
+function pictureUrl(raw) {
+    let u;
+    try { u = new URL(String(raw || "")); } catch (_) { return null; }
+    if (u.protocol !== "https:" || !PICTURE_HOSTS.test(u.hostname)) return null;
+    // the CDN's size step: the last path part ("orig", "width=1024", a file name) becomes width=320
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return null;
+    const i = parts.findIndex((p) => /^(orig|width=\d+|original=true)/.test(p));
+    if (i >= 0) parts.splice(i, parts.length - i, `width=${PICTURE_WIDTH}`);
+    else parts.push(`width=${PICTURE_WIDTH}`);
+    return `https://${u.hostname}/${parts.join("/")}`;
+}
+
+const pictureCache = new Map();
+
+/**
+ * A preview fetched by main (the window never asks Civitai itself): `{ src }` a data URL, or `{ error }`. Only Civitai's
+ * picture hosts are asked, redirects included (the CDN answers 301 to blobs-*.civitai.com); an image type and at most
+ * 2 MB. The last 200 are kept.
+ */
+async function fetchPicture(url, o = {}) {
+    const fetcher = typeof o.fetch === "function" ? o.fetch : globalThis.fetch;
+    let at = pictureUrl(url);
+    if (!at || at !== String(url)) return { error: "Only Civitai's preview pictures are fetched." };
+    if (pictureCache.has(at)) return { src: pictureCache.get(at) };
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), TIMEOUT_MS);
+    try {
+        for (let hop = 0; hop < 4; hop++) {
+            const r = await fetcher(at, { redirect: "manual", signal: ac.signal, headers: { Accept: "image/*" } });
+            if (r.status >= 300 && r.status < 400) {
+                const loc = r.headers && r.headers.get ? r.headers.get("location") : null;
+                let n;
+                try { n = new URL(loc, at); } catch (_) { return { error: "Civitai sent the picture elsewhere." }; }
+                if (n.protocol !== "https:" || !PICTURE_HOSTS.test(n.hostname)) return { error: `Civitai sent the picture to ${n.hostname}, which is not asked.` };
+                at = n.href;
+                continue;
+            }
+            if (!r.ok) return { error: `The preview did not come (HTTP ${r.status}).` };
+            const type = String((r.headers && r.headers.get && r.headers.get("content-type")) || "").split(";")[0].trim().toLowerCase();
+            if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) return { error: "The preview is no picture." };
+            const len = +((r.headers && r.headers.get && r.headers.get("content-length")) || 0);
+            if (len > PICTURE_MAX) return { error: "The preview is too large." };
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > PICTURE_MAX) return { error: "The preview is too large." };
+            const src = `data:${type};base64,${buf.toString("base64")}`;
+            pictureCache.set(String(url), src);
+            while (pictureCache.size > 200) pictureCache.delete(pictureCache.keys().next().value);
+            return { src };
+        }
+        return { error: "The preview was sent on too often." };
+    } catch (err) {
+        return { error: `The preview did not come (${String((err && err.message) || err).slice(0, 80)}).` };
+    } finally { clearTimeout(t); }
+}
+
+module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, searchLoras, fetchPicture, pictureUrl, SEARCH_BASES, FAMILIES, HOSTS, SITE };

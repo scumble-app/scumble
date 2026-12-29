@@ -391,37 +391,55 @@ export function openPicker(host, ed, index) {
 }
 
 /**
- * The AIR dialog of a Civitai row: a field for an AIR or a civitai.com link, Enter (or Use) resolves it in main
- * (provider:civitaiResource: the public site API, no key) and stores the AIR with the model's name, base model and
- * trigger words; a refusal stays in the dialog's line. Escape or a press outside closes it.
+ * The Civitai dialog of a row (item 91 C6, the search C8): one field that searches Civitai's LoRAs for the recipe's base
+ * model (main asks the public site API, no key; SFW only, main's filter) or takes an AIR or a civitai.com link. The
+ * results are a grid of cards with a safe preview (fetched by main), the name, the base model and the downloads; a click
+ * on a card, or Enter on a link, resolves it in main (provider:civitaiResource) and stores the AIR with the model's name,
+ * base model and trigger words; a refusal stays in the dialog's line. More asks the next page. Escape or a press
+ * outside closes it.
  */
 export function openAirPicker(host, ed, index) {
     const p = ed._loraPanel;
     const r = host.recipe;
     const rows = host.loraRows(r);
     const anchor = p.list.querySelector(`.ipc-lora-row[data-index="${index}"] .ipc-lora-name`) || p.add;
+    const family = (r.options && r.options.lora_family) || null;
+    let size = null;
+    try { size = (host.providerParams(ed) || {}).modelVersion || null; } catch (_) { /* no rows */ }
     const dlg = mk("dialog", "ipc-lorapop ipc-airpop");
-    dlg.setAttribute("aria-label", "A LoRA by its AIR or link");
+    dlg.setAttribute("aria-label", "A LoRA on Civitai");
     dlg.dataset.source = "civitai";
     const head = mk("div", "ipc-lp-head");
-    head.append(mk("span", "ipc-lp-title", "LoRA on Civitai"));
+    const total = mk("span", "ipc-lp-total");
+    head.append(mk("span", "ipc-lp-title", "LoRA on Civitai"), total);
+    const bar = mk("div", "ipc-civ-bar");
     const search = mk("input", "ipc-lp-search");
     search.type = "text";
-    search.placeholder = "urn:air:… or https://civitai.com/models/…";
+    search.placeholder = family ? "Search Civitai, or paste an AIR or civitai.com link" : "urn:air:\u2026 or https://civitai.com/models/\u2026";
     search.spellcheck = false;
     search.value = rows[index].name || "";
-    search.setAttribute("aria-label", "The LoRA's AIR or civitai.com link");
-    const note = mk("div", "ipc-lp-note", "The AIR is on the model's page at civitai.com; its page link works too.");
+    search.setAttribute("aria-label", "Search Civitai's LoRAs, or the LoRA's AIR or civitai.com link");
+    const sort = mk("select", "ipc-civ-sort");
+    sort.setAttribute("aria-label", "Sort the results");
+    for (const [v, t] of [["Most Downloaded", "Most downloaded"], ["Highest Rated", "Highest rated"], ["Newest", "Newest"]]) { const o = mk("option", "", t); o.value = v; sort.append(o); }
+    sort.hidden = !family;
+    bar.append(search, sort);
+    const grid = mk("div", "ipc-civ-grid");
+    grid.setAttribute("role", "listbox");
+    const more = mk("button", "ipc-ib ipc-small ipc-civ-more", "More");
+    more.type = "button";
+    more.hidden = true;
+    const note = mk("div", "ipc-lp-note", family ? "Safe-for-work LoRAs for this recipe's model, from civitai.com. A link or an AIR from the model's page works too." : "The AIR is on the model's page at civitai.com; its page link works too.");
     const use = mk("button", "ipc-ib ipc-small ipc-air-use", "Use");
     use.type = "button";
-    const foot = mk("div", "ipc-lp-foot", "\u23ce Use \u00b7 Esc Close");
-    dlg.append(head, search, note, use, foot);
+    const foot = mk("div", "ipc-lp-foot", "\u23ce Search or use a link \u00b7 Esc Close");
+    dlg.append(head, bar, grid, more, note, use, foot);
     for (const type of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"]) dlg.addEventListener(type, (e) => e.stopPropagation());
-    const pk = { host, ed, index, recipeId: r.id, el: dlg, search, list: null, note, total: null, anchor, cloud: false, air: true, names: [], items: [], cursor: -1, outside: null, busy: false };
+    const pk = { host, ed, index, recipeId: r.id, el: dlg, search, list: null, grid, note, total, anchor, cloud: false, air: true, names: [], items: [], cursor: -1, outside: null, busy: false, family, size, next: null, asked: 0, query: null };
     pk.outside = (e) => { if (!dlg.isConnected) { closePicker(); return; } if (!dlg.contains(e.target) && e.target !== anchor && !(anchor.contains && anchor.contains(e.target))) closePicker(); };
-    const go = async () => {
+    const isRef = (t) => /^(urn:|air:|https?:\/\/|(www\.)?civitai\.(com|green)\/)/i.test(t);
+    const useText = async (text) => {
         if (pk.busy) return;
-        const text = search.value.trim();
         if (!text) { note.textContent = "Type an AIR or paste a civitai.com link."; return; }
         pk.busy = true;
         use.disabled = true;
@@ -441,14 +459,80 @@ export function openAirPicker(host, ed, index) {
         });
         if (got.note) { try { ed.setStatus(got.note, "warn"); } catch (_) { /* no status line */ } }
     };
-    use.addEventListener("click", (e) => { e.preventDefault(); go(); });
+    pk.useText = useText;
+    const card = (it) => {
+        const b = mk("button", "ipc-civ-card");
+        b.type = "button";
+        b.setAttribute("role", "option");
+        b.dataset.model = String(it.modelId);
+        b.dataset.version = String(it.versionId);
+        b.title = [it.name, it.version, it.creator ? "by " + it.creator : "", it.words.length ? "Trigger: " + it.words.join(", ") : ""].filter(Boolean).join("\n");
+        const pic = mk("div", "ipc-civ-pic");
+        if (!it.picture) pic.classList.add("ipc-civ-nopic");
+        const name = mk("span", "ipc-civ-name", it.name || "(no name)");
+        const meta = mk("span", "ipc-civ-meta", [it.base, it.downloads != null ? `\u2193 ${it.downloads >= 1000 ? Math.round(it.downloads / 100) / 10 + "k" : it.downloads}` : ""].filter(Boolean).join(" \u00b7 "));
+        b.append(pic, name, meta);
+        b.addEventListener("click", (e) => { e.preventDefault(); useText(`https://civitai.com/models/${it.modelId}?modelVersionId=${it.versionId}`); });
+        return { el: b, pic, it };
+    };
+    // the previews, four at a time, through main; a page asked again drops the rest
+    const loadPictures = async (cards, asked) => {
+        const queue = cards.filter((c) => c.it.picture);
+        const worker = async () => {
+            while (queue.length && picker === pk && pk.asked === asked) {
+                const c = queue.shift();
+                const got = await host.civitaiPicture(c.it.picture);
+                if (picker !== pk || pk.asked !== asked) return;
+                if (got && got.src) { const img = mk("img", ""); img.alt = ""; img.src = got.src; c.pic.replaceChildren(img); }
+                else c.pic.classList.add("ipc-civ-nopic");
+            }
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+    };
+    const runSearch = async (append) => {
+        if (!family) return;
+        const q = search.value.trim();
+        if (isRef(q)) return;
+        const asked = ++pk.asked;
+        if (!append) { pk.items = []; pk.next = null; grid.replaceChildren(); }
+        more.hidden = true;
+        note.textContent = "Searching Civitai \u2026";
+        const got = await host.civitaiSearch({ query: q, family, size, sort: sort.value, cursor: append ? pk.next : null });
+        if (picker !== pk || pk.asked !== asked) return;
+        if (!got || got.error) { note.textContent = (got && got.error) || "Civitai gave no answer."; return; }
+        pk.query = q;
+        pk.next = got.next || null;
+        const cards = got.items.map(card);
+        pk.items.push(...got.items);
+        grid.append(...cards.map((c) => c.el));
+        more.hidden = !pk.next;
+        total.textContent = pk.items.length ? `${pk.items.length}${pk.next ? "+" : ""}` : "";
+        note.textContent = pk.items.length ? "A click uses the LoRA. Safe-for-work results only." : q ? `No safe-for-work LoRA for this model matches "${q.slice(0, 60)}".` : "Civitai lists no safe-for-work LoRA for this model.";
+        loadPictures(cards, asked);
+    };
+    pk.runSearch = runSearch;
+    let timer = null;
+    search.addEventListener("input", () => {
+        clearTimeout(timer);
+        const t = search.value.trim();
+        if (isRef(t)) { note.textContent = "\u23ce or Use takes this link or AIR."; return; }
+        timer = setTimeout(() => runSearch(false), 400);
+    });
+    sort.addEventListener("change", () => runSearch(false));
+    more.addEventListener("click", (e) => { e.preventDefault(); runSearch(true); });
+    use.addEventListener("click", (e) => { e.preventDefault(); const t = search.value.trim(); if (family && t && !isRef(t)) runSearch(false); else useText(t); });
     dlg.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") { e.preventDefault(); go(); }
+        if (e.key === "Enter" && e.target === search) {
+            e.preventDefault();
+            clearTimeout(timer);
+            const t = search.value.trim();
+            if (family && !isRef(t)) runSearch(false); else useText(t);
+        }
         else if (e.key === "Escape") { e.preventDefault(); closePicker(); try { anchor.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
     });
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); closePicker(); });
-    dlg.addEventListener("close", () => { if (picker === pk) closePicker(); });
+    dlg.addEventListener("close", () => { if (picker === pk) clearTimeout(timer); if (picker === pk) closePicker(); });
     ed.root.appendChild(dlg);
     picker = pk;
     dlg.show();
@@ -457,6 +541,8 @@ export function openAirPicker(host, ed, index) {
     const focus = () => { if (picker === pk) { try { search.focus({ preventScroll: true }); search.select(); } catch (_) { /* gone */ } } };
     focus();
     setTimeout(focus, 0);
+    // a row that names nothing yet opens on the most downloaded LoRAs for the model
+    if (family && !search.value.trim()) runSearch(false);
     return pk;
 }
 

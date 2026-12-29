@@ -254,6 +254,18 @@ export const HostPresetsPart = {
      * API, no key): `{ air, label, base, type, words, checked, note? }` or `{ error }`, never a throw. The LoRAs
      * section's dialog and set_generation ask here; the `loras` gate stands in.
      */
+    /** One page of Civitai's LoRA search for a family (item 91 C8; main asks the public site API): `{ items, next }` or `{ error }`. */
+    async civitaiSearch(a) {
+        try {
+            return (await window.scumble.providers.civitaiSearch(a)) || { error: "Civitai gave no answer." };
+        } catch (err) { return { error: String((err && err.message) || err) }; }
+    },
+    /** A safe preview of the search, fetched by main: `{ src }` (a data URL) or `{ error }`. */
+    async civitaiPicture(url) {
+        try {
+            return (await window.scumble.providers.civitaiPicture(url)) || { error: "no picture" };
+        } catch (err) { return { error: String((err && err.message) || err) }; }
+    },
     async civitaiResource(text, want) {
         try {
             return (await window.scumble.providers.civitaiResource(text, want)) || { error: "Civitai gave no answer." };

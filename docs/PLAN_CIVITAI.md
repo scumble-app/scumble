@@ -257,6 +257,19 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
   - One look in the app against the mock.
   - The user's live-run list: exact German steps and the expected Buzz per run, about 24 to 48 Buzz for the first
     three runs on Klein 4B.
+- **C8 The LoRA search** (the user, 2026-12-29, after the first live runs: "ne browser artige search für die loras
+  wäre nice", then "ja baue das").
+  - The Civitai dialog's field searches Civitai's LoRAs for the recipe's base model: a grid of cards (a preview, the
+    name, the base model, the downloads), a sort (most downloaded, highest rated, newest), More for the next page; a
+    click makes the row as a pasted link does. An AIR or a civitai.com link in the field still works.
+  - Main asks Civitai's public model list (`/api/v1/models?types=LORA&nsfw=false&baseModels=..`), no key; the
+    family's base names come from the recipe (`options.lora_family`), Klein's size from the Model row.
+  - SFW only, filtered by Scumble itself: `nsfw=false` still lists models made for mature results (read live
+    2026-12-29), so a model whose `nsfwLevel` has a bit above PG-13 is not listed and a preview above PG-13 is never
+    asked for. The previews are fetched by main (Civitai's picture hosts only, at 320 px, 2 MB at most) and handed to
+    the window as data URLs.
+  - Tests: the search's request and filter and the picture fetch in plain Node against stand-ins; one gate step
+    against a stub of the search, tiles backend.
 
 Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
 (billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
@@ -517,6 +530,38 @@ What differs from the plan:
   20, CFG 5). The variant ships Steps 4 and CFG 1 (C1), so by the docs' formula the first three runs cost about 8 Buzz;
   the whole list of §8 comes to about 100.
 - The look in the app was one screenshot of the section and the dialog against the stand-in (no key, no network).
+
+**The first live runs 2026-12-29** (the user's key, typed in by the user in the test profile `dist/live-keys`; four
+paid runs, 175 Buzz, all FLUX.2 [klein] 9B):
+- What worked as built: the key row, "about N Buzz" from the whatif, the charge line ("Civitai charged N Buzz"), a new
+  picture and an edit back as a layer, the empty-prompt refusal before anything is sent.
+- The whatif's shape (§6): `cost.base`, `cost.factors`, `cost.fixed.format` (2 for PNG), `cost.tips`, `cost.total`,
+  `transactions.list` with `accountType`. The quote is written to the log since (`civitai.js`, no key, no pictures).
+- The prices are not the docs': 9B new 1024 x 1024 = 10, edit at 1 MP = 31, edit at 2048 x 2048 = 74 (the docs'
+  formula gave about 1.2 and 4); an edit costs about three times a new picture of its size.
+- Found and fixed (`b6c63cbe`): Highres fix *max* sent every Civitai edit at 2048 a side, whatever the selection
+  (a small crop cost 60 Buzz). `limits.maxPixels` (stitch.js `planCrop`) caps *max* at 1 MP on Klein's and Qwen
+  2511's Civitai variants; *x2* / *x4* still go to 2048. `civitai_test.js` section 14.
+- §8's Buzz figures are low by the same factor; the list goes on from step 4 with the real prices in view.
+
+**C8 built 2026-12-29** (the user: "ja baue das"; looked at once in a scratch profile against the live site API, no key: Klein 9B LoRAs with their previews; 5 of 24 survived the SFW filter on the first page, so a page asks 60):
+- `civitai_air.js` `searchLoras` (`/api/v1/models?types=LORA&nsfw=false&limit=60&baseModels=..&query=..&sort=..&cursor=..`,
+  no key) and `fetchPicture`; `SEARCH_BASES` per family, read live 2026-12-29: Klein `Flux.2 Klein 9B` / `4B` and
+  their `-base`, `Qwen`, `SDXL 1.0` / `Pony` / `Illustrious` / `NoobAI`, `ZImageTurbo` / `ZImageBase`. The filter:
+  `nsfw: true`, a model `nsfwLevel` with a bit above 3 (PG-13), a version of another base (Klein by the Model row's
+  size), a type other than LoRA are dropped; the first preview at level 1 or 2 on Civitai's picture hosts is taken,
+  as `width=320`. `fetchPicture` follows the CDN's 301 to `blobs-*.civitai.com` by hand (`redirect: "manual"`), only
+  on `*.civitai.com`, an image type, 2 MB at most, the last 200 kept; the window gets a data URL.
+- IPC `provider:civitaiSearch`, `provider:civitaiPicture`; preload `providers.civitaiSearch` / `civitaiPicture`;
+  `host.civitaiSearch` / `host.civitaiPicture` as the renderer's seam.
+- `lora_panel.js` `openAirPicker`: one field that searches (after 400 ms, or Enter) or takes a link or an AIR (Enter,
+  Use); a sort; the grid of cards (`.ipc-civ-card`: preview, name, base · downloads, the trigger words in the title);
+  More; the previews four at a time; a card's click resolves `https://civitai.com/models/{id}?modelVersionId={v}`
+  through `civitaiResource` and stores the row as a link does. An empty row opens on the most downloaded.
+- Tests: `civitai_test.js` section 15 (the request, the SFW filter, the version pick, the cursor check, the picture
+  fetch, its redirect and refusals; three mutations caught); `loras_test.py` `civitai_search_grid_through_the_dialog`
+  (cards, previews, More, a typed and an empty search, a link not searched, the sort, a card's row), and the C6 step
+  stubs the search now (an empty row searches on open).
 
 ## 8. The first live run (for the user; German, as the user reads it)
 

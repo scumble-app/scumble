@@ -939,10 +939,13 @@ const ed = ednow(window.__lr);
 host.shell.activate(ed);
 const raw = host.shell.recipes().find((x) => x.id === "flux2_klein");
 if (!raw) throw new Error("flux2_klein is not listed");
-const realRes = host.civitaiResource;
-const asked = [];
+const realRes = host.civitaiResource, realSearch = host.civitaiSearch, realPic = host.civitaiPicture;
+const asked = [], searched = [];
 let answer = null;
 host.civitaiResource = async (text, want) => { asked.push([text, want]); await wait(20); return typeof answer === "function" ? answer(text) : answer; };
+// the search (C8) answers nothing here: the dialog opens on an empty row with a search, which must not go online
+host.civitaiSearch = async (a) => { searched.push(a); return { items: [], next: null }; };
+host.civitaiPicture = async () => ({ error: "none" });
 const KEY = "flux2_klein@civitai";
 const airRows = () => JSON.parse(JSON.stringify((host.loras || {})[KEY] || []));
 const local = [{ name: "klein\\local_style.safetensors", strength: 1, on: true }];
@@ -965,8 +968,9 @@ try {
     if (document.activeElement !== st.search) throw new Error("the field has no focus: " + (document.activeElement && document.activeElement.className));
     if (!/^Add by AIR or link$/.test(nameBtn(ed, 0).textContent)) throw new Error("the empty row: " + nameBtn(ed, 0).textContent);
     const note = () => st.el.querySelector(".ipc-lp-note").textContent;
+    // an empty Enter searches (C8: the most downloaded for the model), it resolves nothing
     key(st.search, "Enter");
-    if (note() !== "Type an AIR or paste a civitai.com link." || asked.length) throw new Error("an empty Enter: " + JSON.stringify({ note: note(), asked }));
+    if (!(await until(() => note() === "Civitai lists no safe-for-work LoRA for this model.")) || asked.length || !searched.length || searched[searched.length - 1].family !== "klein") throw new Error("an empty Enter: " + JSON.stringify({ note: note(), asked, searched }));
     // a link the site API refuses: the words stay in the dialog, the row stays empty
     answer = { error: "Civitai has no model 999999." };
     typeIn(st.search, "https://civitai.com/models/999999");
@@ -1048,7 +1052,92 @@ try {
     return { asked: asked.length, rows: after.map((x) => x.name), stored: KEY, status: said.slice(0, 60) };
 } finally {
     host.civitaiResource = realRes;
+    host.civitaiSearch = realSearch;
+    host.civitaiPicture = realPic;
     panel.closePicker();
+    host.setRecipe(klein3);
+}
+"""),
+    ("civitai_search_grid_through_the_dialog", r"""
+// item 91 C8: the Civitai dialog searches Civitai's LoRAs for the recipe's base model (main's provider:civitaiSearch,
+// stood in for here), shows a grid of cards with previews (provider:civitaiPicture, stood in for), a click resolves the
+// card's version link (provider:civitaiResource, stood in for) and makes the row as a link does; More asks the next page;
+// a link typed in the field searches nothing. Nothing leaves the machine.
+const ed = ednow(window.__lr);
+host.shell.activate(ed);
+const raw = host.shell.recipes().find((x) => x.id === "flux2_klein");
+const realRes = host.civitaiResource, realSearch = host.civitaiSearch, realPic = host.civitaiPicture;
+const searched = [], pics = [], asked = [];
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const item = (i, pic) => ({ modelId: 100 + i, versionId: 200 + i, name: "Style " + i, version: "v1", base: "Flux.2 Klein 4B", creator: "ann", downloads: 1500 * i, likes: 3, words: ["style" + i], picture: pic ? "https://image.civitai.com/x/p" + i + "/width=320" : null });
+host.civitaiSearch = async (a) => {
+    searched.push(a);
+    await wait(10);
+    if (a.cursor === "page2") return { items: [item(4, true)], next: null };
+    if (a.query === "nothing") return { items: [], next: null };
+    return { items: [item(1, true), item(2, false), item(3, true)], next: "page2" };
+};
+host.civitaiPicture = async (url) => { pics.push(url); return { src: PIXEL }; };
+host.civitaiResource = async (text, want) => { asked.push([text, want]); await wait(10); return { air: "urn:air:flux2:lora:civitai:101@201", label: "Style 1 \u00b7 v1", base: "Flux.2 Klein 4B", type: "LORA", words: ["style1"], checked: true }; };
+const KEY = "flux2_klein@civitai";
+const keep = JSON.parse(JSON.stringify(host.loras || {}));
+try {
+    host.setRecipe(host.shell.resolveRecipe(raw, "civitai"));
+    host.loras = { ...keep, [KEY]: [] };
+    await run("set_settings", { doc: window.__lr, values: { Model: "4b" } });
+    panel.renderAll(host);
+    const p = P(ed);
+    p.section.open = true;
+    p.add.click();
+    const st = panel.openPickerState();
+    if (!st || st.el.dataset.source !== "civitai") throw new Error("no Civitai dialog");
+    const grid = st.el.querySelector(".ipc-civ-grid"), more = st.el.querySelector(".ipc-civ-more"), note = () => st.el.querySelector(".ipc-lp-note").textContent;
+    // an empty row opens on the most downloaded LoRAs for the model, Klein at the Model row's size
+    if (!(await until(() => grid.children.length === 3))) throw new Error("the first page: " + JSON.stringify({ cards: grid.children.length, note: note(), searched }));
+    const a0 = searched[0];
+    if (a0.family !== "klein" || a0.query !== "" || a0.cursor !== null || a0.sort !== "Most Downloaded") throw new Error("the first search: " + JSON.stringify(a0));
+    const sizeSent = a0.size;
+    if (sizeSent !== "4b") throw new Error("Klein's size from the Model row: " + JSON.stringify(sizeSent));
+    const cards = Array.from(grid.querySelectorAll(".ipc-civ-card"));
+    if (cards[0].querySelector(".ipc-civ-name").textContent !== "Style 1" || cards[0].querySelector(".ipc-civ-meta").textContent !== "Flux.2 Klein 4B \u00b7 \u2193 1.5k" || cards[0].dataset.version !== "201" || !/Trigger: style1/.test(cards[0].title))
+        throw new Error("a card: " + JSON.stringify({ name: cards[0].querySelector(".ipc-civ-name").textContent, meta: cards[0].querySelector(".ipc-civ-meta").textContent, title: cards[0].title }));
+    // the previews through the stand-in for main, none asked for a card without one
+    if (!(await until(() => cards[0].querySelector("img") && cards[2].querySelector("img")))) throw new Error("the previews: " + JSON.stringify(pics));
+    if (pics.length !== 2 || pics.some((u) => /p2\//.test(u)) || !cards[1].querySelector(".ipc-civ-nopic") || cards[1].querySelector("img") || cards[0].querySelector("img").src !== PIXEL)
+        throw new Error("which previews: " + JSON.stringify({ pics, nopic: !!cards[1].querySelector(".ipc-civ-nopic") }));
+    if (more.hidden || st.el.querySelector(".ipc-lp-total").textContent !== "3+") throw new Error("More and the count: " + JSON.stringify({ more: more.hidden, total: st.el.querySelector(".ipc-lp-total").textContent }));
+    // More appends the next page
+    more.click();
+    if (!(await until(() => grid.children.length === 4))) throw new Error("More: " + grid.children.length);
+    if (searched[searched.length - 1].cursor !== "page2" || !more.hidden || st.el.querySelector(".ipc-lp-total").textContent !== "4") throw new Error("after More: " + JSON.stringify({ last: searched[searched.length - 1], more: more.hidden }));
+    // typing searches after a pause; a query with nothing says so
+    typeIn(st.search, "nothing");
+    if (!(await until(() => grid.children.length === 0 && /No safe-for-work LoRA for this model matches "nothing"/.test(note()), 3000))) throw new Error("the empty search: " + JSON.stringify({ cards: grid.children.length, note: note() }));
+    if (searched[searched.length - 1].query !== "nothing") throw new Error("the typed query: " + JSON.stringify(searched[searched.length - 1]));
+    // a link typed in the field searches nothing
+    const n = searched.length;
+    typeIn(st.search, "https://civitai.com/models/5");
+    await wait(600);
+    if (searched.length !== n || !/takes this link or AIR/.test(note())) throw new Error("a link searched: " + JSON.stringify({ searched: searched.slice(n), note: note() }));
+    // the sort asks again
+    const sortEl = st.el.querySelector(".ipc-civ-sort");
+    typeIn(st.search, "");
+    sortEl.value = "Highest Rated";
+    sortEl.dispatchEvent(new Event("change"));
+    if (!(await until(() => grid.children.length === 3 && searched[searched.length - 1].sort === "Highest Rated"))) throw new Error("the sort: " + JSON.stringify(searched[searched.length - 1]));
+    // a click on a card resolves its version link and makes the row
+    grid.querySelector(".ipc-civ-card").click();
+    if (!(await until(() => !panel.openPickerState()))) throw new Error("the click left the dialog open: " + note());
+    const row = ((host.loras || {})[KEY] || [])[0] || {};
+    if (JSON.stringify(asked) !== JSON.stringify([["https://civitai.com/models/101?modelVersionId=201", "lora"]]) || row.name !== "urn:air:flux2:lora:civitai:101@201" || row.base !== "Flux.2 Klein 4B" || row.label !== "Style 1 \u00b7 v1" || JSON.stringify(row.words) !== '["style1"]' || row.checked !== true)
+        throw new Error("the row from a card: " + JSON.stringify({ asked, row }));
+    return { searched: searched.length, pics: pics.length, size: sizeSent, row: row.name };
+} finally {
+    host.civitaiResource = realRes;
+    host.civitaiSearch = realSearch;
+    host.civitaiPicture = realPic;
+    panel.closePicker();
+    host.loras = keep;
     host.setRecipe(klein3);
 }
 """),

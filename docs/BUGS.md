@@ -122,15 +122,19 @@ folder; the new code keeps a whole `.part` that checks, so the next Download fin
 
 ## Open
 
-### Civitai: what its documentation left open (built 2026-12-25, item 91; read, never run)
+### Civitai: what its documentation left open (built 2026-12-25, item 91; first live runs 2026-12-29)
 
 The Civitai provider (`electron/main/providers/civitai.js`, `civitai_air.js`, `docs/PLAN_CIVITAI.md`) was written from
 Civitai's developer pages and its OpenAPI file and tested against a mock. These are guesses in the code until the
 first live run (`docs/PLAN_CIVITAI.md` §8 has the steps) or Civitai's support answers them:
 
-- **The whatif's answer.** The gate reads `cost.total` and `transactions.insufficientBuzz`. If a real answer fills
-  other fields, every run asks (no cost named) or a run short of Buzz is only refused by the submit's 402. Seen in the
-  bar: "about N Buzz" missing.
+- **Settled 2026-12-29 (the user's key, FLUX.2 [klein] 9B, four paid runs, 175 Buzz):** the whatif answers
+  `cost: { base, factors: { base, quantity }, fixed: { format: 2 }, tips: { civitai, creators }, total }` and
+  `transactions: { insufficientBuzz, list: [{ type: "debit", amount, accountType: "blue" }] }`, so "about N Buzz"
+  and the charge line work as built. The docs' price formulas do not hold: 9B new 1024 x 1024 = 8 + 2, edit at
+  1024 x 1024 with one picture = 29 + 2, edit at 2048 x 2048 = 72 + 2 (the docs' formula gave about 1.2 and 4).
+  Highres fix max sent every edit at 2048 a side; fixed the same day (`limits.maxPixels`, 1 MP on max). Still open
+  from the list: 4B's prices, LoRAs on 9B, Qwen, Z-Image, SDXL, Cancel, the recovery.
 - **Pictures inline.** The crop and the references go as data URLs; the size limit of an inline picture is not
   documented (8 MB per picture is Scumble's own cap, larger opaque ones go as JPEG). The blob upload is not used: its
   request body is not in the OpenAPI file, so moderation answers only at the run, not before it.
