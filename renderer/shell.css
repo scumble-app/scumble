@@ -305,6 +305,8 @@ dialog.ipc-lorapop.ipc-airpop { width: 460px; max-height: 520px; }
 .ipc-airpop .ipc-civ-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-fg-strong, #eee); }
 .ipc-airpop .ipc-civ-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-muted, #888); font-size: 10px; }
 .ipc-airpop .ipc-civ-more { align-self: center; }
+.ipc-airpop .ipc-civ-nsfw { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--sc-muted, #888); cursor: pointer; }
+.ipc-airpop[data-mature="1"] .ipc-civ-nsfw { color: var(--sc-warn, #e0a040); }
 dialog.ipc-lorapop:focus { outline: none; }
 .ipc-lorapop [hidden] { display: none !important; }
 .ipc-lorapop .ipc-lp-head { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 0; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sc-muted, #888); }

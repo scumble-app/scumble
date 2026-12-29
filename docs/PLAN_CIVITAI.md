@@ -270,6 +270,18 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
     the window as data URLs.
   - Tests: the search's request and filter and the picture fetch in plain Node against stand-ins; one gate step
     against a stub of the search, tiles backend.
+  - **The NSFW switch** (the user, 2026-12-29: "civitai red und nsfw kann über switch aktiviert werden bei den
+    loras"). Decided: SFW stays the default; a switch *NSFW (civitai.red)* in the Civitai dialog of the LoRAs section
+    is an explicit opt-in, off in every new profile (`settings.civitai.mature: false`), kept in the settings, asked
+    once with the app's own question each time it is turned on; on, main's search asks `civitai.red/api/v1/models`
+    with `nsfw=true` and lists every rating but "blocked" (32), and the previews of those ratings are loaded, still
+    through main. Main reads the switch from its own settings, never from the window's request. Turning it off asks
+    nothing.
+  - **Open (the user's word):** (a) whether the switch should also set `allowMatureContent` on the run itself (today
+    every run sends `false` with `upgradeMode: "manual"`, so a mature result is withheld and charged; on would also
+    pay in yellow Buzz); (b) the Microsoft Store listing's age rating, now that the app can show mature previews
+    behind an opt-in: Partner Center's questionnaire may need a new look before a Store update ships it; not decided
+    here.
 
 Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
 (billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
@@ -562,6 +574,14 @@ paid runs, 175 Buzz, all FLUX.2 [klein] 9B):
   fetch, its redirect and refusals; three mutations caught); `loras_test.py` `civitai_search_grid_through_the_dialog`
   (cards, previews, More, a typed and an empty search, a link not searched, the sort, a card's row), and the C6 step
   stubs the search now (an empty row searches on open).
+- The NSFW switch (the same day, the user's addition): `settings.js` `civitai.mature: false`; `civitai_air.js`
+  `searchLoras(a, { mature })` (main's IPC handler passes `settings.get().civitai.mature === true`; `SITE_MATURE`
+  `https://civitai.red/api/v1`, `nsfw=true`, every level but 32; a card carries `mature`); civitai.red links resolve
+  (`HOSTS`); `host.shell.civitaiMature` / `setCivitaiMature` (the window's copy kept in step, the API providers dialog
+  writes `civitai` from it) / `confirm`; the dialog's `.ipc-civ-nsfw` switch asks before it turns on, a press in the
+  question is no press outside (`pk.asking`). Read live 2026-12-29: civitai.red's site API answers like civitai.com's,
+  the previews stay on image.civitai.com. Tests: `civitai_test.js` section 16 (two mutations caught: the window's word,
+  the blocked level), the gate step's switch part (the question guard's mutation caught).
 
 ## 8. The first live run (for the user; German, as the user reads it)
 

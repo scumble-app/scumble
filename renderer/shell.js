@@ -363,7 +363,18 @@ function openInto(file) {
 host.createDocument = (id) => newDocument(id);
 host.onDocsChanged = () => renderTabs();
 // the command core (renderer/commands.js) reaches the shell through this
-host.shell = { newDocument, activate, closeDocument, selectRecipe: (id, provider) => selectRecipe(id, provider), recipes: () => shellState.recipes, resolveRecipe, modeOf: (r) => modeOf(r), openSettings, openGenerateNew: (ed) => openGenerateNew(ed), openUpscale: (ed) => openUpscale(ed), genField: () => genField, genSyncRefs: () => genSyncRefs(),
+host.shell = { newDocument, activate, closeDocument,
+    // the LoRA search's NSFW switch (item 91 C8): settings.civitai.mature, written with the rest of civitai kept and
+    // the window's copy updated (the API providers dialog writes civitai from that copy)
+    civitaiMature: () => !!(((shellState.settings || {}).civitai || {}).mature),
+    setCivitaiMature: async (on) => {
+        const patch = { civitai: { ...((shellState.settings || {}).civitai || {}), mature: !!on } };
+        await window.scumble.settings.set(patch);
+        if (shellState.settings) Object.assign(shellState.settings, patch);
+        return !!on;
+    },
+    confirm: (message, o) => dialogs.confirm(message, o),
+    selectRecipe: (id, provider) => selectRecipe(id, provider), recipes: () => shellState.recipes, resolveRecipe, modeOf: (r) => modeOf(r), openSettings, openGenerateNew: (ed) => openGenerateNew(ed), openUpscale: (ed) => openUpscale(ed), genField: () => genField, genSyncRefs: () => genSyncRefs(),
     // New with a model (item 34, docs/PLAN_NEW_PRESETS.md section 8): the models with their aspects and size classes, the
     // preset New made (remembered, its recipe selected), and what Generate new offers for a recipe on a provider
     newCanvasChoices: (ed) => newCanvasChoices(ed), newCanvasChosen: (ed, target) => newCanvasChosen(ed, target), genPresetOf: (r, pid) => genPresetOf(r, pid),

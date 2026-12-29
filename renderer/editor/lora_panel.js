@@ -424,6 +424,16 @@ export function openAirPicker(host, ed, index) {
     for (const [v, t] of [["Most Downloaded", "Most downloaded"], ["Highest Rated", "Highest rated"], ["Newest", "Newest"]]) { const o = mk("option", "", t); o.value = v; sort.append(o); }
     sort.hidden = !family;
     bar.append(search, sort);
+    // the NSFW switch (the user, 2026-12-29: "civitai red und nsfw kann über switch aktiviert werden"): off in every
+    // new profile; on, main's search asks civitai.red and shows mature LoRAs and previews. Turning it on asks first.
+    const matureOf = () => !!(host.shell && typeof host.shell.civitaiMature === "function" && host.shell.civitaiMature());
+    const nsfw = mk("label", "ipc-civ-nsfw");
+    const nsfwBox = mk("input", "");
+    nsfwBox.type = "checkbox";
+    nsfwBox.checked = matureOf();
+    nsfw.append(nsfwBox, document.createTextNode(" NSFW (civitai.red)"));
+    nsfw.title = "Off: safe-for-work LoRAs and previews from civitai.com. On: Civitai's mature LoRAs and previews too, from civitai.red. A run still asks Civitai for safe-for-work results.";
+    nsfw.hidden = !family;
     const grid = mk("div", "ipc-civ-grid");
     grid.setAttribute("role", "listbox");
     const more = mk("button", "ipc-ib ipc-small ipc-civ-more", "More");
@@ -433,10 +443,12 @@ export function openAirPicker(host, ed, index) {
     const use = mk("button", "ipc-ib ipc-small ipc-air-use", "Use");
     use.type = "button";
     const foot = mk("div", "ipc-lp-foot", "\u23ce Search or use a link \u00b7 Esc Close");
-    dlg.append(head, bar, grid, more, note, use, foot);
+    dlg.append(head, bar, nsfw, grid, more, note, use, foot);
+    if (nsfwBox.checked) dlg.dataset.mature = "1";
     for (const type of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"]) dlg.addEventListener(type, (e) => e.stopPropagation());
     const pk = { host, ed, index, recipeId: r.id, el: dlg, search, list: null, grid, note, total, anchor, cloud: false, air: true, names: [], items: [], cursor: -1, outside: null, busy: false, family, size, next: null, asked: 0, query: null };
-    pk.outside = (e) => { if (!dlg.isConnected) { closePicker(); return; } if (!dlg.contains(e.target) && e.target !== anchor && !(anchor.contains && anchor.contains(e.target))) closePicker(); };
+    // a press in the NSFW question (the app's own dialog, outside this one) is no press outside
+    pk.outside = (e) => { if (!dlg.isConnected) { closePicker(); return; } if (pk.asking) return; if (!dlg.contains(e.target) && e.target !== anchor && !(anchor.contains && anchor.contains(e.target))) closePicker(); };
     const isRef = (t) => /^(urn:|air:|https?:\/\/|(www\.)?civitai\.(com|green)\/)/i.test(t);
     const useText = async (text) => {
         if (pk.busy) return;
@@ -507,7 +519,8 @@ export function openAirPicker(host, ed, index) {
         grid.append(...cards.map((c) => c.el));
         more.hidden = !pk.next;
         total.textContent = pk.items.length ? `${pk.items.length}${pk.next ? "+" : ""}` : "";
-        note.textContent = pk.items.length ? "A click uses the LoRA. Safe-for-work results only." : q ? `No safe-for-work LoRA for this model matches "${q.slice(0, 60)}".` : "Civitai lists no safe-for-work LoRA for this model.";
+        const kind = got.mature ? "" : "safe-for-work ";
+        note.textContent = pk.items.length ? (got.mature ? "A click uses the LoRA. NSFW is on: mature results and previews are shown." : "A click uses the LoRA. Safe-for-work results only.") : q ? `No ${kind}LoRA for this model matches "${q.slice(0, 60)}".` : `Civitai lists no ${kind}LoRA for this model.`;
         loadPictures(cards, asked);
     };
     pk.runSearch = runSearch;
@@ -519,6 +532,25 @@ export function openAirPicker(host, ed, index) {
         timer = setTimeout(() => runSearch(false), 400);
     });
     sort.addEventListener("change", () => runSearch(false));
+    nsfwBox.addEventListener("change", async () => {
+        const want = nsfwBox.checked;
+        if (want) {
+            nsfwBox.checked = false;
+            pk.asking = true;
+            const yes = await Promise.resolve().then(() => host.shell && typeof host.shell.confirm === "function" ? host.shell.confirm("Show NSFW LoRAs and previews from civitai.red?", {
+                title: "NSFW on Civitai",
+                detail: "The LoRA search then shows LoRAs and preview pictures Civitai rates as mature, including explicit ones. Only for adults, and only where that is allowed for you. It stays on for this profile until you switch it off here. Runs still ask Civitai for safe-for-work results.",
+                ok: "Show NSFW", cancel: "Keep it off",
+            }) : false).finally(() => { pk.asking = false; });
+            if (picker !== pk) return;
+            if (!yes) return;
+            nsfwBox.checked = true;
+        }
+        try { await host.shell.setCivitaiMature(want); } catch (err) { note.textContent = "The switch was not saved: " + String((err && err.message) || err); nsfwBox.checked = !want; return; }
+        if (picker !== pk) return;
+        if (want) dlg.dataset.mature = "1"; else delete dlg.dataset.mature;
+        runSearch(false);
+    });
     more.addEventListener("click", (e) => { e.preventDefault(); runSearch(true); });
     use.addEventListener("click", (e) => { e.preventDefault(); const t = search.value.trim(); if (family && t && !isRef(t)) runSearch(false); else useText(t); });
     dlg.addEventListener("keydown", (e) => {

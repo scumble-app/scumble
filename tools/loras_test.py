@@ -1125,6 +1125,33 @@ try {
     sortEl.value = "Highest Rated";
     sortEl.dispatchEvent(new Event("change"));
     if (!(await until(() => grid.children.length === 3 && searched[searched.length - 1].sort === "Highest Rated"))) throw new Error("the sort: " + JSON.stringify(searched[searched.length - 1]));
+    // the NSFW switch (off in a new profile): turning it on asks first; Keep it off changes nothing, Show NSFW saves it
+    // and asks again; a press in the question does not close the dialog; turning it off asks nothing
+    const box = st.el.querySelector(".ipc-civ-nsfw input");
+    if (!box || box.checked || st.el.dataset.mature) throw new Error("the switch is not off: " + JSON.stringify({ box: !!box, on: box && box.checked }));
+    const realShell = { mature: host.shell.civitaiMature, set: host.shell.setCivitaiMature, confirm: host.shell.confirm };
+    const saved = [], questions = [];
+    let reply = false;
+    host.shell.setCivitaiMature = async (on) => { saved.push(on); return on; };
+    host.shell.confirm = async (msg, o) => { questions.push([msg, o && o.ok]); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(20); return reply; };
+    try {
+        const n0 = searched.length;
+        box.checked = true; box.dispatchEvent(new Event("change"));
+        await wait(80);
+        if (questions.length !== 1 || !/civitai\.red/.test(questions[0][0]) || questions[0][1] !== "Show NSFW" || box.checked || saved.length || searched.length !== n0 || !panel.openPickerState())
+            throw new Error("Keep it off: " + JSON.stringify({ questions, on: box.checked, saved, open: !!panel.openPickerState() }));
+        reply = true;
+        box.checked = true; box.dispatchEvent(new Event("change"));
+        if (!(await until(() => saved.length === 1 && searched.length === n0 + 1))) throw new Error("Show NSFW: " + JSON.stringify({ saved, searched: searched.length - n0 }));
+        if (!box.checked || st.el.dataset.mature !== "1" || saved[0] !== true || !panel.openPickerState()) throw new Error("after Show NSFW: " + JSON.stringify({ on: box.checked, mature: st.el.dataset.mature, saved }));
+        await until(() => grid.children.length === 3);
+        box.checked = false; box.dispatchEvent(new Event("change"));
+        if (!(await until(() => saved.length === 2))) throw new Error("off: " + JSON.stringify(saved));
+        if (questions.length !== 2 || saved[1] !== false || st.el.dataset.mature) throw new Error("off asked or kept the mark: " + JSON.stringify({ questions: questions.length, saved, mature: st.el.dataset.mature }));
+        await until(() => grid.children.length === 3);
+    } finally {
+        host.shell.civitaiMature = realShell.mature; host.shell.setCivitaiMature = realShell.set; host.shell.confirm = realShell.confirm;
+    }
     // a click on a card resolves its version link and makes the row
     grid.querySelector(".ipc-civ-card").click();
     if (!(await until(() => !panel.openPickerState()))) throw new Error("the click left the dialog open: " + note());

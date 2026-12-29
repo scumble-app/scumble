@@ -10,7 +10,7 @@
 "use strict";
 
 const SITE = "https://civitai.com/api/v1";
-const HOSTS = new Set(["civitai.com", "www.civitai.com", "civitai.green", "www.civitai.green"]);
+const HOSTS = new Set(["civitai.com", "www.civitai.com", "civitai.green", "www.civitai.green", "civitai.red", "www.civitai.red"]);
 const TIMEOUT_MS = 15000;
 // the OpenAPI file's AIR pattern without its group names (civitai.js holds the same)
 const AIR = /^(?:urn:)?(?:air:)?(?:[a-zA-Z0-9_\-/]+:)?(?:[a-zA-Z0-9_\-/]+:)?[a-zA-Z0-9_\-/]+:[a-zA-Z0-9_\-/.]+(?:@[a-zA-Z0-9_\-/.=,%+:]+)?(?:\.[a-zA-Z0-9_-]+)?$/;
@@ -59,7 +59,7 @@ function parseRef(text) {
     const s = String(text == null ? "" : text).trim();
     if (!s) return { error: "Type an AIR or paste a civitai.com link." };
     if (s.length > 600) return { error: "That is no AIR or civitai.com link (too long)." };
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(www\.)?civitai\.(com|green)\//i.test(s)) {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(www\.)?civitai\.(com|green|red)\//i.test(s)) {
         let u;
         try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s); } catch (_) { return { error: "That link cannot be read." }; }
         if (u.protocol !== "https:" && u.protocol !== "http:") return { error: "Only civitai.com links are read." };
@@ -181,6 +181,9 @@ const SEARCH_BASES = {
 const SORTS = new Set(["Most Downloaded", "Highest Rated", "Newest"]);
 const SAFE_LEVEL = 3;              // PG and PG-13: what civitai.green shows
 const safe = (level) => Number.isInteger(+level) && +level > 0 && (+level & ~SAFE_LEVEL) === 0;
+// with the switch on (settings.civitai.mature): every level but "blocked" (32), from civitai.red's list
+const SITE_MATURE = "https://civitai.red/api/v1";
+const shown = (level) => Number.isInteger(+level) && +level > 0 && (+level & 32) === 0;
 const PICTURE_HOSTS = /^(image\.civitai\.com|[a-z0-9-]+\.civitai\.com)$/i;
 const PICTURE_MAX = 2 * 1024 * 1024;
 const PICTURE_WIDTH = 320;
@@ -194,6 +197,9 @@ const PICTURE_WIDTH = 320;
  */
 async function searchLoras(a, o = {}) {
     const fetcher = typeof o.fetch === "function" ? o.fetch : globalThis.fetch;
+    // main's setting, never the window's word: SFW from civitai.com unless the user turned the switch on
+    const mature = o.mature === true;
+    const ok = mature ? shown : safe;
     const family = a && SEARCH_BASES[a.family] ? a.family : null;
     if (!family) return { error: "This recipe names no LoRA family, so there is nothing to search for." };
     const bases = SEARCH_BASES[family](a.size);
@@ -201,9 +207,9 @@ async function searchLoras(a, o = {}) {
     const sort = SORTS.has(a && a.sort) ? a.sort : "Most Downloaded";
     const cursor = a && a.cursor != null ? String(a.cursor) : "";
     if (cursor && !/^[\w|.:-]{1,80}$/.test(cursor)) return { error: "That page of results cannot be asked for." };
-    const u = new URL(`${SITE}/models`);
+    const u = new URL(`${mature ? SITE_MATURE : SITE}/models`);
     u.searchParams.set("types", "LORA");
-    u.searchParams.set("nsfw", "false");
+    u.searchParams.set("nsfw", mature ? "true" : "false");
     // 60 a page: the SFW filter leaves about one in five of what Civitai lists (seen live 2026-12-29)
     u.searchParams.set("limit", "60");
     u.searchParams.set("sort", sort);
@@ -218,11 +224,11 @@ async function searchLoras(a, o = {}) {
     const fits = (b) => fam.test(b) && (family !== "klein" || !want || !/(\d+)\s*b\b/i.test(b) || b.match(/(\d+)\s*b\b/i)[1] === want[1]);
     const items = [];
     for (const m of Array.isArray(got.json.items) ? got.json.items : []) {
-        if (!m || m.nsfw === true || !safe(m.nsfwLevel)) continue;
+        if (!m || (!mature && m.nsfw === true) || !ok(m.nsfwLevel)) continue;
         if (!TYPES.lora.has(String(m.type || "").toLowerCase())) continue;
         const v = (Array.isArray(m.modelVersions) ? m.modelVersions : []).find((x) => x && x.id && typeof x.baseModel === "string" && fits(x.baseModel));
         if (!v) continue;
-        const pic = (Array.isArray(v.images) ? v.images : []).find((i) => i && i.type !== "video" && safe(i.nsfwLevel) && pictureUrl(i.url));
+        const pic = (Array.isArray(v.images) ? v.images : []).find((i) => i && i.type !== "video" && ok(i.nsfwLevel) && pictureUrl(i.url));
         items.push({
             modelId: m.id, versionId: v.id,
             name: String(m.name || "").slice(0, 120), version: String(v.name || "").slice(0, 80), base: v.baseModel.slice(0, 80),
@@ -231,10 +237,11 @@ async function searchLoras(a, o = {}) {
             likes: m.stats && Number.isFinite(+m.stats.thumbsUpCount) ? +m.stats.thumbsUpCount : null,
             words: (Array.isArray(v.trainedWords) ? v.trainedWords : []).filter((w) => typeof w === "string" && w.trim()).map((w) => w.trim().slice(0, 60)).slice(0, 6),
             picture: pic ? pictureUrl(pic.url) : null,
+            mature: !safe(m.nsfwLevel) || m.nsfw === true,
         });
     }
     const next = got.json.metadata && got.json.metadata.nextCursor != null ? String(got.json.metadata.nextCursor) : null;
-    return { items, next: next && /^[\w|.:-]{1,80}$/.test(next) ? next : null, bases };
+    return { items, next: next && /^[\w|.:-]{1,80}$/.test(next) ? next : null, bases, mature };
 }
 
 /** A preview's address at the search's width, or null for anything not on Civitai's picture hosts. */

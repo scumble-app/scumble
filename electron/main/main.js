@@ -1451,7 +1451,7 @@ function installIpc() {
         query: a && typeof a.query === "string" ? a.query.slice(0, 120) : "", family: a && typeof a.family === "string" ? a.family : null,
         size: a && typeof a.size === "string" ? a.size.slice(0, 20) : null, sort: a && typeof a.sort === "string" ? a.sort : null,
         cursor: a && typeof a.cursor === "string" ? a.cursor.slice(0, 80) : null,
-    }));
+    }, { mature: (settings.get().civitai || {}).mature === true }));
     ipcMain.handle("provider:civitaiPicture", (_e, a) => require("./providers/civitai_air").fetchPicture(a && typeof a.url === "string" ? a.url.slice(0, 400) : ""));
     ipcMain.handle("provider:civitaiResource", (_e, a) => require("./providers/civitai_air").resolveResource(a && typeof a.text === "string" ? a.text.slice(0, 600) : "", { want: a && a.want === "checkpoint" ? "checkpoint" : "lora" }));
     // vision language models on the provider keys (prompt upsampling)

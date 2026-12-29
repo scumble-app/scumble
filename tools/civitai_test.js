@@ -359,7 +359,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("limitOf: \"250\" 250, -5 0, 20000 10000, \"x\" / null / \"\" the default 100, 12.6 13", limitOf("250") === 250 && limitOf(-5) === 0 && limitOf(20000) === 10000 && limitOf("x") === 100 && limitOf(null) === 100 && limitOf("") === 100 && limitOf(12.6) === 13);
         const idx = fs.readFileSync(path.join(PROV, "index.js"), "utf8"), main = fs.readFileSync(path.join(ROOT, "electron", "main", "main.js"), "utf8"), set = fs.readFileSync(path.join(ROOT, "electron", "main", "settings.js"), "utf8");
         check("index.js hands the run's ask hook and the threshold to the adapter, and the key row its field", /ctx\.ask = \(spec\) => hooks\.ask\(spec, ac\.signal\)/.test(idx) && /if \(p\.askField\) ctx\.askAbove = askFieldOf\(p\)\.value/.test(idx) && /ask: askFieldOf\(p\)/.test(idx));
-        check("main.js answers the ask from the window that started the run, a minute at most; settings default 100", /ask: \(spec, signal\) => askForRun\(sender, spec, signal\)/.test(main) && /RUN_ASK_MS = 60 \* 1000/.test(main) && /civitai: \{ askAbove: 100 \}/.test(set) && civitai.askField.default === 100 && civitai.askField.max === 10000);
+        check("main.js answers the ask from the window that started the run, a minute at most; settings default 100", /ask: \(spec, signal\) => askForRun\(sender, spec, signal\)/.test(main) && /RUN_ASK_MS = 60 \* 1000/.test(main) && /civitai: \{ askAbove: 100, mature: false \}/.test(set) && civitai.askField.default === 100 && civitai.askField.max === 10000);
     });
 
     await section("10. the job's note, recovery, the Cancel's words, the stage in the bar (C3)", async () => {
@@ -708,6 +708,32 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         const html = await AIRM.fetchPicture("https://image.civitai.com/a/html/width=320", { fetch: async () => ({ ok: true, status: 200, headers: hdr({ "content-type": "text/html" }), arrayBuffer: async () => Buffer.from("<html>") }) });
         const huge = await AIRM.fetchPicture("https://image.civitai.com/a/huge/width=320", { fetch: async () => ({ ok: true, status: 200, headers: hdr({ "content-type": "image/png", "content-length": String(5e6) }), arrayBuffer: async () => Buffer.alloc(10) }) });
         check("a redirect off Civitai, a page that is no picture and one above 2 MB are refused", /evil\.example/.test(away.error || "") && /no picture/.test(html.error || "") && /too large/.test(huge.error || ""), short([away, html, huge]));
+    });
+
+    await section("16. the NSFW switch: off by default, on asks civitai.red for mature LoRAs and previews (C8, 2026-12-29)", async () => {
+        const AIRM = require(path.join(PROV, "civitai_air.js"));
+        const { DEFAULTS } = require(path.join(ROOT, "electron", "main", "settings.js"));
+        check("a new profile has the switch off (settings.civitai.mature false), Ask above kept", DEFAULTS.civitai.mature === false && DEFAULTS.civitai.askAbove === 100, short(DEFAULTS.civitai));
+        const img = (level, id) => ({ url: `https://image.civitai.com/x/${id}/orig`, nsfwLevel: level, type: "image" });
+        const page = { items: [
+            { id: 1, name: "Explicit", type: "LORA", nsfw: true, nsfwLevel: 28, modelVersions: [{ id: 11, baseModel: "Flux.2 Klein 9B", images: [img(16, "xxx")] }] },
+            { id: 2, name: "Safe", type: "LORA", nsfw: false, nsfwLevel: 1, modelVersions: [{ id: 21, baseModel: "Flux.2 Klein 9B", images: [img(1, "pg")] }] },
+            { id: 3, name: "Blocked", type: "LORA", nsfw: true, nsfwLevel: 32, modelVersions: [{ id: 31, baseModel: "Flux.2 Klein 9B", images: [img(1, "b")] }] },
+            { id: 4, name: "Blocked picture only", type: "LORA", nsfw: true, nsfwLevel: 8, modelVersions: [{ id: 41, baseModel: "Flux.2 Klein 9B", images: [img(32, "blk"), img(8, "x")] }] },
+        ], metadata: {} };
+        const asked = [];
+        const fake = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => page }; };
+        const off = await AIRM.searchLoras({ family: "klein", size: "9b" }, { fetch: fake });
+        const on = await AIRM.searchLoras({ family: "klein", size: "9b" }, { fetch: fake, mature: true });
+        const uOff = new URL(asked[0]), uOn = new URL(asked[1]);
+        check("off: civitai.com with nsfw=false, only the safe one listed, answer says mature false", uOff.origin === "https://civitai.com" && uOff.searchParams.get("nsfw") === "false" && eq(off.items.map((x) => x.modelId), [2]) && off.mature === false, short([asked[0], off.items.map((x) => x.modelId)]));
+        check("on: civitai.red with nsfw=true, mature models and previews listed, blocked ones (32) never", uOn.origin === "https://civitai.red" && uOn.pathname === "/api/v1/models" && uOn.searchParams.get("nsfw") === "true" && eq(on.items.map((x) => x.modelId), [1, 2, 4]) && on.mature === true, short([asked[1], on.items.map((x) => x.modelId)]));
+        check("on: a card says it is mature, its first preview not blocked is taken", on.items[0].mature === true && /xxx\/width=320$/.test(on.items[0].picture) && on.items[1].mature === false && /\/x\/width=320$/.test(on.items[2].picture), short(on.items));
+        check("a window's word cannot turn it on: only main's option counts (a mature field in the search's own arguments is ignored)",
+            (await AIRM.searchLoras({ family: "klein", mature: true }, { fetch: fake })).mature === false && new URL(asked[2]).origin === "https://civitai.com");
+        check("a civitai.red link resolves like a civitai.com one", eq(AIRM.parseRef("https://civitai.red/models/123?modelVersionId=456"), { versionId: "456" }) && eq(AIRM.parseRef("civitai.red/models/9"), { modelId: "9" }));
+        const SRC = fs.readFileSync(path.join(PROV, "civitai.js"), "utf8");
+        check("the switch changes no run: civitai.js still sends allowMatureContent false and reads no mature setting", /allowMatureContent: false,/.test(SRC) && !/\.mature\b|settings\.get|civitai\.red/.test(SRC));
     });
 
     const failed = results.filter((x) => !x).length;

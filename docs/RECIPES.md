@@ -4324,7 +4324,10 @@ no key) for the family's base names (`SEARCH_BASES`, Klein at the Model row's si
 PG-13 or flags nsfw, a version of another base and anything not a LoRA, and keeps the first preview at PG or PG-13 as
 a 320 px address; the window asks for each preview through main (`fetchPicture`, `provider:civitaiPicture`: only
 `*.civitai.com`, the CDN's redirect followed by hand, an image of 2 MB at most, back as a data URL). A card's click
-resolves its version link as a pasted link is resolved.
+resolves its version link as a pasted link is resolved. The switch *NSFW (civitai.red)* (`settings.civitai.mature`,
+false by default, written through `host.shell.setCivitaiMature` after the app's own question) makes main ask
+`civitai.red/api/v1/models` with `nsfw=true` and keep every rating but blocked (32); main reads it from its settings,
+not from the window. Runs keep `allowMatureContent: false`.
 
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit
 (`provider: "civitai"`) and stays there when the run cannot say how it ended (status reads with no answer or refused,

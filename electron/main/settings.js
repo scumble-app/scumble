@@ -38,8 +38,10 @@ const DEFAULTS = {
     // company networks that let curl through and block other clients); false: Node's fetch, as before 2026-11-11
     network: { curl: true },
     // Civitai (item 91 C2, providers/costgate.js): a run Civitai estimates above this many Buzz is asked first; 0 asks
-    // every paid run, at most 10,000 (the key row's "Ask above" in Settings › API providers)
-    civitai: { askAbove: 100 },
+    // every paid run, at most 10,000 (the key row's "Ask above" in Settings › API providers). `mature` (C8, the user
+    // 2026-12-29): the LoRA search asks civitai.red and shows NSFW LoRAs and previews; off in every new profile, turned
+    // on only in the LoRAs dialog after a question. It changes no run (allowMatureContent stays false).
+    civitai: { askAbove: 100, mature: false },
     // exported PNGs carry the prompt, seed and recipe as text chunks (the Export section's switch; docs/PLAN_0_1_29.md 3f);
     // on unless the user turns it off (the user, 2026-09-27; off from 0.1.30 to 0.1.31)
     embedRecipe: true,
