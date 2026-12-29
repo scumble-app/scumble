@@ -732,6 +732,36 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("a window's word cannot turn it on: only main's option counts (a mature field in the search's own arguments is ignored)",
             (await AIRM.searchLoras({ family: "klein", mature: true }, { fetch: fake })).mature === false && new URL(asked[2]).origin === "https://civitai.com");
         check("a civitai.red link resolves like a civitai.com one", eq(AIRM.parseRef("https://civitai.red/models/123?modelVersionId=456"), { versionId: "456" }) && eq(AIRM.parseRef("civitai.red/models/9"), { modelId: "9" }));
+        // the switch follows the user's Civitai account, never in the Store build (the user, 2026-12-29)
+        const calls = [];
+        let acct = { status: 200, items: [{ nsfwLevel: 8 }, { nsfwLevel: 1 }] };
+        const af = async (url, init) => { calls.push({ url, auth: init && init.headers && init.headers.Authorization }); return { ok: acct.status === 200, status: acct.status, json: async () => ({ items: acct.items }) }; };
+        AIRM._matureCache.clear();
+        const st0 = await AIRM.matureFor({ store: true, key: "k1", on: true }, { fetch: af });
+        const st1 = await AIRM.matureFor({ store: false, key: null, on: true }, { fetch: af });
+        const st2 = await AIRM.matureFor({ store: false, key: "k1", on: false }, { fetch: af });
+        check("the Store build: not available, off, Civitai not asked; no key: off with the reason; the setting off: off, unasked",
+            st0.available === false && st0.on === false && /Microsoft Store/.test(st0.why) && st1.on === false && /key/.test(st1.why) && st2.on === false && st2.available === true && !calls.length, short([st0, st1, st2]));
+        const st3 = await AIRM.matureFor({ store: false, key: "k1", on: true }, { fetch: af });
+        const u3 = new URL(calls[0].url);
+        check("on with a key: the account asked for R / X / XXX pictures (browsingLevel 28) on civitai.com with the key; an X picture back: on",
+            st3.on === true && u3.origin + u3.pathname === "https://civitai.com/api/v1/images" && u3.searchParams.get("browsingLevel") === "28" && calls[0].auth === "Bearer k1", short([st3, calls[0].url]));
+        await AIRM.matureFor({ store: false, key: "k1", on: true }, { fetch: af });
+        check("... kept for an hour per key: asked again, no request", calls.length === 1);
+        acct = { status: 200, items: [{ nsfwLevel: 1 }, { nsfwLevel: 2 }] };
+        const st4 = await AIRM.matureFor({ store: false, key: "k1", on: true, fresh: true }, { fetch: af });
+        acct = { status: 200, items: [] };
+        const st5 = await AIRM.matureFor({ store: false, key: "k2", on: true }, { fetch: af });
+        check("an account that answers only PG / PG-13 or nothing: off, and the reason names the account's own setting", st4.on === false && /account does not show mature content/.test(st4.why) && st5.on === false && calls.length === 3, short([st4, st5]));
+        acct = { status: 401, items: [] };
+        const st6 = await AIRM.matureFor({ store: false, key: "k3", on: true }, { fetch: af });
+        acct = { status: 503, items: [] };
+        const st7 = await AIRM.matureFor({ store: false, key: "k4", on: true }, { fetch: af });
+        await AIRM.matureFor({ store: false, key: "k4", on: true }, { fetch: af });
+        check("a refused key: off; no answer: off and not kept (asked again next time)", st6.on === false && /refused the stored key/.test(st6.why) && st7.on === false && /HTTP 503/.test(st7.why) && calls.length === 6, short([st6, st7, calls.length]));
+        const MAIN = fs.readFileSync(path.join(ROOT, "electron", "main", "main.js"), "utf8");
+        check("main: the search's switch is matureFor's answer (Store build, key, setting, account), settings.civitai.mature written only after it says on",
+            /mature: \(await civitaiMature\(false\)\)\.on === true/.test(MAIN) && /store: msix\.isStore\(\)/.test(MAIN) && /if \(st\.on\) settings\.set\(\{ civitai: \{ \.\.\.cur, mature: true \} \}\)/.test(MAIN));
         const SRC = fs.readFileSync(path.join(PROV, "civitai.js"), "utf8");
         check("the switch changes no run: civitai.js still sends allowMatureContent false and reads no mature setting", /allowMatureContent: false,/.test(SRC) && !/\.mature\b|settings\.get|civitai\.red/.test(SRC));
     });

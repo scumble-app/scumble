@@ -1078,6 +1078,9 @@ host.civitaiSearch = async (a) => {
     return { items: [item(1, true), item(2, false), item(3, true)], next: "page2" };
 };
 host.civitaiPicture = async (url) => { pics.push(url); return { src: PIXEL }; };
+const realState = host.civitaiMatureState, realSet = host.civitaiSetMature;
+let matureAsks = 0, matureState = { available: true, on: false, why: null }, setAnswer = null;
+host.civitaiMatureState = async () => { matureAsks++; return matureState; };
 host.civitaiResource = async (text, want) => { asked.push([text, want]); await wait(10); return { air: "urn:air:flux2:lora:civitai:101@201", label: "Style 1 \u00b7 v1", base: "Flux.2 Klein 4B", type: "LORA", words: ["style1"], checked: true }; };
 const KEY = "flux2_klein@civitai";
 const keep = JSON.parse(JSON.stringify(host.loras || {}));
@@ -1125,14 +1128,17 @@ try {
     sortEl.value = "Highest Rated";
     sortEl.dispatchEvent(new Event("change"));
     if (!(await until(() => grid.children.length === 3 && searched[searched.length - 1].sort === "Highest Rated"))) throw new Error("the sort: " + JSON.stringify(searched[searched.length - 1]));
-    // the NSFW switch (off in a new profile): turning it on asks first; Keep it off changes nothing, Show NSFW saves it
-    // and asks again; a press in the question does not close the dialog; turning it off asks nothing
-    const box = st.el.querySelector(".ipc-civ-nsfw input");
-    if (!box || box.checked || st.el.dataset.mature) throw new Error("the switch is not off: " + JSON.stringify({ box: !!box, on: box && box.checked }));
-    const realShell = { mature: host.shell.civitaiMature, set: host.shell.setCivitaiMature, confirm: host.shell.confirm };
-    const saved = [], questions = [];
+    // the NSFW switch, SFW first: the dialog opened with the switch off and every search above went SFW (main's word,
+    // stood in for). Turning it on asks first; Keep it off changes nothing; Show NSFW asks main, which refuses while the
+    // Civitai account shows no mature content (the reason in the note, the switch off, no new search) and turns it on
+    // once it does; turning it off asks nothing. A press in the question does not close the dialog.
+    const box = st.el.querySelector(".ipc-civ-nsfw input"), sw = st.el.querySelector(".ipc-civ-nsfw");
+    if (!box || box.checked || st.el.dataset.mature || sw.hidden || matureAsks < 1) throw new Error("the switch is not off and shown: " + JSON.stringify({ box: !!box, on: box && box.checked, hidden: sw && sw.hidden, asks: matureAsks }));
+    const realConfirm = host.shell.confirm, realNote = host.shell.noteCivitaiMature;
+    const saved = [], questions = [], noted = [];
     let reply = false;
-    host.shell.setCivitaiMature = async (on) => { saved.push(on); return on; };
+    host.civitaiSetMature = async (on) => { saved.push(on); await wait(10); return on ? setAnswer : { available: true, on: false, why: null }; };
+    host.shell.noteCivitaiMature = (on) => noted.push(on);
     host.shell.confirm = async (msg, o) => { questions.push([msg, o && o.ok]); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(20); return reply; };
     try {
         const n0 = searched.length;
@@ -1141,16 +1147,23 @@ try {
         if (questions.length !== 1 || !/civitai\.red/.test(questions[0][0]) || questions[0][1] !== "Show NSFW" || box.checked || saved.length || searched.length !== n0 || !panel.openPickerState())
             throw new Error("Keep it off: " + JSON.stringify({ questions, on: box.checked, saved, open: !!panel.openPickerState() }));
         reply = true;
+        setAnswer = { available: true, on: false, why: "Your Civitai account does not show mature content. Turn it on in your account's settings at civitai.com (Civitai checks your age there), then switch it on here again." };
         box.checked = true; box.dispatchEvent(new Event("change"));
-        if (!(await until(() => saved.length === 1 && searched.length === n0 + 1))) throw new Error("Show NSFW: " + JSON.stringify({ saved, searched: searched.length - n0 }));
-        if (!box.checked || st.el.dataset.mature !== "1" || saved[0] !== true || !panel.openPickerState()) throw new Error("after Show NSFW: " + JSON.stringify({ on: box.checked, mature: st.el.dataset.mature, saved }));
+        if (!(await until(() => saved.length === 1))) throw new Error("the account's refusal: " + JSON.stringify(saved));
+        await wait(50);
+        if (box.checked || st.el.dataset.mature || !/account does not show mature content/.test(note()) || searched.length !== n0 || JSON.stringify(noted) !== "[false]")
+            throw new Error("after the account's refusal: " + JSON.stringify({ on: box.checked, note: note(), searched: searched.length - n0, noted }));
+        setAnswer = { available: true, on: true, why: null };
+        box.checked = true; box.dispatchEvent(new Event("change"));
+        if (!(await until(() => saved.length === 2 && searched.length === n0 + 1))) throw new Error("Show NSFW: " + JSON.stringify({ saved, searched: searched.length - n0 }));
+        if (!box.checked || st.el.dataset.mature !== "1" || saved[1] !== true || noted[1] !== true || !panel.openPickerState()) throw new Error("after Show NSFW: " + JSON.stringify({ on: box.checked, mature: st.el.dataset.mature, saved, noted }));
         await until(() => grid.children.length === 3);
         box.checked = false; box.dispatchEvent(new Event("change"));
-        if (!(await until(() => saved.length === 2))) throw new Error("off: " + JSON.stringify(saved));
-        if (questions.length !== 2 || saved[1] !== false || st.el.dataset.mature) throw new Error("off asked or kept the mark: " + JSON.stringify({ questions: questions.length, saved, mature: st.el.dataset.mature }));
+        if (!(await until(() => saved.length === 3 && noted.length === 3))) throw new Error("off: " + JSON.stringify({ saved, noted }));
+        if (questions.length !== 3 || saved[2] !== false || st.el.dataset.mature || noted[2] !== false) throw new Error("off asked or kept the mark: " + JSON.stringify({ questions: questions.length, saved, mature: st.el.dataset.mature }));
         await until(() => grid.children.length === 3);
     } finally {
-        host.shell.civitaiMature = realShell.mature; host.shell.setCivitaiMature = realShell.set; host.shell.confirm = realShell.confirm;
+        host.shell.confirm = realConfirm; host.shell.noteCivitaiMature = realNote;
     }
     // a click on a card resolves its version link and makes the row
     grid.querySelector(".ipc-civ-card").click();
@@ -1158,11 +1171,22 @@ try {
     const row = ((host.loras || {})[KEY] || [])[0] || {};
     if (JSON.stringify(asked) !== JSON.stringify([["https://civitai.com/models/101?modelVersionId=201", "lora"]]) || row.name !== "urn:air:flux2:lora:civitai:101@201" || row.base !== "Flux.2 Klein 4B" || row.label !== "Style 1 \u00b7 v1" || JSON.stringify(row.words) !== '["style1"]' || row.checked !== true)
         throw new Error("the row from a card: " + JSON.stringify({ asked, row }));
+    // the Store build: main says the switch is not available, and the dialog shows none
+    matureState = { available: false, on: false, why: "The Microsoft Store version shows safe-for-work LoRAs only." };
+    P(ed).add.click();
+    const st2 = panel.openPickerState();
+    await until(() => matureAsks >= 2);
+    await wait(30);
+    const sw2 = st2 && st2.el.querySelector(".ipc-civ-nsfw");
+    if (!sw2 || !sw2.hidden || st2.el.dataset.mature) throw new Error("the Store build's dialog: " + JSON.stringify({ sw: !!sw2, hidden: sw2 && sw2.hidden }));
+    panel.closePicker();
     return { searched: searched.length, pics: pics.length, size: sizeSent, row: row.name };
 } finally {
     host.civitaiResource = realRes;
     host.civitaiSearch = realSearch;
     host.civitaiPicture = realPic;
+    host.civitaiMatureState = realState;
+    host.civitaiSetMature = realSet;
     panel.closePicker();
     host.loras = keep;
     host.setRecipe(klein3);

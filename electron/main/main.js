@@ -1447,11 +1447,23 @@ function installIpc() {
     ipcMain.handle("provider:cloudLoras", (_e, opts) => providers.cloudLoras({ fresh: !!(opts && opts.fresh) }));
     // a Civitai LoRA or checkpoint row's AIR or civitai.com link resolved through the public site API (item 91 C6; no key)
     // the LoRA search (item 91 C8): Civitai's public model list and its safe previews, asked by main, no key
-    ipcMain.handle("provider:civitaiSearch", (_e, a) => require("./providers/civitai_air").searchLoras({
+    // the NSFW switch (C8): never in the Store build; on only with a stored key and while the user's Civitai account
+    // shows mature content (civitai_air.matureFor); main reads and writes settings.civitai.mature itself
+    const civitaiMature = (fresh) => require("./providers/civitai_air").matureFor({ store: msix.isStore(), key: keys.get("civitai") || null, on: (settings.get().civitai || {}).mature === true, fresh });
+    ipcMain.handle("provider:civitaiMature", () => civitaiMature(false));
+    ipcMain.handle("provider:civitaiSetMature", async (_e, a) => {
+        const on = !!(a && a.on === true);
+        const cur = settings.get().civitai || {};
+        if (!on) { settings.set({ civitai: { ...cur, mature: false } }); return { available: !msix.isStore(), on: false, why: null }; }
+        const st = await require("./providers/civitai_air").matureFor({ store: msix.isStore(), key: keys.get("civitai") || null, on: true, fresh: true });
+        if (st.on) settings.set({ civitai: { ...cur, mature: true } });
+        return st;
+    });
+    ipcMain.handle("provider:civitaiSearch", async (_e, a) => require("./providers/civitai_air").searchLoras({
         query: a && typeof a.query === "string" ? a.query.slice(0, 120) : "", family: a && typeof a.family === "string" ? a.family : null,
         size: a && typeof a.size === "string" ? a.size.slice(0, 20) : null, sort: a && typeof a.sort === "string" ? a.sort : null,
         cursor: a && typeof a.cursor === "string" ? a.cursor.slice(0, 80) : null,
-    }, { mature: (settings.get().civitai || {}).mature === true }));
+    }, { mature: (await civitaiMature(false)).on === true }));
     ipcMain.handle("provider:civitaiPicture", (_e, a) => require("./providers/civitai_air").fetchPicture(a && typeof a.url === "string" ? a.url.slice(0, 400) : ""));
     ipcMain.handle("provider:civitaiResource", (_e, a) => require("./providers/civitai_air").resolveResource(a && typeof a.text === "string" ? a.text.slice(0, 600) : "", { want: a && a.want === "checkpoint" ? "checkpoint" : "lora" }));
     // vision language models on the provider keys (prompt upsampling)

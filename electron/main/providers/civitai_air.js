@@ -181,7 +181,8 @@ const SEARCH_BASES = {
 const SORTS = new Set(["Most Downloaded", "Highest Rated", "Newest"]);
 const SAFE_LEVEL = 3;              // PG and PG-13: what civitai.green shows
 const safe = (level) => Number.isInteger(+level) && +level > 0 && (+level & ~SAFE_LEVEL) === 0;
-// with the switch on (settings.civitai.mature): every level but "blocked" (32), from civitai.red's list
+// with the switch on (settings.civitai.mature, never in the Store build, only while the user's Civitai account shows
+// mature content: matureFor): every level but "blocked" (32), from civitai.red's list
 const SITE_MATURE = "https://civitai.red/api/v1";
 const shown = (level) => Number.isInteger(+level) && +level > 0 && (+level & 32) === 0;
 const PICTURE_HOSTS = /^(image\.civitai\.com|[a-z0-9-]+\.civitai\.com)$/i;
@@ -301,4 +302,52 @@ async function fetchPicture(url, o = {}) {
     } finally { clearTimeout(t); }
 }
 
-module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, searchLoras, fetchPicture, pictureUrl, SEARCH_BASES, FAMILIES, HOSTS, SITE };
+// ---- the NSFW switch follows the user's Civitai account (the user, 2026-12-29) ----
+// Civitai documents no mature flag on /api/v1/me (read 2026-12-29: id, username, tier, status, isMember,
+// subscriptions). Its /api/v1/images reference says "Authenticated callers see content up to their configured browsing
+// level"; so the account is asked for R / X / XXX pictures (browsingLevel 28) with the key, and it shows mature content
+// when any comes back. Not run against Civitai yet: a live run settles whether a capped account answers empty.
+const MATURE_LEVELS = 28;
+const MATURE_TTL_MS = 60 * 60 * 1000;
+const matureCache = new Map();
+
+/** Whether the key's Civitai account shows mature content: `{ allowed: true | false | null, why }`. Never throws. */
+async function accountMature(key, o = {}) {
+    const fetcher = typeof o.fetch === "function" ? o.fetch : globalThis.fetch;
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), TIMEOUT_MS);
+    try {
+        const r = await fetcher(`${SITE}/images?limit=20&browsingLevel=${MATURE_LEVELS}`, { headers: { Accept: "application/json", Authorization: "Bearer " + key }, signal: ac.signal });
+        if (r.status === 401 || r.status === 403) return { allowed: false, why: "Civitai refused the stored key, so the switch stays off. Check the key in Settings \u203a API providers." };
+        if (!r.ok) return { allowed: null, why: `Civitai did not say whether your account shows mature content (HTTP ${r.status}); the switch stays off for now.` };
+        const j = await r.json();
+        const items = j && Array.isArray(j.items) ? j.items : [];
+        if (items.some((i) => i && Number.isInteger(+i.nsfwLevel) && (+i.nsfwLevel & MATURE_LEVELS) !== 0)) return { allowed: true, why: null };
+        return { allowed: false, why: "Your Civitai account does not show mature content. Turn it on in your account's settings at civitai.com (Civitai checks your age there), then switch it on here again." };
+    } catch (err) {
+        return { allowed: null, why: `Civitai did not answer (${String((err && err.message) || err).slice(0, 80)}); the switch stays off for now.` };
+    } finally { clearTimeout(t); }
+}
+
+/**
+ * The switch as it stands: `{ available, on, why }`. Not available in the Store build (Store policy 11.7: no sexually
+ * explicit content, no opt-in exception, server content counts). Off without a stored key, off while the setting is
+ * off, and on only while the account shows mature content (asked once an hour per key, `fresh` asks again).
+ * @param {{ store: boolean, key: string|null, on: boolean, fresh?: boolean }} s
+ */
+async function matureFor(s, o = {}) {
+    if (s.store) return { available: false, on: false, why: "The Microsoft Store version shows safe-for-work LoRAs only." };
+    if (!s.key) return { available: true, on: false, why: s.on ? "No Civitai key is stored, so the search is safe-for-work: the switch follows your Civitai account." : "Store your Civitai key first (Settings \u203a API providers): the switch follows your Civitai account." };
+    if (!s.on) return { available: true, on: false, why: null };
+    const fp = require("crypto").createHash("sha256").update(String(s.key)).digest("hex").slice(0, 16);
+    const had = matureCache.get(fp);
+    let acc;
+    if (!s.fresh && had && Date.now() - had.at < MATURE_TTL_MS) acc = had.acc;
+    else {
+        acc = await accountMature(s.key, o);
+        if (acc.allowed !== null) matureCache.set(fp, { acc, at: Date.now() });
+    }
+    return { available: true, on: acc.allowed === true, why: acc.allowed === true ? null : acc.why };
+}
+
+module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, searchLoras, fetchPicture, pictureUrl, accountMature, matureFor, SEARCH_BASES, FAMILIES, HOSTS, SITE, _matureCache: matureCache };

@@ -424,16 +424,16 @@ export function openAirPicker(host, ed, index) {
     for (const [v, t] of [["Most Downloaded", "Most downloaded"], ["Highest Rated", "Highest rated"], ["Newest", "Newest"]]) { const o = mk("option", "", t); o.value = v; sort.append(o); }
     sort.hidden = !family;
     bar.append(search, sort);
-    // the NSFW switch (the user, 2026-12-29: "civitai red und nsfw kann über switch aktiviert werden"): off in every
-    // new profile; on, main's search asks civitai.red and shows mature LoRAs and previews. Turning it on asks first.
-    const matureOf = () => !!(host.shell && typeof host.shell.civitaiMature === "function" && host.shell.civitaiMature());
+    // the NSFW switch (the user, 2026-12-29): not in the Store build (main says it is not available), off in every new
+    // profile; on only with a stored key and while the user's Civitai account shows mature content (main checks);
+    // on, main's search asks civitai.red and shows mature LoRAs and previews. Turning it on asks first.
     const nsfw = mk("label", "ipc-civ-nsfw");
     const nsfwBox = mk("input", "");
     nsfwBox.type = "checkbox";
-    nsfwBox.checked = matureOf();
+    nsfwBox.checked = false;
     nsfw.append(nsfwBox, document.createTextNode(" NSFW (civitai.red)"));
-    nsfw.title = "Off: safe-for-work LoRAs and previews from civitai.com. On: Civitai's mature LoRAs and previews too, from civitai.red. A run still asks Civitai for safe-for-work results.";
-    nsfw.hidden = !family;
+    nsfw.title = "Off: safe-for-work LoRAs and previews from civitai.com. On: Civitai's mature LoRAs and previews too, from civitai.red, only while your Civitai account shows mature content. A run still asks Civitai for safe-for-work results.";
+    nsfw.hidden = true;
     const grid = mk("div", "ipc-civ-grid");
     grid.setAttribute("role", "listbox");
     const more = mk("button", "ipc-ib ipc-small ipc-civ-more", "More");
@@ -444,7 +444,6 @@ export function openAirPicker(host, ed, index) {
     use.type = "button";
     const foot = mk("div", "ipc-lp-foot", "\u23ce Search or use a link \u00b7 Esc Close");
     dlg.append(head, bar, nsfw, grid, more, note, use, foot);
-    if (nsfwBox.checked) dlg.dataset.mature = "1";
     for (const type of ["pointerdown", "pointerup", "click", "dblclick", "wheel", "contextmenu"]) dlg.addEventListener(type, (e) => e.stopPropagation());
     const pk = { host, ed, index, recipeId: r.id, el: dlg, search, list: null, grid, note, total, anchor, cloud: false, air: true, names: [], items: [], cursor: -1, outside: null, busy: false, family, size, next: null, asked: 0, query: null };
     // a press in the NSFW question (the app's own dialog, outside this one) is no press outside
@@ -532,6 +531,14 @@ export function openAirPicker(host, ed, index) {
         timer = setTimeout(() => runSearch(false), 400);
     });
     sort.addEventListener("change", () => runSearch(false));
+    const showMature = (st) => {
+        if (picker !== pk) return;
+        nsfw.hidden = !family || !st || st.available === false;
+        nsfwBox.checked = !!(st && st.on);
+        if (nsfwBox.checked) dlg.dataset.mature = "1"; else delete dlg.dataset.mature;
+        if (st && st.why && !nsfw.hidden) nsfw.title = st.why;
+    };
+    pk.showMature = showMature;
     nsfwBox.addEventListener("change", async () => {
         const want = nsfwBox.checked;
         if (want) {
@@ -544,11 +551,13 @@ export function openAirPicker(host, ed, index) {
             }) : false).finally(() => { pk.asking = false; });
             if (picker !== pk) return;
             if (!yes) return;
-            nsfwBox.checked = true;
+            note.textContent = "Asking Civitai whether your account shows mature content \u2026";
         }
-        try { await host.shell.setCivitaiMature(want); } catch (err) { note.textContent = "The switch was not saved: " + String((err && err.message) || err); nsfwBox.checked = !want; return; }
+        const st = await host.civitaiSetMature(want);
         if (picker !== pk) return;
-        if (want) dlg.dataset.mature = "1"; else delete dlg.dataset.mature;
+        showMature(st);
+        if (host.shell && typeof host.shell.noteCivitaiMature === "function") host.shell.noteCivitaiMature(!!(st && st.on));
+        if (want && !(st && st.on)) { note.textContent = (st && st.why) || "The switch stays off."; return; }
         runSearch(false);
     });
     more.addEventListener("click", (e) => { e.preventDefault(); runSearch(true); });
@@ -573,8 +582,11 @@ export function openAirPicker(host, ed, index) {
     const focus = () => { if (picker === pk) { try { search.focus({ preventScroll: true }); search.select(); } catch (_) { /* gone */ } } };
     focus();
     setTimeout(focus, 0);
-    // a row that names nothing yet opens on the most downloaded LoRAs for the model
-    if (family && !search.value.trim()) runSearch(false);
+    // the switch as main has it, then (a row that names nothing yet) the most downloaded LoRAs for the model
+    if (family) {
+        Promise.resolve(host.civitaiMatureState()).then(showMature).catch(() => showMature(null));
+        if (!search.value.trim()) runSearch(false);
+    }
     return pk;
 }
 

@@ -4325,9 +4325,11 @@ PG-13 or flags nsfw, a version of another base and anything not a LoRA, and keep
 a 320 px address; the window asks for each preview through main (`fetchPicture`, `provider:civitaiPicture`: only
 `*.civitai.com`, the CDN's redirect followed by hand, an image of 2 MB at most, back as a data URL). A card's click
 resolves its version link as a pasted link is resolved. The switch *NSFW (civitai.red)* (`settings.civitai.mature`,
-false by default, written through `host.shell.setCivitaiMature` after the app's own question) makes main ask
-`civitai.red/api/v1/models` with `nsfw=true` and keep every rating but blocked (32); main reads it from its settings,
-not from the window. Runs keep `allowMatureContent: false`.
+false by default; none in the Store build) makes main ask `civitai.red/api/v1/models` with `nsfw=true` and keep every
+rating but blocked (32), but only while `civitai_air.js` `matureFor` says on: not the Store build (`msix.isStore()`), a
+stored key, and the key's account showing mature content (`accountMature`: `/api/v1/images?browsingLevel=28` with the
+key, unverified live). Main writes the setting itself (`provider:civitaiSetMature`), never the window. Runs keep
+`allowMatureContent: false`.
 
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit
 (`provider: "civitai"`) and stays there when the run cannot say how it ended (status reads with no answer or refused,

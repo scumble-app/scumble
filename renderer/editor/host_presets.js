@@ -260,6 +260,18 @@ export const HostPresetsPart = {
             return (await window.scumble.providers.civitaiSearch(a)) || { error: "Civitai gave no answer." };
         } catch (err) { return { error: String((err && err.message) || err) }; }
     },
+    /** The NSFW switch as main has it (C8): `{ available, on, why }`; not available in the Store build. */
+    async civitaiMatureState() {
+        try {
+            return (await window.scumble.providers.civitaiMature()) || { available: false, on: false, why: "Civitai gave no answer." };
+        } catch (err) { return { available: false, on: false, why: String((err && err.message) || err) }; }
+    },
+    /** Turn the switch on or off in main: on only with a stored key and an account that shows mature content. */
+    async civitaiSetMature(on) {
+        try {
+            return (await window.scumble.providers.civitaiSetMature(on)) || { available: false, on: false, why: "Civitai gave no answer." };
+        } catch (err) { return { available: false, on: false, why: String((err && err.message) || err) }; }
+    },
     /** A safe preview of the search, fetched by main: `{ src }` (a data URL) or `{ error }`. */
     async civitaiPicture(url) {
         try {

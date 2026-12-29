@@ -364,15 +364,9 @@ host.createDocument = (id) => newDocument(id);
 host.onDocsChanged = () => renderTabs();
 // the command core (renderer/commands.js) reaches the shell through this
 host.shell = { newDocument, activate, closeDocument,
-    // the LoRA search's NSFW switch (item 91 C8): settings.civitai.mature, written with the rest of civitai kept and
-    // the window's copy updated (the API providers dialog writes civitai from that copy)
-    civitaiMature: () => !!(((shellState.settings || {}).civitai || {}).mature),
-    setCivitaiMature: async (on) => {
-        const patch = { civitai: { ...((shellState.settings || {}).civitai || {}), mature: !!on } };
-        await window.scumble.settings.set(patch);
-        if (shellState.settings) Object.assign(shellState.settings, patch);
-        return !!on;
-    },
+    // the LoRA search's NSFW switch (item 91 C8): main writes settings.civitai.mature (after its checks); the window's
+    // copy follows, since the API providers dialog writes civitai from that copy
+    noteCivitaiMature: (on) => { if (shellState.settings) shellState.settings.civitai = { ...(shellState.settings.civitai || {}), mature: !!on }; },
     confirm: (message, o) => dialogs.confirm(message, o),
     selectRecipe: (id, provider) => selectRecipe(id, provider), recipes: () => shellState.recipes, resolveRecipe, modeOf: (r) => modeOf(r), openSettings, openGenerateNew: (ed) => openGenerateNew(ed), openUpscale: (ed) => openUpscale(ed), genField: () => genField, genSyncRefs: () => genSyncRefs(),
     // New with a model (item 34, docs/PLAN_NEW_PRESETS.md section 8): the models with their aspects and size classes, the

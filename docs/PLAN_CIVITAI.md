@@ -270,18 +270,29 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
     the window as data URLs.
   - Tests: the search's request and filter and the picture fetch in plain Node against stand-ins; one gate step
     against a stub of the search, tiles backend.
-  - **The NSFW switch** (the user, 2026-12-29: "civitai red und nsfw kann über switch aktiviert werden bei den
-    loras"). Decided: SFW stays the default; a switch *NSFW (civitai.red)* in the Civitai dialog of the LoRAs section
-    is an explicit opt-in, off in every new profile (`settings.civitai.mature: false`), kept in the settings, asked
-    once with the app's own question each time it is turned on; on, main's search asks `civitai.red/api/v1/models`
-    with `nsfw=true` and lists every rating but "blocked" (32), and the previews of those ratings are loaded, still
-    through main. Main reads the switch from its own settings, never from the window's request. Turning it off asks
-    nothing.
+  - **The NSFW switch, split by build** (the user, 2026-12-29: "civitai red und nsfw kann über switch aktiviert
+    werden bei den loras"; then "ne, dann lass es raus" after Store policy 11.7 was named; then "ja, noch besser" to
+    the two-build proposal). Decided:
+    - **The Store build** (the MSIX, `msix.isStore()`: `process.windowsStore`) has no switch: the search shows PG and
+      PG-13 only, never civitai.red, runs keep `allowMatureContent: false`. Why: Microsoft Store policy 11.7 forbids
+      sexually explicit content in a product, with no opt-in exception, and content the app loads from a server counts.
+    - **The GitHub builds** (Windows installer and portable, Mac, Linux) have a switch *NSFW (civitai.red)* in the
+      Civitai dialog of the LoRAs section, off in every new profile (`settings.civitai.mature: false`), asked with the
+      app's own question each time it is turned on. It follows the user's Civitai account: it turns on only with a
+      stored key and while the account shows mature content (Civitai does the age check); otherwise it stays off and
+      says why. No PIN of Scumble's own. On, main's search asks `civitai.red/api/v1/models` with `nsfw=true` and lists
+      every rating but "blocked" (32); the previews of those ratings load, still through main. Main decides
+      (`civitai_air.js` `matureFor`: the build, the key, the setting, the account), never the window's request.
+    - The SFW path is the default, and every gate checks it first.
   - **Open (the user's word):** (a) whether the switch should also set `allowMatureContent` on the run itself (today
     every run sends `false` with `upgradeMode: "manual"`, so a mature result is withheld and charged; on would also
-    pay in yellow Buzz); (b) the Microsoft Store listing's age rating, now that the app can show mature previews
-    behind an opt-in: Partner Center's questionnaire may need a new look before a Store update ships it; not decided
-    here.
+    pay in yellow Buzz); (b) a lawyer's check under German youth-protection law (JMStV) before any sale: a switch is
+    no age verification, and leaning on Civitai's own check is a reading, not advice.
+  - **Unverified:** how the account is asked. Civitai documents no mature flag on `/api/v1/me` (read 2026-12-29:
+    id, username, tier, status, isMember, subscriptions); its `/api/v1/images` reference says authenticated callers
+    "see content up to their configured browsing level", so Scumble asks that endpoint with the key for
+    `browsingLevel=28` (R, X, XXX) and reads the account as mature when any such picture comes back. A live run with an
+    account each way settles it.
 
 Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
 (billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
@@ -574,14 +585,22 @@ paid runs, 175 Buzz, all FLUX.2 [klein] 9B):
   fetch, its redirect and refusals; three mutations caught); `loras_test.py` `civitai_search_grid_through_the_dialog`
   (cards, previews, More, a typed and an empty search, a link not searched, the sort, a card's row), and the C6 step
   stubs the search now (an empty row searches on open).
-- The NSFW switch (the same day, the user's addition): `settings.js` `civitai.mature: false`; `civitai_air.js`
-  `searchLoras(a, { mature })` (main's IPC handler passes `settings.get().civitai.mature === true`; `SITE_MATURE`
+- The NSFW switch, split by build (the same day): `settings.js` `civitai.mature: false`; `civitai_air.js`
+  `accountMature` (the key's account asked at `/api/v1/images?browsingLevel=28`), `matureFor({ store, key, on,
+  fresh })` (not available in the Store build; off without a key or with the setting off; on while the account shows
+  mature content, kept an hour per key, an unanswered ask not kept), `searchLoras(a, { mature })` (`SITE_MATURE`
   `https://civitai.red/api/v1`, `nsfw=true`, every level but 32; a card carries `mature`); civitai.red links resolve
-  (`HOSTS`); `host.shell.civitaiMature` / `setCivitaiMature` (the window's copy kept in step, the API providers dialog
-  writes `civitai` from it) / `confirm`; the dialog's `.ipc-civ-nsfw` switch asks before it turns on, a press in the
-  question is no press outside (`pk.asking`). Read live 2026-12-29: civitai.red's site API answers like civitai.com's,
-  the previews stay on image.civitai.com. Tests: `civitai_test.js` section 16 (two mutations caught: the window's word,
-  the blocked level), the gate step's switch part (the question guard's mutation caught).
+  (`HOSTS`). Main: IPC `provider:civitaiMature` (the state), `provider:civitaiSetMature` (off at once; on asks the
+  account afresh and writes the setting only when it says on), the search's `mature` is `matureFor`'s answer. Renderer:
+  `host.civitaiMatureState` / `civitaiSetMature`, `host.shell.noteCivitaiMature` (the window's copy follows main, since
+  the API providers dialog writes `civitai` from it) and `host.shell.confirm`; the dialog's `.ipc-civ-nsfw` hidden when
+  main says not available, asks before it turns on, names the account's refusal in the note, a press in the question is
+  no press outside (`pk.asking`). Read live 2026-12-29: civitai.red's site API answers like civitai.com's, the
+  previews stay on image.civitai.com. Tests: `civitai_test.js` section 16 (the Store build, the key, the account each
+  way, the cache, a refused key, no answer; mutations of the Store gate, the account test, the window's word and the
+  blocked level caught), the gate step's switch part after the SFW part (Keep it off, the account's refusal, on, off,
+  the Store build's dialog without the switch; mutations of the Store hiding, the refusal and the question guard
+  caught).
 
 ## 8. The first live run (for the user; German, as the user reads it)
 
