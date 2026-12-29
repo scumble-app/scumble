@@ -306,8 +306,20 @@ async function fetchPicture(url, o = {}) {
 // Civitai documents no mature flag on /api/v1/me (read 2026-12-29: id, username, tier, status, isMember,
 // subscriptions). Its /api/v1/images reference says "Authenticated callers see content up to their configured browsing
 // level"; so the account is asked for R / X / XXX pictures (browsingLevel 28) with the key, and it shows mature content
-// when any comes back. Not run against Civitai yet: a live run settles whether a capped account answers empty.
+// when any comes back.
+// Read live 2026-12-29 (the user's account shows mature content and was refused): /api/v1/images answers nsfwLevel as
+// a word ("None", "Soft", "Mature", "X"), not the bit mask /api/v1/models uses, so the integer test never matched.
+// The same read without any key also returned Mature and X pictures for browsingLevel 28 on civitai.com and
+// civitai.red: this ask proves that the key works and that Civitai serves mature pictures, not the account's own
+// setting (Civitai's site API documents none; recorded in docs/PLAN_CIVITAI.md, the decision is the user's).
 const MATURE_LEVELS = 28;
+const MATURE_WORDS = new Set(["mature", "x", "xxx"]);
+/** A picture's nsfwLevel as /api/v1/images gives it (a word) or as a bit mask (the models API): R, X or XXX. */
+function matureLevel(v) {
+    if (typeof v === "string" && !/^\d+$/.test(v.trim())) return MATURE_WORDS.has(v.trim().toLowerCase());
+    const n = +v;
+    return Number.isInteger(n) && n > 0 && (n & MATURE_LEVELS) !== 0 && (n & 32) === 0;
+}
 const MATURE_TTL_MS = 60 * 60 * 1000;
 const matureCache = new Map();
 
@@ -322,7 +334,7 @@ async function accountMature(key, o = {}) {
         if (!r.ok) return { allowed: null, why: `Civitai did not say whether your account shows mature content (HTTP ${r.status}); the switch stays off for now.` };
         const j = await r.json();
         const items = j && Array.isArray(j.items) ? j.items : [];
-        if (items.some((i) => i && Number.isInteger(+i.nsfwLevel) && (+i.nsfwLevel & MATURE_LEVELS) !== 0)) return { allowed: true, why: null };
+        if (items.some((i) => i && matureLevel(i.nsfwLevel))) return { allowed: true, why: null };
         return { allowed: false, why: "Your Civitai account does not show mature content. Turn it on in your account's settings at civitai.com (Civitai checks your age there), then switch it on here again." };
     } catch (err) {
         return { allowed: null, why: `Civitai did not answer (${String((err && err.message) || err).slice(0, 80)}); the switch stays off for now.` };
@@ -350,4 +362,4 @@ async function matureFor(s, o = {}) {
     return { available: true, on: acc.allowed === true, why: acc.allowed === true ? null : acc.why };
 }
 
-module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, searchLoras, fetchPicture, pictureUrl, accountMature, matureFor, SEARCH_BASES, FAMILIES, HOSTS, SITE, _matureCache: matureCache };
+module.exports = { resolveResource, parseRef, baseFits, lorasMap, airOfVersion, searchLoras, fetchPicture, pictureUrl, accountMature, matureFor, matureLevel, SEARCH_BASES, FAMILIES, HOSTS, SITE, _matureCache: matureCache };

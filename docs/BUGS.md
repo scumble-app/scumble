@@ -128,6 +128,11 @@ The Civitai provider (`electron/main/providers/civitai.js`, `civitai_air.js`, `d
 Civitai's developer pages and its OpenAPI file and tested against a mock. These are guesses in the code until the
 first live run (`docs/PLAN_CIVITAI.md` §8 has the steps) or Civitai's support answers them:
 
+- **The NSFW switch's account check (2026-12-29):** it refused the user's account, which shows mature content:
+  `/api/v1/images` gives `nsfwLevel` as a word (`Mature`, `X`), not a bit mask (fixed, `civitai_air.js`
+  `matureLevel`). Not fixed, since it is a decision: that endpoint also returns Mature and X pictures to a caller with
+  no key, so the check proves a working key, not the account's setting, which Civitai's site API does not expose
+  (`docs/PLAN_CIVITAI.md`, C8).
 - **Settled 2026-12-29 (the user's key, FLUX.2 [klein] 9B, four paid runs, 175 Buzz):** the whatif answers
   `cost: { base, factors: { base, quantity }, fixed: { format: 2 }, tips: { civitai, creators }, total }` and
   `transactions: { insufficientBuzz, list: [{ type: "debit", amount, accountType: "blue" }] }`, so "about N Buzz"

@@ -748,17 +748,24 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
             st3.on === true && u3.origin + u3.pathname === "https://civitai.com/api/v1/images" && u3.searchParams.get("browsingLevel") === "28" && calls[0].auth === "Bearer k1", short([st3, calls[0].url]));
         await AIRM.matureFor({ store: false, key: "k1", on: true }, { fetch: af });
         check("... kept for an hour per key: asked again, no request", calls.length === 1);
+        // as /api/v1/images answers live (2026-12-29): the level as a word, not a bit mask
+        acct = { status: 200, items: [{ nsfwLevel: "None" }, { nsfwLevel: "Mature" }, { nsfwLevel: "X" }] };
+        const stw = await AIRM.matureFor({ store: false, key: "kw", on: true }, { fetch: af });
+        acct = { status: 200, items: [{ nsfwLevel: "None" }, { nsfwLevel: "Soft" }] };
+        const stw2 = await AIRM.matureFor({ store: false, key: "kw2", on: true }, { fetch: af });
+        check("the images API's level words: Mature / X back is on, None / Soft only is off; words and masks read alike",
+            stw.on === true && stw2.on === false && AIRM.matureLevel("XXX") && AIRM.matureLevel(8) && AIRM.matureLevel("4") && !AIRM.matureLevel("Soft") && !AIRM.matureLevel(2) && !AIRM.matureLevel(32) && !AIRM.matureLevel("Blocked") && calls.length === 3, short([stw, stw2, calls.length]));
         acct = { status: 200, items: [{ nsfwLevel: 1 }, { nsfwLevel: 2 }] };
         const st4 = await AIRM.matureFor({ store: false, key: "k1", on: true, fresh: true }, { fetch: af });
         acct = { status: 200, items: [] };
         const st5 = await AIRM.matureFor({ store: false, key: "k2", on: true }, { fetch: af });
-        check("an account that answers only PG / PG-13 or nothing: off, and the reason names the account's own setting", st4.on === false && /account does not show mature content/.test(st4.why) && st5.on === false && calls.length === 3, short([st4, st5]));
+        check("an account that answers only PG / PG-13 or nothing: off, and the reason names the account's own setting", st4.on === false && /account does not show mature content/.test(st4.why) && st5.on === false && calls.length === 5, short([st4, st5]));
         acct = { status: 401, items: [] };
         const st6 = await AIRM.matureFor({ store: false, key: "k3", on: true }, { fetch: af });
         acct = { status: 503, items: [] };
         const st7 = await AIRM.matureFor({ store: false, key: "k4", on: true }, { fetch: af });
         await AIRM.matureFor({ store: false, key: "k4", on: true }, { fetch: af });
-        check("a refused key: off; no answer: off and not kept (asked again next time)", st6.on === false && /refused the stored key/.test(st6.why) && st7.on === false && /HTTP 503/.test(st7.why) && calls.length === 6, short([st6, st7, calls.length]));
+        check("a refused key: off; no answer: off and not kept (asked again next time)", st6.on === false && /refused the stored key/.test(st6.why) && st7.on === false && /HTTP 503/.test(st7.why) && calls.length === 8, short([st6, st7, calls.length]));
         const MAIN = fs.readFileSync(path.join(ROOT, "electron", "main", "main.js"), "utf8");
         check("main: the search's switch is matureFor's answer (Store build, key, setting, account), settings.civitai.mature written only after it says on",
             /mature: \(await civitaiMature\(false\)\)\.on === true/.test(MAIN) && /store: msix\.isStore\(\)/.test(MAIN) && /if \(st\.on\) settings\.set\(\{ civitai: \{ \.\.\.cur, mature: true \} \}\)/.test(MAIN));

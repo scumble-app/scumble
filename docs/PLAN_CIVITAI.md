@@ -291,8 +291,15 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
   - **Unverified:** how the account is asked. Civitai documents no mature flag on `/api/v1/me` (read 2026-12-29:
     id, username, tier, status, isMember, subscriptions); its `/api/v1/images` reference says authenticated callers
     "see content up to their configured browsing level", so Scumble asks that endpoint with the key for
-    `browsingLevel=28` (R, X, XXX) and reads the account as mature when any such picture comes back. A live run with an
-    account each way settles it.
+    `browsingLevel=28` (R, X, XXX) and reads the account as mature when any such picture comes back.
+  - **Read live 2026-12-29** (the user's account shows mature content, and the switch refused it): `/api/v1/images`
+    answers `nsfwLevel` as a word (`None`, `Soft`, `Mature`, `X`), not the bit mask of `/api/v1/models`, so the
+    integer test never matched (fixed: `matureLevel` reads words and masks). The same ask **without any key** returned
+    Mature and X pictures too (civitai.com and civitai.red; without a level only `None`): so the ask proves that the key
+    works and that Civitai serves mature pictures, **not the account's own setting**. Civitai's site API documents no
+    such setting (`/api/v1/me`: id, username, tier, status, isMember, subscriptions). **Open, the user's word:** keep
+    the switch on "a working key" only, try OAuth (Civitai recommends it for third-party apps; whether a token carries
+    the browsing level is unread), or something else.
 
 Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
 (billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
