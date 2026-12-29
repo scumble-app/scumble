@@ -505,7 +505,16 @@ module.exports = {
         const auth = "Bearer " + ctx.key;
         ctx.jobSent = false;
         // the price first (C2): the same workflow as a whatif under its own id; refused, or asked, before the real one
-        const est = estimateOf(await submit(workflowOf(input, quoteIdOf(externalId)), ctx, who, { whatif: true }));
+        const quote = await submit(workflowOf(input, quoteIdOf(externalId)), ctx, who, { whatif: true });
+        // the quote's breakdown and what it priced, for the log (no key, no pictures): the docs' price formulas are
+        // not trusted since the first live run (a 9B edit charged 60 Buzz where the formula said 4)
+        if (typeof ctx.log === "function") {
+            const shown = {};
+            for (const [k, v] of Object.entries(input)) shown[k] = k === "images" ? `${(v || []).length} picture(s)` : k === "image" ? "1 picture" : k === "prompt" || k === "negativePrompt" ? `${String(v).length} chars` : v;
+            const c = quote && quote.cost, t = quote && quote.transactions;
+            ctx.log(`${who}: quote ${JSON.stringify({ input: shown, cost: c || null, transactions: t ? { insufficientBuzz: t.insufficientBuzz, list: t.list } : null })}`.slice(0, 1800));
+        }
+        const est = estimateOf(quote);
         sent.estimate = est.total == null ? undefined : est.total;
         if (est.fees) sent.estimateFees = est.fees;
         await costGate(est, ctx, who, { unit: "Buzz", label: "Civitai", limit: ctx.askAbove == null ? ASK_FIELD.default : limitOf(ctx.askAbove, ASK_FIELD.default, ASK_FIELD.max), where: WHERE, buyUrl: BUY_URL });

@@ -20,7 +20,8 @@
       "limits": {
         "max": 2048,
         "step": 8,
-        "min": 64
+        "min": 64,
+        "maxPixels": 1048576
       },
       "options": {
         "engine": "sdcpp",

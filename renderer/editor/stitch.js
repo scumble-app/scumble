@@ -461,8 +461,12 @@ export function planCrop(s, sel) {
         const scale = targetSize / Math.max(cw, ch);
         ew = Math.max(m, Math.round(cw * scale / m) * m);
         eh = Math.max(m, Math.round(ch * scale / m) * m);
-        if (limits && limits.pixels && ew * eh > limits.pixels) {
-            const k = Math.sqrt(limits.pixels / (ew * eh));
+        // `maxPixels`: the area Highres fix "max" stops at, for a provider that bills by the pixel (Civitai): x2 / x4
+        // still go up to `pixels` and `max`
+        const cap = limits && limits.maxPixels && (limits.mode || "max") === "max"
+            ? Math.min(limits.maxPixels, limits.pixels || Infinity) : limits && limits.pixels;
+        if (cap && ew * eh > cap) {
+            const k = Math.sqrt(cap / (ew * eh));
             ew = Math.max(m, Math.floor(ew * k / m) * m);
             eh = Math.max(m, Math.floor(eh * k / m) * m);
         }

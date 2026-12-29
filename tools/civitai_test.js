@@ -174,7 +174,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
 (async () => {
     await section("1. the recipe's civitai variant against the schema", async () => {
         const edit = merged("Flux2KleinEditImageInput").props;
-        check("the variant: input edit, engine flux2 / model klein, the size grid 512..2048 by 16 in limits and options", V.input === "edit" && V.options.engine === "flux2" && V.options.model === "klein" && eq(V.limits, { max: 2048, step: 16, min: 512 }) && V.options.min === 512 && V.options.max === 2048 && V.options.step === 16, short(V));
+        check("the variant: input edit, engine flux2 / model klein, the size grid 512..2048 by 16 in limits and options, max at 1 MP", V.input === "edit" && V.options.engine === "flux2" && V.options.model === "klein" && eq(V.limits, { max: 2048, step: 16, min: 512, maxPixels: 1048576 }) && V.options.min === 512 && V.options.max === 2048 && V.options.step === 16, short(V));
         check("... the schema's width and height range is 512..2048", edit.width.minimum === 512 && edit.width.maximum === 2048 && edit.height.minimum === 512 && edit.height.maximum === 2048);
         const rows = Object.fromEntries(V.settings.map((r) => [r.key, r]));
         check("every Settings row is a field of the Klein input", V.settings.every((r) => r.key in edit), short(V.settings.map((r) => r.key)));
@@ -489,7 +489,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("the Qwen recipe: Civitai alone and its default; the edit on 2511, a new image on latest (each in its schema's enum)",
             QR.default === "civitai" && eq(Object.keys(QR.providers), ["civitai"]) && Q.options.version === "2511" && qe.version.enum.includes("2511") && Q.options.text_version === "latest" && qc.version.enum.includes("latest"), short(Q.options));
         check("... ten pictures at most (the crop and nine references, the schema's maxItems), sizes 64..2048 on an 8 px grid, the prompt at most 10,000",
-            Q.options.max_images === qe.images.maxItems && Q.options.min === qc.width.minimum && Q.options.max === qc.width.maximum && Q.options.step === 8 && eq(Q.limits, { max: 2048, step: 8, min: 64 }) && Q.options.prompt_max === qe.prompt.maxLength);
+            Q.options.max_images === qe.images.maxItems && Q.options.min === qc.width.minimum && Q.options.max === qc.width.maximum && Q.options.step === 8 && eq(Q.limits, { max: 2048, step: 8, min: 64, maxPixels: 1048576 }) && Q.options.prompt_max === qe.prompt.maxLength);
         check("... its Settings rows are fields of the Qwen input, inside the schema's ranges", within(Q.settings, qe), short(Q.settings.map((r) => r.key)));
 
         let x = await run(qreq({ references: [REF[0], REF[1]], negative: "blurry" }));
@@ -622,6 +622,25 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         const { _lorasOfRequest } = require(path.join(PROV, "index.js"));
         const lr = _lorasOfRequest({ air: true, rows: [{ name: A9, strength: 1, on: true, base: "Flux.2 Klein 9B", label: "Neon", extra: 1 }] });
         check("main's request check keeps an AIR row's base and label and the air mark", lr && lr.air === true && lr.rows[0].base === "Flux.2 Klein 9B" && lr.rows[0].label === "Neon" && !("extra" in lr.rows[0]) && !("declared" in lr), short(lr));
+    });
+
+    await section("14. the crop's size: Highres fix max stops at 1 MP on Civitai's edits (Civitai bills by the pixel, live 2026-12-29)", async () => {
+        const S = await import(require("url").pathToFileURL(path.join(ROOT, "renderer", "editor", "stitch.js")).href);
+        const W = 4000, H = 3000;
+        const planOf = (b, l, mode) => S.planCrop({ width: W, height: H, gen: { mode: "api", denoise: 1 }, crop: { context: "auto", feather: "auto", fill: "none", paste: "selection" }, params: { padding: 0, target_size: 0, feather: 0, multiple_of: 16 }, limits: { ...l, mode }, base: null }, { bounds: b, fullW: W, fullH: H });
+        const lim = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", f + ".json"), "utf8")).providers.civitai.limits;
+        const area = (p) => p.ew * p.eh;
+        const K = lim("flux2_klein"), Q = lim("qwen_image_edit_2511"), SX = lim("sdxl");
+        check("Klein's and Qwen 2511's Civitai limits carry maxPixels 1 MP; SDXL keeps its own 1.5 MP pixels", K.maxPixels === 1048576 && Q.maxPixels === 1048576 && !SX.maxPixels && SX.pixels === 1572864, short([K, Q, SX]));
+        const box = [1000, 1000, 1600, 1450];
+        const pm = planOf(box, K, "max"), p2 = planOf(box, K, "x2"), pc = planOf(box, K, "crop");
+        check("max: a 600 x 450 selection goes at most 1 MP (not 2048 a side)", area(pm) <= 1048576 && area(pm) > 800000 && pm.ew % 16 === 0 && pm.eh % 16 === 0, `${pm.ew} x ${pm.eh}`);
+        check("x2 still doubles it past 1 MP (up to 2048 a side)", area(p2) > 1048576 && Math.max(p2.ew, p2.eh) <= 2048, `${p2.ew} x ${p2.eh}`);
+        check("crop keeps the crop's own size (on the 16 px grid)", Math.abs(pc.ew - pc.cw) <= 16 && Math.abs(pc.eh - pc.ch) <= 16, `${pc.ew} x ${pc.eh} for ${pc.cw} x ${pc.ch}`);
+        const big = planOf([0, 0, 4000, 3000], K, "max");
+        check("max on the whole 4000 x 3000 picture: 1 MP too", area(big) <= 1048576, `${big.ew} x ${big.eh}`);
+        const fal = planOf(box, { max: 2048, step: 16, min: 512 }, "max");
+        check("a variant without maxPixels still goes to its max (the rule is Civitai's alone)", Math.max(fal.ew, fal.eh) === 2048, `${fal.ew} x ${fal.eh}`);
     });
 
     const failed = results.filter((x) => !x).length;
