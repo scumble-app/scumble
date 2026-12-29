@@ -294,7 +294,13 @@ user's yes in chat. The A-side open call (humans, no theme, no fee, deadline 202
 - A live run of Nano Banana 2.1 (about $0.05 at 2K with the user's key) settles v1 / v1beta and the thinking level's
   spelling (`docs/PLAN_0_1_43.md` §5); the ComfyUI window's layout was never seen in a real ComfyUI page.
 - R2-S15c: the 15k `exportperf` of lens blur (on the GPU since 0.1.46) before the aperture-cap decision.
-- winget-pkgs#450107: after the merge, `winget show scumble` against the Store app (the short name may be ambiguous).
+- winget-pkgs#450107 (0.1.45) was **closed by the stale bot on 2026-12-28**: stephengillie asked on 2026-12-10 for a
+  `PrivacyUrl` and nobody answered. **With the next release** (the user, 2026-12-29: "mach es mit der nächsten
+  version"): a new PR `DenRakEiw.Scumble` at that version, the installer and its SHA-256 from `scumble-app/scumble`,
+  every URL on `scumble-app`, `PrivacyUrl`
+  `https://github.com/scumble-app/scumble/blob/main/docs/CODE_SIGNING_POLICY.md#privacy-policy` (Civitai named there
+  first if it ships), one line to stephengillie naming #450107; outward-facing, so ask once before opening it. After
+  the merge, `winget show scumble` against the Store app (the short name may be ambiguous).
 - The GitHub MCP registry: onboarding requested in github/github-mcp-server#1257 (2026-10-10), no answer on 2026-10-13.
   Smithery is out (HTTP servers only, `docs/PLAN_MCP_LISTINGS.md`).
 
