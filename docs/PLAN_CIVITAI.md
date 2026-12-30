@@ -300,6 +300,8 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
     such setting (`/api/v1/me`: id, username, tier, status, isMember, subscriptions). **Open, the user's word:** keep
     the switch on "a working key" only, try OAuth (Civitai recommends it for third-party apps; whether a token carries
     the browsing level is unread), or something else.
+  - After the fix (`ad7f6f03`) the switch turned on for the user's account (the user, 2026-12-29: "geht hab nsfw
+    loras"; read in the window: `settings.civitai.mature` true, 20 cards from civitai.red, the note "NSFW is on").
 
 Not planned (each only on the user's word): a `customComfy` spike for a real mask through a graph of Scumble's own
 (billed by runtime, its node packs as AIRs); a gpt-image-2 variant with `maskImage`; the other engines of §1; the free
