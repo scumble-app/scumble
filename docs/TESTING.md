@@ -1095,6 +1095,18 @@ Known flakes; **re-run before believing any of these**:
   the three steps by `SCUMBLE_EDITOR_ONLY`, and the full `editor` on tiles (149 steps, 215 s). Ruled out: the history
   change (its own test and every other gate green; the steps that failed read no undo state).
 
+- 2026-12-30 (0.1.66 prepared, `rel66` on the dev tree, 70 gates on both backends side by side, then `rel66-exe`, 56
+  gates against the exe; the user worked at the machine with a dev instance open on 9555): real failures `oxen` and
+  `magnific` (Civitai's variants stood after those two, fixed by a move); `clip`, `log`, `videoframe` (tiles) and
+  `brush` (canvas) red side by side, green on the serial reruns `rel66r-on` / `rel66r-off`; `comfyview` red on both
+  serial reruns too (the control step "Ctrl+Shift+L in the editor's window reached no menu", and once "Cannot find
+  default execution context" / "mic denied: no question in the bar"), as at 0.1.63 while the user worked; `layered`
+  (tiles, "the renderer grew by 200 MB" on `crafted_bomb.ora`) red on the serial rerun too; `nodecopy` red (the
+  live node folder, as at 0.1.65); `pxjobs` canvas by design. Against the exe side by side: tiles `editor`
+  (`helper_inputs_read_levels_and_upload_nothing`), `export` (`a_run_off_the_window_sends_what_the_window_sent`, 1
+  byte by 3 levels), `layered`, `log`, `comfyview`; canvas `editor` (420 s timeout), `generate` (the deadline's
+  take-off), `log`, `videoframe`, `brush`, `comfyview`: all green serially (`rel66-exer-on` / `-off`; `layered`
+  tiles and `videoframe` canvas on a second rerun, `rel66-exer2-*`), `comfyview` 29 of 29 against the exe.
 - 2026-12-17 (0.1.65 prepared, `rel65` on the dev tree, 71 gates on both backends side by side, then `rel65-exe`, 56
   gates against the exe): on the dev tree `log` (tiles) and `layered` (both) red side by side, green on the serial
   reruns `rel65r-on` / `rel65r-off`; `skins` was a real failure (Variants C's Count read `--sc-fg-dim`, no token;
