@@ -1147,11 +1147,11 @@ try {
         if (questions.length !== 1 || !/civitai\.red/.test(questions[0][0]) || questions[0][1] !== "Show NSFW" || box.checked || saved.length || searched.length !== n0 || !panel.openPickerState())
             throw new Error("Keep it off: " + JSON.stringify({ questions, on: box.checked, saved, open: !!panel.openPickerState() }));
         reply = true;
-        setAnswer = { available: true, on: false, why: "Your Civitai account does not show mature content. Turn it on in your account's settings at civitai.com (Civitai checks your age there), then switch it on here again." };
+        setAnswer = { available: true, on: false, why: "Civitai served no mature pictures for your key, so the switch stays off." };
         box.checked = true; box.dispatchEvent(new Event("change"));
         if (!(await until(() => saved.length === 1))) throw new Error("the account's refusal: " + JSON.stringify(saved));
         await wait(50);
-        if (box.checked || st.el.dataset.mature || !/account does not show mature content/.test(note()) || searched.length !== n0 || JSON.stringify(noted) !== "[false]")
+        if (box.checked || st.el.dataset.mature || !/served no mature pictures for your key/.test(note()) || searched.length !== n0 || JSON.stringify(noted) !== "[false]")
             throw new Error("after the account's refusal: " + JSON.stringify({ on: box.checked, note: note(), searched: searched.length - n0, noted }));
         setAnswer = { available: true, on: true, why: null };
         box.checked = true; box.dispatchEvent(new Event("change"));

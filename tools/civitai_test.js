@@ -771,7 +771,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         const st4 = await AIRM.matureFor({ store: false, key: "k1", on: true, fresh: true }, { fetch: af });
         acct = { status: 200, items: [] };
         const st5 = await AIRM.matureFor({ store: false, key: "k2", on: true }, { fetch: af });
-        check("an account that answers only PG / PG-13 or nothing: off, and the reason names the account's own setting", st4.on === false && /account does not show mature content/.test(st4.why) && st5.on === false && calls.length === 5, short([st4, st5]));
+        check("an account that answers only PG / PG-13 or nothing: off, and the reason says no mature pictures came for the key", st4.on === false && /served no mature pictures for your key/.test(st4.why) && st5.on === false && calls.length === 5, short([st4, st5]));
         acct = { status: 401, items: [] };
         const st6 = await AIRM.matureFor({ store: false, key: "k3", on: true }, { fetch: af });
         acct = { status: 503, items: [] };

@@ -425,14 +425,15 @@ export function openAirPicker(host, ed, index) {
     sort.hidden = !family;
     bar.append(search, sort);
     // the NSFW switch (the user, 2026-12-29): not in the Store build (main says it is not available), off in every new
-    // profile; on only with a stored key and while the user's Civitai account shows mature content (main checks);
+    // profile; on only with a stored key that Civitai serves mature pictures to (main checks; the account's own
+    // setting is not readable through Civitai's site API, docs/PLAN_CIVITAI.md C8);
     // on, main's search asks civitai.red and shows mature LoRAs and previews. Turning it on asks first.
     const nsfw = mk("label", "ipc-civ-nsfw");
     const nsfwBox = mk("input", "");
     nsfwBox.type = "checkbox";
     nsfwBox.checked = false;
     nsfw.append(nsfwBox, document.createTextNode(" NSFW (civitai.red)"));
-    nsfw.title = "Off: safe-for-work LoRAs and previews from civitai.com. On: Civitai's mature LoRAs and previews too, from civitai.red, only while your Civitai account shows mature content. A run still asks Civitai for safe-for-work results.";
+    nsfw.title = "Off: safe-for-work LoRAs and previews from civitai.com. On (needs your working Civitai key): Civitai's mature LoRAs and previews too, from civitai.red. Scumble cannot read your Civitai account's own content setting. A run still asks Civitai for safe-for-work results.";
     nsfw.hidden = true;
     const grid = mk("div", "ipc-civ-grid");
     grid.setAttribute("role", "listbox");
@@ -551,7 +552,7 @@ export function openAirPicker(host, ed, index) {
             }) : false).finally(() => { pk.asking = false; });
             if (picker !== pk) return;
             if (!yes) return;
-            note.textContent = "Asking Civitai whether your account shows mature content \u2026";
+            note.textContent = "Checking your Civitai key \u2026";
         }
         const st = await host.civitaiSetMature(want);
         if (picker !== pk) return;

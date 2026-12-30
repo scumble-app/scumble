@@ -300,6 +300,9 @@ Each session writes its `docs/RECIPES.md` part (a section "Civitai (`civitai`)" 
     such setting (`/api/v1/me`: id, username, tier, status, isMember, subscriptions). **Open, the user's word:** keep
     the switch on "a working key" only, try OAuth (Civitai recommends it for third-party apps; whether a token carries
     the browsing level is unread), or something else.
+  - **Decided 2026-12-30** (the user, asked before 0.1.66: "Mit ehrlichem Text"): the switch ships as built, its texts
+    say what is checked (a working key that Civitai serves mature pictures to) and that Scumble cannot read the
+    account's own setting; the manual calls turning it on the user's own statement of being an adult. OAuth stays open.
   - After the fix (`ad7f6f03`) the switch turned on for the user's account (the user, 2026-12-29: "geht hab nsfw
     loras"; read in the window: `settings.civitai.mature` true, 20 cards from civitai.red, the note "NSFW is on").
 

@@ -4327,8 +4327,9 @@ a 320 px address; the window asks for each preview through main (`fetchPicture`,
 resolves its version link as a pasted link is resolved. The switch *NSFW (civitai.red)* (`settings.civitai.mature`,
 false by default; none in the Store build) makes main ask `civitai.red/api/v1/models` with `nsfw=true` and keep every
 rating but blocked (32), but only while `civitai_air.js` `matureFor` says on: not the Store build (`msix.isStore()`), a
-stored key, and the key's account showing mature content (`accountMature`: `/api/v1/images?browsingLevel=28` with the
-key, unverified live). Main writes the setting itself (`provider:civitaiSetMature`), never the window. Runs keep
+stored key that Civitai serves mature pictures to (`accountMature`: `/api/v1/images?browsingLevel=28` with the
+key; read live 2026-12-29: it answers mature pictures to a caller without a key too, so it checks the key, not the
+account's own setting). Main writes the setting itself (`provider:civitaiSetMature`), never the window. Runs keep
 `allowMatureContent: false`.
 
 **The job's note and the Cancel (C3).** The workflow's id is noted in `<userData>/cloudjobs.json` at the submit

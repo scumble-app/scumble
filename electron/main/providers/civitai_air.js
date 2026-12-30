@@ -335,7 +335,7 @@ async function accountMature(key, o = {}) {
         const j = await r.json();
         const items = j && Array.isArray(j.items) ? j.items : [];
         if (items.some((i) => i && matureLevel(i.nsfwLevel))) return { allowed: true, why: null };
-        return { allowed: false, why: "Your Civitai account does not show mature content. Turn it on in your account's settings at civitai.com (Civitai checks your age there), then switch it on here again." };
+        return { allowed: false, why: "Civitai served no mature pictures for your key, so the switch stays off." };
     } catch (err) {
         return { allowed: null, why: `Civitai did not answer (${String((err && err.message) || err).slice(0, 80)}); the switch stays off for now.` };
     } finally { clearTimeout(t); }
@@ -349,7 +349,7 @@ async function accountMature(key, o = {}) {
  */
 async function matureFor(s, o = {}) {
     if (s.store) return { available: false, on: false, why: "The Microsoft Store version shows safe-for-work LoRAs only." };
-    if (!s.key) return { available: true, on: false, why: s.on ? "No Civitai key is stored, so the search is safe-for-work: the switch follows your Civitai account." : "Store your Civitai key first (Settings \u203a API providers): the switch follows your Civitai account." };
+    if (!s.key) return { available: true, on: false, why: s.on ? "No Civitai key is stored, so the search is safe-for-work: the switch needs your working Civitai key." : "Store your Civitai key first (Settings \u203a API providers): the switch needs a working Civitai key." };
     if (!s.on) return { available: true, on: false, why: null };
     const fp = require("crypto").createHash("sha256").update(String(s.key)).digest("hex").slice(0, 16);
     const had = matureCache.get(fp);

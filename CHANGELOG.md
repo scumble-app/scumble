@@ -2,7 +2,7 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
-## Unreleased
+## 0.1.66 - 2026-12-30
 
 - **Civitai as an API provider**: a key row *Civitai* in Settings › API providers, and FLUX.2 [klein] on Civitai beside
   Black Forest Labs, fal.ai, WaveSpeedAI and Oxen.ai (Model 9B or the cheaper 4B, Steps, CFG), paid in Civitai's Buzz.
@@ -16,7 +16,11 @@ the section for its version; `docs/` and the commit history hold the technical d
   charged. While a run waits the bar says so ("Civitai is loading the model (place 3, about 40 s)", "waiting for a
   Civitai worker"); a Cancel says whether Civitai refunds the run (it had not started) or charges it (it was running).
   A run whose end Scumble could not see (the network gone, the app closed or crashed) is kept: its picture opens as a
-  document of its own once Civitai has it. Not run yet.
+  document of its own once Civitai has it. Run live with 9B and 4B (new pictures, edits, an edit with a 4000 x 3000
+  reference): a new 1024 x 1024 picture on 9B cost 10 Buzz, an edit at 1 megapixel 31 on 9B and 5 on 4B. Highres fix
+  *max* sends a Civitai edit at 1 megapixel at most, since Civitai bills by the pixel (an edit at 2048 x 2048 cost 74
+  on 9B); *x2* and *x4* still go up to 2048 a side. Cancel, the recovery of a lost run and the Buzz question were not
+  run live.
 - **Qwen Image Edit 2511 on Civitai**, a new recipe: edits of the crop with up to nine reference pictures beside it
   (no mask: the stitch keeps your selection), new images from the prompt (Qwen Image) or from reference pictures, Steps
   and CFG. **Z-Image Turbo and Z-Image [base] on Civitai** for Generate new. Paid in Buzz like FLUX.2 [klein] there.
@@ -31,6 +35,18 @@ the section for its version; `docs/` and the commit history hold the technical d
   paid. The rows are kept per recipe and route, apart from the same recipe's LoRAs on your ComfyUI or Comfy Cloud. A
   LoRA creator's licence fee shows beside the Buzz estimate. The SDXL Checkpoint row takes a civitai.com link too.
   `set_generation loras` takes AIRs and links on a Civitai route. Not run yet.
+- **Search Civitai's LoRAs**: in the LoRAs section of a Civitai recipe, *+* opens a search of Civitai's LoRAs for the
+  recipe's model (FLUX.2 [klein] at the Model row's size, Qwen, SDXL with Pony, Illustrious and NoobAI, Z-Image) as a
+  grid of cards with a preview, the name, the base model and the downloads, sorted by downloads, rating or newest, with
+  *More* for the next page; a click on a card makes the row, as a pasted link does, and a link or an AIR still works.
+  The search goes to Civitai's public site without your key, and the previews are fetched by Scumble itself. It shows
+  safe-for-work LoRAs and previews only (no LoRA Civitai rates above PG-13). Looked at live against Civitai's site.
+- **NSFW in the LoRA search, outside the Microsoft Store version**: the installer from GitHub, the portable copy, Mac
+  and Linux have a switch *NSFW (civitai.red)* in the search, off until you turn it on. It asks each time you turn it
+  on, needs your Civitai key stored and working, and then shows mature LoRAs and previews too, from civitai.red.
+  Scumble cannot read your Civitai account's own content setting, so turning it on is your own statement that you are
+  an adult. It changes only the search: runs still ask Civitai for safe-for-work results. The Microsoft Store version
+  has no such switch. Run live with the author's account.
 
 ## 0.1.65 - 2026-12-18
 
