@@ -575,6 +575,8 @@ paid runs, 175 Buzz, all FLUX.2 [klein] 9B):
   (a small crop cost 60 Buzz). `limits.maxPixels` (stitch.js `planCrop`) caps *max* at 1 MP on Klein's and Qwen
   2511's Civitai variants; *x2* / *x4* still go to 2048. `civitai_test.js` section 14.
 - §8's Buzz figures are low by the same factor; the list goes on from step 4 with the real prices in view.
+- Step 4 (2026-12-30, 4B): an edit at 1024 x 1024 with one picture quoted and charged 5 Buzz (`cost.base` 3,
+  `factors.base` 2.4, `fixed.format` 2), 30.7 s; the same edit on 9B is 31. 4B costs about a sixth of 9B.
 
 **C8 built 2026-12-29** (the user: "ja baue das"; looked at once in a scratch profile against the live site API, no key: Klein 9B LoRAs with their previews; 5 of 24 survived the SFW filter on the first page, so a page asks 60):
 - `civitai_air.js` `searchLoras` (`/api/v1/models?types=LORA&nsfw=false&limit=60&baseModels=..&query=..&sort=..&cursor=..`,
