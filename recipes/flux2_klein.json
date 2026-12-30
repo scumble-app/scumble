@@ -156,7 +156,8 @@
         "max": 2048,
         "step": 16,
         "loras": "air",
-        "lora_family": "klein"
+        "lora_family": "klein",
+        "names_by": { "modelVersion": { "9b": "FLUX.2 [klein] 9B (hosted)", "4b": "FLUX.2 [klein] 4B (hosted)" } }
       },
       "settings": [
         {

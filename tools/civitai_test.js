@@ -624,6 +624,18 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("main's request check keeps an AIR row's base and label and the air mark", lr && lr.air === true && lr.rows[0].base === "Flux.2 Klein 9B" && lr.rows[0].label === "Neon" && !("extra" in lr.rows[0]) && !("declared" in lr), short(lr));
     });
 
+    await section("14b. the status line on a Civitai run (live 2026-12-30): the model the run used, the charge line no warning", async () => {
+        const U = await import(require("url").pathToFileURL(path.join(ROOT, "renderer", "editor", "host_util.js")).href);
+        const rec = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "flux2_klein.json"), "utf8"));
+        const r = { ...rec, ...rec.providers.civitai, name: rec.name };
+        check("Klein on Civitai at 4b is named 4B, at 9b 9B; no params or another host: the recipe's own name",
+            /4B \(hosted\) via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "4b" })) && /9B \(hosted\) via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "9b" }))
+            && U.viaLine(r, "Civitai", 31) === rec.name + " via Civitai, 31 s" && U.runName({ name: "X", options: {} }, { modelVersion: "4b" }) === "X",
+            short([U.viaLine(r, "Civitai", 31, null, { modelVersion: "4b" }), U.viaLine(r, "Civitai", 31)]));
+        const ed = { statusKind: "info" };
+        check("\"Civitai charged N Buzz.\" alone keeps the line info; a note that says something was left out still makes it warn",
+            U.notesKind(ed, ["Civitai charged 6 Buzz."]) === "info" && U.notesKind(ed, ["Civitai charged 6 Buzz.", "The second reference stayed out."]) === "warn");
+    });
     await section("14. the crop's size: Highres fix max stops at 1 MP on Civitai's edits (Civitai bills by the pixel, live 2026-12-29)", async () => {
         const S = await import(require("url").pathToFileURL(path.join(ROOT, "renderer", "editor", "stitch.js")).href);
         const W = 4000, H = 3000;

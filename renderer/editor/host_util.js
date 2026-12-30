@@ -24,7 +24,7 @@ function sentTexts(snap) {
 // see or mend there, so their line is plain too; the separate areas' advice (eacharea.js areaHint) changes nothing, and
 // Comfy Cloud's GPT Image node sending no mask beside several pictures (comfycloud.js MASK_LEFT_OUT) still keeps the
 // result inside the selection
-const HINT_NOTE = /^\(wording guessed from the graph\)$|^Prompt expansion went as None |^Served by .+ \(Comfy Router's fallback provider\)\.$|^LoRAs: |^The LoRA rows stored for this recipe stayed out: |^\d+ separate areas; the crop goes at |^Comfy Cloud's GPT Image node takes a mask with one picture only/;
+const HINT_NOTE = /^\(wording guessed from the graph\)$|^Prompt expansion went as None |^Served by .+ \(Comfy Router's fallback provider\)\.$|^LoRAs: |^The LoRA rows stored for this recipe stayed out: |^\d+ separate areas; the crop goes at |^Comfy Cloud's GPT Image node takes a mask with one picture only|^Civitai charged \d+ Buzz\.$/;
 /** The kind of a line that appends a run's notes to the one before: red when a note says something was left out. */
 function notesKind(editor, notes) {
     return notes.some((n) => !HINT_NOTE.test(String(n))) ? "warn" : (editor.statusKind || "info");
@@ -252,12 +252,28 @@ const RELIGHT_DEFAULTS = Object.freeze({
  * LoRAs the run loaded (item 50, `loras` [{ name, strength }]) follow the route: "FLUX 3 Image Klein via your ComfyUI
  * + 2 LoRAs: Flux3_Targa 0.8, nyc_style 1.0, 14 s" (the history entry keeps a fixed set of fields, so they ride in it).
  */
-function viaLine(r, route, seconds, loras = null) {
-    const model = (r && (r.name || r.id)) || "";
+function viaLine(r, route, seconds, loras = null, params = null) {
+    const model = runName(r, params) || (r && r.id) || "";
     const secs = Number.isFinite(+seconds) && seconds !== null ? `, ${Math.round(+seconds)} s` : "";
     const n = Array.isArray(loras) ? loras.length : 0;
     const with_ = n ? ` + ${n} LoRA${n === 1 ? "" : "s"}: ${loraWords(loras)}` : "";
     return model || route ? `${model}${model && route ? " via " : ""}${route || ""}${with_}${secs}` : "";
+}
+
+/**
+ * The model's name as the run used it: a variant whose rows pick the model names it by the row's value
+ * (`options.names_by: { <row key>: { <value>: name } }`, Civitai's Klein 4B beside the recipe's 9B name), else the
+ * recipe's own name.
+ */
+function runName(r, params) {
+    const by = r && r.options && r.options.names_by;
+    if (by && params && typeof by === "object") {
+        for (const [key, names] of Object.entries(by)) {
+            const v = params[key];
+            if (v != null && names && typeof names[String(v)] === "string") return names[String(v)];
+        }
+    }
+    return (r && r.name) || "";
 }
 
 /** The shipped local Klein recipes and their model family (0.1.50 Q1). */
@@ -482,6 +498,6 @@ function objectId(o) {
     return n;
 }
 
-export { API_SIZES, AREA_RECIPE_CHANGED, AREA_STOPPED, AREA_STOPPED_API, CLOSED_MAX, ENCODER_MAX_SIDE, EXPORT_PERCENTS, HINT_NOTE, KEY_BAND_ROWS, KEY_MASK_RGB, MAX_EXPORT_SIDE, NOT_SENT, RELIGHT_DEFAULTS, RUN_GOING, SAVE_PIECE, SHAPE_ERROR, STATE_KEYS, SUBFOLDER, answeredSeed, aspectOf, boxesSchema, capExportSide, docMeta, documentQuestion, fmtMB, hashString, keyGreyRgba, stateKey, keyHelper, kleinEncoderHint, kleinRun, listWords, mosaicPixels, normPath, notesKind, objectId, plainObject, promptMissing, providerEdit, runIdOf, sentTexts, textOptions, upsampledNote, upscaleWords, viaLine, bindUtil };
+export { API_SIZES, AREA_RECIPE_CHANGED, AREA_STOPPED, AREA_STOPPED_API, CLOSED_MAX, ENCODER_MAX_SIDE, EXPORT_PERCENTS, HINT_NOTE, KEY_BAND_ROWS, KEY_MASK_RGB, MAX_EXPORT_SIDE, NOT_SENT, RELIGHT_DEFAULTS, RUN_GOING, SAVE_PIECE, SHAPE_ERROR, STATE_KEYS, SUBFOLDER, answeredSeed, aspectOf, boxesSchema, capExportSide, docMeta, documentQuestion, fmtMB, hashString, keyGreyRgba, stateKey, keyHelper, kleinEncoderHint, kleinRun, listWords, mosaicPixels, normPath, notesKind, objectId, plainObject, promptMissing, providerEdit, runIdOf, runName, sentTexts, textOptions, upsampledNote, upscaleWords, viaLine, bindUtil };
 
 function bindUtil(C) { host = C; }
