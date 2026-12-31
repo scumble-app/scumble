@@ -84,7 +84,7 @@ In detail, Scumble talks to these systems, and to nothing else:
 
 - **Your ComfyUI server**, at the address you enter in Settings › ComfyUI, when you run a
   local recipe, a helper node, or test the connection.
-- **An API provider** (ToAPIs, Google, OpenAI, Black Forest Labs, fal.ai, Replicate, WaveSpeedAI,
+- **An API provider** (ToAPIs, Google, OpenAI, Black Forest Labs, fal.ai, Replicate, WaveSpeedAI, Civitai,
   Comfy Cloud, OpenRouter, BytePlus ModelArk, MiniMax, Anthropic), only when you run a recipe or a prompt upsampling that names it,
   or click *check balance* next to its key, with the key you stored. Comfy Cloud is also asked for
   its LoRA lists while a key for it is stored and a Comfy Cloud recipe that takes LoRAs is selected
@@ -107,7 +107,15 @@ In detail, Scumble talks to these systems, and to nothing else:
   an answer carries a download link instead of the image, Scumble fetches that link, without the key
   ([RECIPES.md, "BytePlus ModelArk"](RECIPES.md#byteplus-modelark-ark)). MiniMax is reached at
   `api.minimax.io` or `api.minimax.cn`, the one the recipe's *Region* row names
-  ([RECIPES.md, "MiniMax"](RECIPES.md#minimax-minimax)).
+  ([RECIPES.md, "MiniMax"](RECIPES.md#minimax-minimax)). Civitai's API (`orchestration.civitai.com`) is
+  also asked, with the key, what a run will cost before every Civitai run, and a run whose end Scumble could not see is
+  read back there by its id, for up to a week, while the app has its note. The LoRA and Checkpoint rows of a Civitai
+  recipe and the LoRA search read Civitai's public site (`civitai.com/api/v1`, the preview pictures from Civitai's
+  picture hosts) without the key: a LoRA's name, base model and trigger words when you add a row or a run checks it,
+  and a page of search results with its previews while the search is open; no picture or prompt goes with these reads.
+  Only when you turn the search's NSFW switch on (not in the Microsoft Store copy), Scumble asks `civitai.com/api/v1/images`
+  once with your key whether Civitai serves mature pictures to it, and the search then reads `civitai.red/api/v1`
+  instead, without the key.
 - **Hugging Face**, when you click *Download* for a helper model in Settings › Helpers.
 - **GitHub Releases**, for the update check: the packaged app checks for a new version once,
   8 seconds after start, and downloads it in the background when one exists. This check can
