@@ -1,0 +1,80 @@
+{
+  "id": "civitai_fibo_2",
+  "kind": "provider",
+  "name": "Fibo 2.0 (Civitai)",
+  "family": "Civitai",
+  "refs": {
+    "name": "image {n}"
+  },
+  "description": "Bria's Fibo 2.0: Edit Turbo for the crop in four steps, Dev for new images. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt. No mask: the stitch keeps the selection. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "fibo2/editTurbo",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64,
+        "maxPixels": 1048576
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "fibo2",
+        "model": "editTurbo",
+        "text_model": "dev",
+        "label": "Fibo 2.0",
+        "text_refs": false,
+        "max_images": 16,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "loras": "air",
+        "lora_family": "fibo2"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 4,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 1,
+              "max": 10,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt. No mask: the stitch keeps the selection. A new image runs 30 steps at CFG 5, whatever the rows say. The bar shows Civitai's own estimate in Buzz before every run.",
+      "text": {
+        "fixed": {
+          "steps": 30,
+          "cfgScale": 5
+        }
+      }
+    }
+  }
+}

@@ -4305,8 +4305,26 @@ a new image), and `options.label` is the model's name in the words:
   does not answer, is refused before anything is sent.
 Steps and CFG are Settings rows on each; the negative prompt goes as `negativePrompt`.
 
+**The open models on engine `comfy` (0.1.67).** 24 recipes `recipes/civitai_*.json`, Civitai alone, family *Civitai*,
+written on 2026-12-31 from https://orchestration.civitai.com/openapi/v2-consumers.json (the schemas are in the excerpt);
+Civitai's docs pages do not describe most of them, and **none has run live**. Two more options: `text_model`, the model
+a new image from the prompt alone runs on where the edit has its own (Krea 2 `edit` / `turbo`, Boogu `edit` / `base` and
+`editTurbo` / `turbo`, Mage Flow `4b-edit` / `4b`, Fibo `editTurbo` / `dev`), and `edit_resolution`, for an edit whose
+size Civitai derives (Qwen Image 2.1, Ming): `resolution` is the square root of the crop's area, no width or height go.
+- *Edit and new:* `flux3Klein` distilled (10 pictures), `flux2Dev` (9), `qwen` 2.1 and 2.1-turbo (10), `krea2` (2),
+  `h3-image` (16, up to 4096 on 32 px), `ming` design (3), `boogu` (2), `mageflow` (16), `hidream-o1` dev (3, on 32 px),
+  `fibo2` (16; a new image takes no pictures and runs at `text.fixed`: 30 steps, CFG 5).
+- *Variation (`createVariant`, Strength 0.75) and new:* `flux1`, `anima`, `sd1`.
+- *New only:* `mossImage` (Model sft / base), `hidream` (Model fast / dev / full), `chroma`, `ernie` and its turbo, `lens`
+  turbo, `ideogram4`, `ponyV7`.
+- A *Checkpoint* row (an AIR in `model`, for `sd1` in `checkpointModel`): `flux1`, `chroma`, `ponyV7`, `sd1`.
+Which of them the recipe lists show is `settings.civitaiModels` (Settings › Civitai models, `shell_settings.js`
+`listedRecipe`, `CIVITAI_ON` the two ticked by default); `list_recipes` and Settings › Recipes keep all.
+Not built: the hosted models Civitai also resells (GPT Image, Nano Banana, Seedream, Ideogram 4.5 / 4.6, Grok, FLUX.2
+pro / max ...), which Scumble reaches through other providers.
+
 **LoRA rows by AIR (C6).** A variant with `options.loras: "air"` and `options.lora_family` (`klein`, `qwen`, `sdxl`,
-`zimage`; all five Civitai variants) takes up to five LoRA rows. They are kept per recipe *and* route
+`zimage`, and one per open model of 0.1.67, `civitai_air.js` `FAMILIES`; every Civitai variant) takes up to five LoRA rows. They are kept per recipe *and* route
 (`settings.recipeLoras["<id>@civitai"]`, `host.loraKey`), so a recipe's ComfyUI or Comfy Cloud files and its Civitai
 AIRs never mix. A row's name is typed or pasted as an AIR or a civitai.com link into the row's small dialog; main
 resolves it through Civitai's public site API (`providers/civitai_air.js` `resolveResource`, IPC

@@ -22,10 +22,32 @@ const TYPES = { lora: new Set(["lora", "locon", "dora", "lycoris"]), checkpoint:
  * case and spacing. Klein's size (4B / 9B) is matched against the run's Model row when the name says one.
  */
 const FAMILIES = {
-    klein: { label: "FLUX.2 Klein", test: (b) => /flux\.?\s*2.*klein|klein/i.test(b) },
-    qwen: { label: "Qwen Image", test: (b) => /^qwen/i.test(b) },
-    sdxl: { label: "SDXL (SDXL 1.0, Pony, Illustrious, NoobAI)", test: (b) => /sdxl|pony|illustrious|noob/i.test(b) },
+    klein: { label: "FLUX.2 Klein", test: (b) => /klein/i.test(b) && !/flux\.?\s*3/i.test(b) },
+    // the 20B model's base name is "Qwen" alone; "Qwen 2", "Qwen 2.1" and "Qwen 3" are models of their own
+    qwen: { label: "Qwen Image", test: (b) => /^qwen/i.test(b) && !/^qwen\s*(?:image\s*)?[23](?:\D|$)/i.test(b) },
+    sdxl: { label: "SDXL (SDXL 1.0, Pony, Illustrious, NoobAI)", test: (b) => /sdxl|pony|illustrious|noob/i.test(b) && !/pony\s*v?7/i.test(b) },
     zimage: { label: "Z-Image", test: (b) => /z[\s._-]?image/i.test(b) },
+    // the open models of 0.1.67 (Civitai's /api/v1/enums and its LoRAs' AIRs, read 2026-12-31)
+    flux3klein: { label: "FLUX.3 Klein", test: (b) => /flux\.?\s*3.*klein/i.test(b) },
+    flux2dev: { label: "FLUX.2 [dev]", test: (b) => /flux\.?\s*2/i.test(b) && !/klein/i.test(b) },
+    qwen21: { label: "Qwen Image 2.1", test: (b) => /^qwen\s*(?:image\s*)?2\.1/i.test(b) },
+    krea2: { label: "Krea 2", test: (b) => /^krea\s*2/i.test(b) },
+    moss: { label: "MOSS-Image", test: (b) => /^moss/i.test(b) },
+    h3image: { label: "MiniMax H3 Image", test: (b) => /h3\s*image/i.test(b) },
+    ming: { label: "Ming Image", test: (b) => /^ming/i.test(b) },
+    boogu: { label: "Boogu Image", test: (b) => /^boogu/i.test(b) },
+    mageflow: { label: "Mage Flow", test: (b) => /^mage\s*flow/i.test(b) },
+    hidream: { label: "HiDream I1", test: (b) => /^hidream(?!-?\s*o1)/i.test(b) },
+    hidreamo1: { label: "HiDream O1", test: (b) => /^hidream-?\s*o1/i.test(b) },
+    fibo2: { label: "Fibo 2.0", test: (b) => /^fibo\s*2/i.test(b) },
+    chroma: { label: "Chroma", test: (b) => /^chroma/i.test(b) },
+    anima: { label: "Anima", test: (b) => /^anima/i.test(b) },
+    ernie: { label: "ERNIE Image", test: (b) => /^ernie/i.test(b) },
+    lens: { label: "Lens", test: (b) => /^lens/i.test(b) },
+    ponyv7: { label: "Pony V7", test: (b) => /pony\s*v?7/i.test(b) },
+    ideogram4: { label: "Ideogram 4", test: (b) => /^ideogram\s*4(?:\.0)?$/i.test(b) },
+    flux1: { label: "FLUX.1 [dev]", test: (b) => /flux\.?\s*1/i.test(b) && !/kontext/i.test(b) },
+    sd15: { label: "SD 1.5", test: (b) => /^sd\s*1/i.test(b) },
 };
 
 /** A strength as Civitai takes it in the `loras` map (the editor's range, clamped). */
@@ -92,7 +114,7 @@ async function getJson(url, fetcher) {
 function airOfVersion(v, type) {
     if (v && typeof v.air === "string" && AIR.test(v.air)) return v.air;
     const b = String((v && v.baseModel) || "");
-    const eco = /klein|flux\.?\s*2/i.test(b) ? "flux2" : /^qwen/i.test(b) ? "qwen" : /pony/i.test(b) ? "pony" : /illustrious/i.test(b) ? "illustrious" : /sdxl/i.test(b) ? "sdxl" : /z[\s._-]?image/i.test(b) ? "zimage" : null;
+    const eco = /flux\.?\s*3/i.test(b) ? null : /klein|flux\.?\s*2/i.test(b) ? "flux2" : FAMILIES.qwen.test(b) ? "qwen" : /pony(?!\s*v?7)/i.test(b) ? "pony" : /illustrious/i.test(b) ? "illustrious" : /sdxl/i.test(b) ? "sdxl" : /z[\s._-]?image/i.test(b) ? "zimage" : null;
     if (!eco || !v || !v.modelId || !v.id) return null;
     return `urn:air:${eco}:${type === "checkpoint" ? "checkpoint" : "lora"}:civitai:${v.modelId}@${v.id}`;
 }
@@ -177,6 +199,26 @@ const SEARCH_BASES = {
     qwen: () => ["Qwen"],
     sdxl: () => ["SDXL 1.0", "Pony", "Illustrious", "NoobAI"],
     zimage: () => ["ZImageTurbo", "ZImageBase"],
+    flux3klein: () => ["Flux.3 Klein", "Flux.3 Klein-base"],
+    flux2dev: () => ["Flux.2 D"],
+    qwen21: () => ["Qwen 2.1", "Qwen 2.1 Turbo"],
+    krea2: () => ["Krea 2", "Krea 2 Turbo"],
+    moss: () => ["MOSS Image"],
+    h3image: () => ["MiniMax H3 Image"],
+    ming: () => ["Ming Image Design 0.1"],
+    boogu: () => ["Boogu", "Boogu Turbo"],
+    mageflow: () => ["MageFlow", "MageFlow Turbo"],
+    hidream: () => ["HiDream"],
+    hidreamo1: () => ["HiDream-O1"],
+    fibo2: () => ["Fibo 2.0"],
+    chroma: () => ["Chroma"],
+    anima: () => ["Anima", "Anima Turbo"],
+    ernie: () => ["Ernie", "Ernie Turbo"],
+    lens: () => ["Lens", "Lens Turbo"],
+    ponyv7: () => ["Pony V7"],
+    ideogram4: () => ["Ideogram 4.0"],
+    flux1: () => ["Flux.1 D", "Flux.1 Krea"],
+    sd15: () => ["SD 1.5"],
 };
 const SORTS = new Set(["Most Downloaded", "Highest Rated", "Newest"]);
 const SAFE_LEVEL = 3;              // PG and PG-13: what civitai.green shows

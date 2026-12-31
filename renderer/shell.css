@@ -284,6 +284,11 @@ body.shell-canvas-only #editor-host { position: fixed !important; inset: 0 !impo
 .ipc-lora-foot .ipc-lora-add { min-width: 28px; font-size: 14px; line-height: 1; }
 .ipc-lora-foot .ipc-lora-add:disabled { opacity: 0.45; cursor: default; }
 .ipc-lora-foot .ipc-lora-note { color: var(--sc-muted, #888); font-size: 11px; min-width: 0; }
+/* Settings › Civitai models: a tick per model */
+#set-civitai-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 2px 14px; margin: 6px 0; }
+#set-civitai-models label { display: flex; align-items: baseline; gap: 7px; padding: 3px 0; cursor: pointer; min-width: 0; }
+#set-civitai-models input { flex: none; margin: 0; align-self: center; }
+#set-civitai-models .shell-recipe-meta { color: var(--sc-muted, #888); font-size: 11px; white-space: nowrap; }
 /* the same section in the Generate new dialog */
 #gen-loras:not(:has(> .ipc-lora-section:not([hidden]))) { display: none; }
 #gen-loras summary { cursor: pointer; }

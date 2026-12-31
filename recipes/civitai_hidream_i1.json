@@ -1,0 +1,55 @@
+{
+  "id": "civitai_hidream_i1",
+  "kind": "provider",
+  "name": "HiDream I1 (Civitai)",
+  "family": "Civitai",
+  "description": "HiDream's open I1 image model. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "hidream",
+      "edit": false,
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "hidream",
+        "label": "HiDream I1",
+        "text_refs": false,
+        "prompt_max": 10000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "loras": "air",
+        "lora_family": "hidream"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "variant",
+          "label": "Model",
+          "spec": [
+            [
+              "fast",
+              "dev",
+              "full"
+            ],
+            {
+              "default": "fast"
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. Steps and CFG are the model's own. The bar shows Civitai's own estimate in Buzz before every run.",
+      "text": {}
+    }
+  }
+}

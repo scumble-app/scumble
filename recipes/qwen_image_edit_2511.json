@@ -1,8 +1,8 @@
 {
   "id": "qwen_image_edit_2511",
   "kind": "provider",
-  "name": "Qwen Image Edit 2511",
-  "family": "Qwen",
+  "name": "Qwen Image Edit 2511 (Civitai)",
+  "family": "Civitai",
   "refs": {
     "name": "image {n}"
   },

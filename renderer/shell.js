@@ -26,7 +26,7 @@ function ipcKind(err) {
 }
 import { getSecretGreeting, getScumbleWord, getScumbleLogo, runBrainfuck } from "./easteregg.js";
 import { shellState } from "./shell_state.js";
-import { addCloudMode, downloadErrors, fmtBytes, importRecipe, keysNote, listedRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, memoryReads, modeOf, openGeneration, openSettings, providerKeyState, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe, showKeysNote } from "./shell_settings.js";
+import { addCloudMode, downloadErrors, fmtBytes, importRecipe, keysNote, listedRecipe, tickCivitai, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, memoryReads, modeOf, openGeneration, openSettings, providerKeyState, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe, showKeysNote } from "./shell_settings.js";
 import { GEN_ASPECTS, genAspectFree, genEditor, genField, genFillAspects, genFillProviders, genFillRecipes, genFillSizes, genInstruction, genOpenSeq, genPresetOf, genSize, genSyncLoras, genSyncNote, genSyncRefs, genSyncSize, genSyncTemplateNote, genTransparencyRow, isPassRecipe, newCanvasChoices, newCanvasChosen, openGenerateNew, openUpscale, upEditor, upFactors, upFillFactors, upFillProviders, upNoteFactor, upResyncPass, upSyncNote } from "./shell_generate.js";
 import { REPO_URL, announceUpdate, releasePage, renderNetwork, renderUpdate, showStarNote, skipUpdate, updateAction, updateLinks, updateQuestionDetail } from "./shell_updates.js";
 import { cardMemory, cardShortfall, logMatches, logRow, logState, openConsole, renderLog, watchMemory } from "./shell_watch.js";
@@ -94,6 +94,7 @@ const ui = {
     providers: $("set-providers"), keysNote: $("set-keys-note"),
     gen: $("gen-dialog"), genMode: $("gen-mode"), genRecipe: $("gen-recipe"), genProvider: $("gen-provider"),
     genProviderRow: $("gen-provider-row"), genNote: $("gen-note"), genPrompt: null, genRefbar: $("gen-refbar"), genPromptHost: $("gen-prompt-host"), genLoras: $("gen-loras"),
+    civitaiModels: $("set-civitai-models"), civitaiState: $("set-civitai-state"), civitaiAll: $("set-civitai-all"), civitaiNone: $("set-civitai-none"),
     genUpsample: $("gen-upsample"), genUpsampleGo: $("gen-upsample-go"), genUpsampleNote: $("gen-upsample-note"),
     genAspect: $("gen-aspect"), genResolution: $("gen-resolution"), genWidth: $("gen-width"), genHeight: $("gen-height"),
     genSeed: $("gen-seed"), genSeedRandom: $("gen-seed-random"), genSizeNote: $("gen-size-note"), genBoxNote: $("gen-box-note"),
@@ -518,6 +519,8 @@ host.onModeChanged = (mode, editor) => {
         : "No ComfyUI recipe installed.", "warn");
 };
 ui.recipeImport.addEventListener("click", () => importRecipe());
+ui.civitaiAll.addEventListener("click", () => tickCivitai(true));
+ui.civitaiNone.addEventListener("click", () => tickCivitai(false));
 ui.recipeFolder.addEventListener("click", () => window.scumble.recipes.openFolder());
 
 // The template list at start. It used to sit inside saveCompat(), where only saving the

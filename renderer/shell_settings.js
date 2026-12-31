@@ -43,15 +43,62 @@ async function loadRecipes() {
     renderRecipeOptions(cur ? modeOf(cur) : (ui.recipe.dataset.mode || "local"));
 }
 
-/**
- * Whether the recipe lists (the picker, Generate new, New) show a recipe: one that runs on Civitai alone only with a
- * Civitai key stored (the user, 2026-12-31). Settings › Recipes and list_recipes keep all of them.
- */
-function listedRecipe(r) {
+/** The models on Civitai alone that are ticked until the user says otherwise (the two of 0.1.66). */
+const CIVITAI_ON = new Set(["qwen_image_edit_2511", "sdxl"]);
+
+/** A recipe that runs on Civitai and nowhere else. */
+function civitaiOnly(r) {
     const ids = r && r.kind === "provider" ? r.providerIds || Object.keys(r.providers || {}) : [];
-    if (ids.length !== 1 || ids[0] !== "civitai") return true;
-    const p = shellState.providers.find((x) => x.id === "civitai");
-    return !p || !!(p.key && p.key.set);
+    return ids.length === 1 && ids[0] === "civitai";
+}
+
+/** Its tick in Settings › Civitai models. */
+function civitaiTicked(id) {
+    const v = ((shellState.settings || {}).civitaiModels || {})[id];
+    return typeof v === "boolean" ? v : CIVITAI_ON.has(id);
+}
+
+const civitaiKeySet = () => { const p = shellState.providers.find((x) => x.id === "civitai"); return !p || !!(p.key && p.key.set); };
+
+/**
+ * Whether the recipe lists (the picker, Generate new, New) show a recipe: one that runs on Civitai alone only while it
+ * is ticked in Settings › Civitai models and a Civitai key is stored (the user, 2026-12-31). Settings › Recipes and
+ * list_recipes keep all of them.
+ */
+const listedRecipe = (r) => !civitaiOnly(r) || (civitaiKeySet() && civitaiTicked(r.id));
+
+/** Settings › Civitai models: one tick per model, what it does beside its name, its description as the tooltip. */
+function renderCivitaiModels() {
+    const rows = shellState.recipes.filter(civitaiOnly);
+    ui.civitaiModels.innerHTML = "";
+    for (const r of rows) {
+        const v = r.providers.civitai || {};
+        const l = document.createElement("label");
+        l.title = r.description || "";
+        const box = document.createElement("input");
+        box.type = "checkbox"; box.checked = civitaiTicked(r.id); box.dataset.id = r.id;
+        box.addEventListener("change", () => tickCivitai(box.checked, [r.id]));
+        const name = document.createElement("span");
+        name.textContent = String(r.name || r.id).replace(/ \(Civitai\)$/, "");
+        const meta = document.createElement("span");
+        meta.className = "shell-recipe-meta";
+        meta.textContent = v.edit === false ? "new images" : v.options && v.options.edit_op === "createVariant" ? "variation + new" : "edit + new";
+        l.append(box, name, meta);
+        ui.civitaiModels.appendChild(l);
+    }
+    const n = rows.filter((r) => civitaiTicked(r.id)).length;
+    ui.civitaiState.textContent = `${n} of ${rows.length} ticked` + (civitaiKeySet() ? "" : ", listed once a Civitai key is stored");
+}
+
+/** Ticks or unticks models (all without `ids`), stored at once; the recipe picker follows. */
+async function tickCivitai(on, ids = shellState.recipes.filter(civitaiOnly).map((r) => r.id)) {
+    const civitaiModels = { ...((shellState.settings || {}).civitaiModels || {}) };
+    for (const id of ids) civitaiModels[id] = !!on;
+    shellState.settings.civitaiModels = civitaiModels;
+    renderCivitaiModels();
+    const cur = shellState.recipes.find((r) => r.id === ui.recipe.value);
+    if (cur) renderRecipeOptions(modeOf(cur), cur.id);
+    await window.scumble.settings.set({ civitaiModels });
 }
 
 /** A recipe's name in those lists: the chosen provider's own (its variant's options.list_name) or the recipe's. */
@@ -482,6 +529,7 @@ async function renderProviders() {
         list.appendChild(row);
     }
     showKeysNote(info);
+    renderCivitaiModels();
 }
 
 /** Writes keysNote(info) into the API keys section. */
@@ -1051,4 +1099,4 @@ async function renderTileMode() {
     return t;
 }
 
-export { addCloudMode, chosenProvider, cloudModeOf, downloadErrors, fmtBytes, importRecipe, listedRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, modeOf, openGeneration, openSettings, providerKeyState, providerLabel, providerOptionLabel, recipeLabel, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe };
+export { addCloudMode, chosenProvider, cloudModeOf, downloadErrors, fmtBytes, importRecipe, listedRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, modeOf, openGeneration, openSettings, providerKeyState, providerLabel, providerOptionLabel, recipeLabel, refreshFileStats, renderCivitaiModels, tickCivitai, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe };

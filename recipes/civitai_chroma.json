@@ -1,0 +1,82 @@
+{
+  "id": "civitai_chroma",
+  "kind": "provider",
+  "name": "Chroma (Civitai)",
+  "family": "Civitai",
+  "description": "Lodestone's open Chroma1-HD. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "chroma",
+      "edit": false,
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "chroma",
+        "label": "Chroma",
+        "text_refs": false,
+        "air_fields": [
+          "model"
+        ],
+        "air_example": "urn:air:chroma:checkpoint:civitai:1330309@2164239",
+        "prompt_max": 10000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "loras": "air",
+        "lora_family": "chroma"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "model",
+          "label": "Checkpoint",
+          "spec": [
+            "STRING",
+            {
+              "default": "urn:air:chroma:checkpoint:civitai:1330309@2164239"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 28,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 3.5,
+              "min": 0,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. The bar shows Civitai's own estimate in Buzz before every run. The Checkpoint row takes another model of the same family by its AIR or its civitai.com page link.",
+      "text": {}
+    }
+  }
+}

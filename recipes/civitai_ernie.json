@@ -1,0 +1,68 @@
+{
+  "id": "civitai_ernie",
+  "kind": "provider",
+  "name": "ERNIE Image (Civitai)",
+  "family": "Civitai",
+  "description": "Baidu's open ERNIE Image. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "ernie/ernie",
+      "edit": false,
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "ernie",
+        "model": "ernie",
+        "label": "ERNIE Image",
+        "text_refs": false,
+        "prompt_max": 10000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "loras": "air",
+        "lora_family": "ernie"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 4,
+              "min": 0,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Text to image only on Civitai: it works in Generate new, not in Generate; reference layers are left out. The bar shows Civitai's own estimate in Buzz before every run.",
+      "text": {}
+    }
+  }
+}

@@ -128,6 +128,9 @@ The Civitai provider (`electron/main/providers/civitai.js`, `civitai_air.js`, `d
 Civitai's developer pages and its OpenAPI file and tested against a mock. These are guesses in the code until the
 first live run (`docs/PLAN_CIVITAI.md` §8 has the steps) or Civitai's support answers them:
 
+- **The 24 open models of 0.1.67** are in Civitai's OpenAPI file but mostly not on its docs pages: whether every key may
+  run them, and what they cost, shows only at the first estimate. A refusal there costs nothing.
+
 - **The NSFW switch's account check (2026-12-29):** it refused the user's account, which shows mature content:
   `/api/v1/images` gives `nsfwLevel` as a word (`Mature`, `X`), not a bit mask (fixed, `civitai_air.js`
   `matureLevel`). Not fixed, since it is a decision: that endpoint also returns Mature and X pictures to a caller with

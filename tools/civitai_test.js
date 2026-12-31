@@ -693,7 +693,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("4B asks the 4B names, no query when none, the cursor, Most Downloaded by default", eq(u2.searchParams.getAll("baseModels"), ["Flux.2 Klein 4B", "Flux.2 Klein 4B-base"]) && !u2.searchParams.has("query") && u2.searchParams.get("cursor") === "17344|462|2324315" && u2.searchParams.get("sort") === "Most Downloaded", asked[0].url);
         asked.length = 0;
         const bad = await AIRM.searchLoras({ family: "klein", cursor: "a&nsfw=true" }, { fetch: fake });
-        const nof = await AIRM.searchLoras({ family: "sd15" }, { fetch: fake });
+        const nof = await AIRM.searchLoras({ family: "nosuch" }, { fetch: fake });
         check("a cursor that is no cursor and an unknown family are refused before a request", bad.error && nof.error && !asked.length, short([bad, nof]));
         check("the other families' base names: Qwen, SDXL / Pony / Illustrious / NoobAI, Z-Image Turbo and Base",
             eq(AIRM.SEARCH_BASES.qwen(), ["Qwen"]) && eq(AIRM.SEARCH_BASES.sdxl(), ["SDXL 1.0", "Pony", "Illustrious", "NoobAI"]) && eq(AIRM.SEARCH_BASES.zimage(), ["ZImageTurbo", "ZImageBase"]));
@@ -783,6 +783,69 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
             /mature: \(await civitaiMature\(false\)\)\.on === true/.test(MAIN) && /store: msix\.isStore\(\)/.test(MAIN) && /if \(st\.on\) settings\.set\(\{ civitai: \{ \.\.\.cur, mature: true \} \}\)/.test(MAIN));
         const SRC = fs.readFileSync(path.join(PROV, "civitai.js"), "utf8");
         check("the switch changes no run: civitai.js still sends allowMatureContent false and reads no mature setting", /allowMatureContent: false,/.test(SRC) && !/\.mature\b|settings\.get|civitai\.red/.test(SRC));
+    });
+
+    await section("16. the open models on engine comfy (0.1.67): every request against its own schema", async () => {
+        const AIRM = require(path.join(PROV, "civitai_air.js"));
+        // recipe id: [the edit's schema (null: Generate new only), the new image's, a base model its LoRAs carry]
+        const T = {
+            civitai_flux3_klein: ["ComfyFlux3KleinDistilledEditImageInput", "ComfyFlux3KleinDistilledCreateImageInput", "Flux.3 Klein"],
+            civitai_flux2_dev: ["ComfyFlux2DevEditImageInput", "ComfyFlux2DevCreateImageInput", "Flux.2 D"],
+            civitai_flux1_dev: ["ComfyFlux1VariantImageGenInput", "ComfyFlux1CreateImageGenInput", "Flux.1 D"],
+            civitai_qwen_image_2_1: ["ComfyQwen21EditImageGenInput", "ComfyQwen21CreateImageGenInput", "Qwen 2.1"],
+            civitai_qwen_image_2_1_turbo: ["ComfyQwen21TurboEditImageGenInput", "ComfyQwen21TurboCreateImageGenInput", "Qwen 2.1 Turbo"],
+            civitai_krea_2: ["ComfyKrea2EditImageInput", "ComfyKrea2TurboCreateImageGenInput", "Krea 2 Turbo"],
+            civitai_moss_image: [null, "ComfyMossImageSftCreateImageInput", "MOSS Image"],
+            civitai_minimax_h3_image: ["ComfyMiniMaxH3EditImageInput", "ComfyMiniMaxH3CreateImageInput", "MiniMax H3 Image"],
+            civitai_ming_image: ["ComfyMingDesignEditImageGenInput", "ComfyMingDesignCreateImageGenInput", "Ming Image Design 0.1"],
+            civitai_boogu: ["ComfyBooguEditImageInput", "ComfyBooguBaseCreateImageGenInput", "Boogu"],
+            civitai_boogu_turbo: ["ComfyBooguEditTurboImageInput", "ComfyBooguTurboCreateImageGenInput", "Boogu Turbo"],
+            civitai_mage_flow: ["ComfyMageFlow4bEditImageInput", "ComfyMageFlow4bCreateImageGenInput", "MageFlow"],
+            civitai_mage_flow_turbo: ["ComfyMageFlow4bEditTurboImageInput", "ComfyMageFlow4bTurboCreateImageGenInput", "MageFlow Turbo"],
+            civitai_hidream_o1: ["ComfyHiDreamO1DevEditImageGenInput", "ComfyHiDreamO1DevCreateImageGenInput", "HiDream-O1"],
+            civitai_hidream_i1: [null, "ComfyHiDreamI1CreateImageGenInput", "HiDream"],
+            civitai_fibo_2: ["ComfyFibo2EditTurboEditImageInput", "ComfyFibo2DevCreateImageInput", "Fibo 2.0"],
+            civitai_anima: ["ComfyAnimaVariantImageGenInput", "ComfyAnimaCreateImageGenInput", "Anima"],
+            civitai_chroma: [null, "ComfyChromaCreateImageGenInput", "Chroma"],
+            civitai_ernie: [null, "ComfyErnieStandardCreateImageGenInput", "Ernie"],
+            civitai_ernie_turbo: [null, "ComfyErnieTurboCreateImageGenInput", "Ernie Turbo"],
+            civitai_lens_turbo: [null, "ComfyLensTurboCreateImageGenInput", "Lens Turbo"],
+            civitai_ideogram_4: [null, "ComfyIdeogram4CreateImageGenInput", "Ideogram 4.0"],
+            civitai_pony_v7: [null, "ComfyPonyV7CreateImageGenInput", "Pony V7"],
+            civitai_sd_1_5: ["ComfySd1VariantImageGenInput", "ComfySd1CreateImageGenInput", "SD 1.5"],
+        };
+        const files = fs.readdirSync(path.join(ROOT, "recipes")).filter((f) => /^civitai_.*\.json$/.test(f)).map((f) => f.slice(0, -5)).sort();
+        check("every civitai_ recipe is in this table, and the table holds no other", eq(files, Object.keys(T).sort()), short(files));
+        const A = "urn:air:any:lora:civitai:1@2";
+        for (const [id, [E, N, base]] of Object.entries(T)) {
+            const R = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", id + ".json"), "utf8")), v = R.providers.civitai, o = v.options;
+            const n = merged(N).props, loras = { rows: [{ name: A, strength: 0.8, on: true, base }] };
+            const bad = [];
+            const say = (ok, what) => { if (!ok) bad.push(what); };
+            say(eq(Object.keys(R.providers), ["civitai"]) && R.family === "Civitai" && / \(Civitai\)$/.test(R.name) && (v.edit === false) === !E, "the recipe's head");
+            say(AIRM.FAMILIES[o.lora_family] && AIRM.SEARCH_BASES[o.lora_family]().every((b) => AIRM.FAMILIES[o.lora_family].test(b)) && AIRM.SEARCH_BASES[o.lora_family]().includes(base), "the LoRA family");
+            say(o.min >= n.width.minimum && o.max <= n.width.maximum && v.limits.max === o.max && v.limits.min === o.min && v.limits.step === o.step, "the size grid");
+            say(v.settings.every((r) => { const own = r.key === "strength" ? merged(E).props : E && !o.text_model ? merged(E).props : n, d = (deref(own[r.key]) || {}).default; return r.key in own && (Array.isArray(r.spec[0]) || r.spec[0] === "STRING" || o.text_model || d === r.spec[1].default); }), "the rows' defaults are the schema's");
+            let x = await run(treq({ model: v.model, options: o, params: { ...defaults(v.settings), ...(v.text.fixed || {}) }, loras, width: 1000, height: 760 }));
+            say(!x.err && x.input.engine === "comfy" && x.input.operation === "createImage" && !problems(x.input, N).length && x.input.loras && x.input.loras[A] === 0.8 && !("strength" in x.input), "a new image: " + (x.err || problems(x.input, N)));
+            if (E) {
+                const p = merged(E).props, many = !!p.images, side = o.step === 32 ? 1024 : 768;
+                const req = (extra = {}) => ereq({ model: v.model, options: o, params: defaults(v.settings), image: png(side, 640, 1), width: side, height: 640, ...extra });
+                if (many) say(o.max_images === p.images.maxItems, "max_images " + o.max_images + " of " + p.images.maxItems);
+                x = await run(req({ loras, references: many ? [REF[0]] : [] }));
+                say(!x.err && x.input.operation === (many ? "editImage" : "createVariant") && !problems(x.input, E).length && x.input.loras[A] === 0.8 && (many ? x.input.images.length === 2 && same(x.input.images[0], png(side, 640, 1)) : same(x.input.image, png(side, 640, 1))), "an edit: " + (x.err || problems(x.input, E)));
+                if (x.input && o.edit_resolution) say(x.input.resolution === Math.round(Math.sqrt(side * 640)) && !("width" in x.input), "the crop's area as resolution: " + x.input.resolution);
+                else if (x.input) say(x.input.width === side && x.input.height === 640, "the crop's size");
+                if (many) { x = await run(req({ references: Array.from({ length: o.max_images }, () => REF[0]) })); say(/at most/.test(x.err || "") && !x.posts.length, "one picture too many"); }
+            }
+            check(`${id}: ${E ? "an edit and " : ""}a new image inside Civitai's schema, its LoRAs with it`, !bad.length, bad.join(" | "));
+        }
+        const fit = (b, f, s) => AIRM.baseFits(b, f, s).fits;
+        check("a LoRA of a neighbour family is refused: FLUX.3 Klein under FLUX.2 Klein and the other way, Qwen 2.1 under Qwen 20B, Pony V7 under SDXL, Kontext under FLUX.1, HiDream O1 under I1",
+            fit("Flux.3 Klein", "klein", "9b") === false && fit("Flux.2 Klein 9B", "flux3klein") === false && fit("Flux.2 Klein 9B", "flux2dev") === false && fit("Qwen 2.1", "qwen") === false && fit("Qwen 2", "qwen") === false && fit("Qwen", "qwen") === true && fit("Qwen", "qwen21") === false
+            && fit("Pony V7", "sdxl") === false && fit("Pony", "sdxl") === true && fit("Pony", "ponyv7") === false && fit("Flux.1 Kontext", "flux1") === false && fit("HiDream-O1", "hidream") === false && fit("Flux.2 Klein 9B", "klein", "9b") === true);
+        const F = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "civitai_fibo_2.json"), "utf8")).providers.civitai;
+        check("Fibo 2.0's new image runs Dev at 30 steps and CFG 5 (its text shape's fixed values), without references", eq(F.text.fixed, { steps: 30, cfgScale: 5 }) && F.options.text_model === "dev" && F.options.text_refs === false);
     });
 
     const failed = results.filter((x) => !x).length;

@@ -621,6 +621,14 @@ paid runs, 175 Buzz, all FLUX.2 [klein] 9B):
   the Store build's dialog without the switch; mutations of the Store hiding, the refusal and the question guard
   caught).
 
+**The open models and the ticks, built 2026-12-31 for 0.1.67** (the user: "lass uns auch die weiteren rezepte
+aufnehmen", "evtl in settings eigenen punkt civitai models, user kann häckchen setzen"): 24 recipes on engine `comfy`
+from the OpenAPI file (`docs/RECIPES.md` "The open models on engine `comfy`"), their LoRA families (base names and AIRs
+read from Civitai's public site API the same day), `text_model` and `edit_resolution` in the adapter, Settings ›
+Civitai models. `tools/civitai_test.js` section 16 holds an edit and a new image of each against its schema; the `loras`
+gate ticks one. Not run live. Guesses the first run settles: that the schema's models are open to every key, that
+`resolution` keeps the crop's shape, their prices (the estimate shows them).
+
 ## 8. The first live run (for the user; German, as the user reads it)
 
 Kosten nach Civitais Formel mit Scumbles Voreinstellungen (Steps 4, CFG 1 bei Klein); was zählt, ist die Schätzung in

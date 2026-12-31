@@ -1,5 +1,5 @@
 {
- "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein, Qwen 20B and Z-Image (C4), SDXL (C5); discriminator mappings cut to those. Held against by tools/civitai_test.js.",
+ "note": "An excerpt of Civitai Orchestration's OpenAPI file https://developer.civitai.com/openapi/v2-consumers.json, read 2026-12-25 (docs/PLAN_CIVITAI.md): the schemas the civitai adapter sends and reads, FLUX.2 Klein, Qwen 20B and Z-Image (C4), SDXL (C5); discriminator mappings cut to those. Held against by tools/civitai_test.js. The open models on engine comfy (0.1.67) read 2026-12-31 from https://orchestration.civitai.com/openapi/v2-consumers.json, without their discriminators.",
  "info": {
   "title": "Civitai Orchestration Consumer API",
   "description": "The Civitai Orchestration API is a RESTful API that allows you to interact with the Civitai Orchestration system. The API is designed to be simple and easy to use, and is built on top of the OpenAPI specification.",
@@ -2560,6 +2560,6613 @@
      "normal"
     ],
     "type": "string"
+   },
+   "ComfySd1VariantImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfySd1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "image",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 3840,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 512
+       },
+       "height": {
+        "maximum": 3840,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 512
+       },
+       "image": {
+        "type": "string",
+        "description": "Either A URL, A DataURL or a Base64 string",
+        "format": "source-image"
+       },
+       "strength": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 0.75
+       },
+       "operation": {
+        "enum": [
+         "createVariant"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "sd1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfySd1ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "checkpointModel",
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler_ancestral",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "normal",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 30
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 7
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "checkpointModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "sd1"
+        ],
+        "type": "string"
+       },
+       "vaeModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "embeddings": {
+        "maxItems": 12,
+        "type": "array",
+        "items": {
+         "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+         "type": "string"
+        }
+       },
+       "clipSkip": {
+        "type": "integer",
+        "format": "int32",
+        "default": 2
+       },
+       "controlNets": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ImageJobControlNet"
+        }
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfySd1CreateImageGenInput",
+        "createVariant": "#/components/schemas/ComfySd1VariantImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ImageJobControlNet": {
+    "required": [
+     "endStep",
+     "preprocessor",
+     "startStep",
+     "weight"
+    ],
+    "type": "object",
+    "properties": {
+     "preprocessor": {
+      "$ref": "#/components/schemas/ImageTransformer"
+     },
+     "weight": {
+      "type": "number",
+      "format": "double"
+     },
+     "startStep": {
+      "type": "number",
+      "format": "double"
+     },
+     "endStep": {
+      "type": "number",
+      "format": "double"
+     },
+     "image": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "The preprocessed control image. Accepts an AIR URN, a URL, or a base64 data URL; the\norchestrator processes it into a stored blob before the job is dispatched.",
+      "format": "source-image"
+     },
+     "mask": {
+      "type": [
+       "null",
+       "string"
+      ],
+      "description": "The inpaint mask image. Required when the preprocessor is Inpaint.",
+      "format": "source-image"
+     }
+    },
+    "additionalProperties": false
+   },
+   "ImageTransformer": {
+    "enum": [
+     "canny",
+     "mlsd",
+     "depthZoe",
+     "depthAnything",
+     "depthAnythingV2",
+     "zoeDepthAnything",
+     "zoeDepth",
+     "midasDepth",
+     "leresDepth",
+     "metric3dDepth",
+     "softedgePidinet",
+     "hed",
+     "teed",
+     "midasNormal",
+     "baeNormal",
+     "dsineNormal",
+     "metric3dNormal",
+     "lineartRealistic",
+     "lineartStandard",
+     "lineartAnime",
+     "lineartManga",
+     "anyline",
+     "scribble",
+     "scribbleXdog",
+     "scribblePidinet",
+     "fakeScribble",
+     "openpose",
+     "dwpose",
+     "oneformerCoco",
+     "oneformerAde20k",
+     "uniformer",
+     "shuffle",
+     "tile",
+     "gray",
+     "rembg",
+     "inpaint"
+    ],
+    "type": "string"
+   },
+   "ComfyScheduler": {
+    "enum": [
+     "normal",
+     "karras",
+     "exponential",
+     "sgm_uniform",
+     "simple",
+     "ddim_uniform",
+     "beta"
+    ],
+    "type": "string"
+   },
+   "ComfySampler": {
+    "enum": [
+     "euler",
+     "euler_ancestral",
+     "euler_cfg_pp",
+     "euler_ancestral_cfg_pp",
+     "heun",
+     "heunpp2",
+     "dpm_2",
+     "dpm_2_ancestral",
+     "lms",
+     "dpm_fast",
+     "dpm_adaptive",
+     "dpmpp_2s_ancestral",
+     "dpmpp_2s_ancestral_cfg_pp",
+     "dpmpp_sde",
+     "dpmpp_sde_gpu",
+     "dpmpp_2m",
+     "dpmpp_2m_cfg_pp",
+     "dpmpp_2m_sde",
+     "dpmpp_2m_sde_gpu",
+     "dpmpp_3m_sde",
+     "dpmpp_3m_sde_gpu",
+     "ddpm",
+     "lcm",
+     "ipndm",
+     "ipndm_v",
+     "deis",
+     "ddim",
+     "uni_pc",
+     "uni_pc_bh2",
+     "res_multistep",
+     "er_sde"
+    ],
+    "type": "string"
+   },
+   "ComfyImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine"
+      ],
+      "type": "object",
+      "properties": {
+       "ecosystem": {
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "ecosystem",
+       "mapping": {
+        "h3-image": "#/components/schemas/ComfyMiniMaxH3ImageGenInput",
+        "sd1": "#/components/schemas/ComfySd1ImageGenInput",
+        "sdxl": "#/components/schemas/ComfySdxlImageGenInput",
+        "flux1": "#/components/schemas/ComfyFlux1ImageGenInput",
+        "fibo2": "#/components/schemas/ComfyFibo2ImageGenInput",
+        "mossImage": "#/components/schemas/ComfyMossImageGenInput",
+        "flux3Klein": "#/components/schemas/ComfyFlux3KleinImageGenInput",
+        "flux2Dev": "#/components/schemas/ComfyFlux2DevImageGenInput",
+        "ernie": "#/components/schemas/ComfyErnieImageGenInput",
+        "hidream-o1": "#/components/schemas/ComfyHiDreamImageGenInput",
+        "hidream": "#/components/schemas/ComfyHiDreamI1ImageGenInput",
+        "chroma": "#/components/schemas/ComfyChromaImageGenInput",
+        "ponyV7": "#/components/schemas/ComfyPonyV7ImageGenInput",
+        "anima": "#/components/schemas/ComfyAnimaImageGenInput",
+        "lens": "#/components/schemas/ComfyLensImageGenInput",
+        "ming": "#/components/schemas/ComfyMingImageGenInput",
+        "ideogram4": "#/components/schemas/ComfyIdeogram4ImageGenInput",
+        "boogu": "#/components/schemas/ComfyBooguImageGenInput",
+        "krea2": "#/components/schemas/ComfyKrea2ImageGenInput",
+        "mageflow": "#/components/schemas/ComfyMageFlowImageGenInput",
+        "flux2Klein": "#/components/schemas/ComfyFlux2KleinImageGenInput",
+        "qwen": "#/components/schemas/ComfyQwenImageGenInput",
+        "zImage": "#/components/schemas/ComfyZImageImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfySd1CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfySd1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 1024,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 512
+       },
+       "height": {
+        "maximum": 1024,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 512
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "sd1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyQwen21TurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwenImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "steps": {
+        "maximum": 8,
+        "minimum": 8,
+        "type": "integer",
+        "description": "Turbo uses the checkpoint's fixed eight-step sigma schedule.",
+        "format": "int32",
+        "default": 8
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "2.1-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyQwen21TurboCreateImageGenInput",
+        "editImage": "#/components/schemas/ComfyQwen21TurboEditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyQwenImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "20b"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "20b": "#/components/schemas/ComfyQwen20bImageGenInput",
+        "2.1": "#/components/schemas/ComfyQwen21ImageGenInput",
+        "2.1-turbo": "#/components/schemas/ComfyQwen21TurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyQwen21TurboEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwen21TurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "height",
+       "images",
+       "model",
+       "operation",
+       "width"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "resolution": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "description": "Reference pixel budget as resolution squared; preserves each image's aspect ratio.",
+        "format": "int32",
+        "default": 1024
+       },
+       "width": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "height": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "2.1-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyQwen21TurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwen21TurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "2.1-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyQwen21ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwenImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 25
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "2.1"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyQwen21CreateImageGenInput",
+        "editImage": "#/components/schemas/ComfyQwen21EditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyQwen21EditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwen21ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "height",
+       "images",
+       "model",
+       "operation",
+       "width"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "resolution": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "description": "Reference pixel budget as resolution squared; preserves each image's aspect ratio.",
+        "format": "int32",
+        "default": 1024
+       },
+       "width": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "height": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "2.1"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyQwen21CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyQwen21ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "2.1"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "qwen"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyPonyV7ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 25
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 7
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "model": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "ecosystem": {
+        "enum": [
+         "ponyV7"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyPonyV7CreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyPonyV7CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyPonyV7ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ponyV7"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMossImageSftImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMossImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "model": {
+        "enum": [
+         "sft"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mossImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMossImageSftCreateImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMossImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "sft"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 25
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 2.5
+       },
+       "sampler": {
+        "default": "er_sde",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ],
+        "description": "Compatible MOSS-Image diffusion checkpoint AIR. Omit or set null to use the selected model's int8 checkpoint; the int8 text encoder and VAE remain unchanged."
+       },
+       "ecosystem": {
+        "enum": [
+         "mossImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "base": "#/components/schemas/ComfyMossImageBaseImageGenInput",
+        "sft": "#/components/schemas/ComfyMossImageSftImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMossImageSftCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMossImageSftImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "sft"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mossImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMossImageBaseImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMossImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mossImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMossImageBaseCreateImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMossImageBaseCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMossImageBaseImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mossImage"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMiniMaxH3EditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMiniMaxH3ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 16,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "h3-image"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "partner"
+    }
+   },
+   "ComfyMiniMaxH3ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "prompt": {
+        "maxLength": 20000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "width": {
+        "maximum": 8192,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "height": {
+        "maximum": 8192,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int32"
+       },
+       "quantity": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ],
+        "description": "Compatible six-step MiniMax H3 Image checkpoint AIR. Omit or set null for pruned INT8; the NVFP4 text encoder and image VAE are unchanged."
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 6
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "ecosystem": {
+        "enum": [
+         "h3-image"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMiniMaxH3CreateImageInput",
+        "editImage": "#/components/schemas/ComfyMiniMaxH3EditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMiniMaxH3CreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMiniMaxH3ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "h3-image"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "partner"
+    }
+   },
+   "ComfyMingDesignImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMingImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "prompt": {
+        "maxLength": 20000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 20000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "description": "Defaults to Euler for generation, LCM for editing.",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 12
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "design"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ming"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMingDesignCreateImageGenInput",
+        "editImage": "#/components/schemas/ComfyMingDesignEditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMingImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "design"
+       },
+       "ecosystem": {
+        "enum": [
+         "ming"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "design": "#/components/schemas/ComfyMingDesignImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMingDesignEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMingDesignImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "height",
+       "images",
+       "model",
+       "operation",
+       "width"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 3,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "resolution": {
+        "maximum": 2048,
+        "minimum": 256,
+        "type": "integer",
+        "description": "Reference pixel budget as resolution squared, preserving the first image's aspect ratio.",
+        "format": "int32",
+        "default": 1024
+       },
+       "width": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "height": {
+        "type": "integer",
+        "format": "int32",
+        "readOnly": true
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "design"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ming"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMingDesignCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMingDesignImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 256,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 256,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "design"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ming"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMageFlowImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "cfgScale",
+       "ecosystem",
+       "engine",
+       "model",
+       "prompt",
+       "quantity",
+       "steps"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "steps": {
+        "type": "integer",
+        "format": "int32"
+       },
+       "cfgScale": {
+        "type": "number",
+        "format": "double"
+       },
+       "quantity": {
+        "type": "integer",
+        "format": "int32"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "4b": "#/components/schemas/ComfyMageFlow4bImageGenInput",
+        "4b-turbo": "#/components/schemas/ComfyMageFlow4bTurboImageGenInput",
+        "4b-edit": "#/components/schemas/ComfyMageFlow4bEditImageGenInput",
+        "4b-edit-turbo": "#/components/schemas/ComfyMageFlow4bEditTurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMageFlow4bTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlowImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "model": {
+        "enum": [
+         "4b-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMageFlow4bTurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMageFlow4bTurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlow4bTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "4b-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMageFlow4bImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlowImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 5
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "model": {
+        "enum": [
+         "4b"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyMageFlow4bCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMageFlow4bEditTurboImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlow4bEditTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "images": {
+        "maxItems": 16,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "4b-edit-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMageFlow4bEditTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlowImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "images": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "model": {
+        "enum": [
+         "4b-edit-turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyMageFlow4bEditTurboImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMageFlow4bEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlow4bEditImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "images": {
+        "maxItems": 16,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "4b-edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyMageFlow4bEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlowImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 30
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 5
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "images": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "model": {
+        "enum": [
+         "4b-edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyMageFlow4bEditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyMageFlow4bCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyMageFlow4bImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "4b"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "mageflow"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyLensTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyLensImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "lens"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyLensTurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyLensImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "lens"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "normal": "#/components/schemas/ComfyLensNormalImageGenInput",
+        "turbo": "#/components/schemas/ComfyLensTurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyLensTurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyLensTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "lens"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyKrea2TurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyKrea2ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 8
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "krea2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyKrea2TurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyKrea2ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "vaeModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "krea2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "raw": "#/components/schemas/ComfyKrea2RawImageGenInput",
+        "turbo": "#/components/schemas/ComfyKrea2TurboImageGenInput",
+        "edit": "#/components/schemas/ComfyKrea2EditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyKrea2TurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyKrea2TurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "krea2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyKrea2EditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyKrea2EditImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "images": {
+        "maxItems": 2,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "krea2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyKrea2EditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyKrea2ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 10
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "krea2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyKrea2EditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyIdeogram4ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "sampler": {
+        "default": "res_multistep",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 12
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 7
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "unconditionalDiffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "ecosystem": {
+        "enum": [
+         "ideogram4"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyIdeogram4CreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyIdeogram4CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyIdeogram4ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ideogram4"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyHiDreamO1ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 40
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 5
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "checkpointModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string",
+        "default": "urn:air:hidream-o1:checkpoint:civitai:2618495@2939946+2819071"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyHiDreamO1CreateImageGenInput",
+        "editImage": "#/components/schemas/ComfyHiDreamO1EditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyHiDreamImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "HiDream-O1-Image": "#/components/schemas/ComfyHiDreamO1ImageGenInput",
+        "HiDream-O1-Image-dev": "#/components/schemas/ComfyHiDreamO1DevImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyHiDreamO1EditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamO1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 3,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyHiDreamO1DevImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 2048
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 28
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "checkpointModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string",
+        "default": "urn:air:hidream-o1:checkpoint:civitai:2618495@2939964+2819081"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image-dev"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyHiDreamO1DevCreateImageGenInput",
+        "editImage": "#/components/schemas/ComfyHiDreamO1DevEditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyHiDreamO1DevEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamO1DevImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 3,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image-dev"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyHiDreamO1DevCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamO1DevImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image-dev"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyHiDreamO1CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamO1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "HiDream-O1-Image"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream-o1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyHiDreamI1ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "variant": {
+        "default": "fast",
+        "$ref": "#/components/schemas/HiDreamI1Variant"
+       },
+       "precision": {
+        "description": "Defaults to fp8, except for the full variant which is only available in fp16.",
+        "$ref": "#/components/schemas/HiDreamI1Precision"
+       },
+       "sampler": {
+        "description": "Defaults to lcm for fast and dev, uni_pc for full.",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": [
+         "null",
+         "integer"
+        ],
+        "description": "Defaults to 16 for fast, 28 for dev and 50 for full.",
+        "format": "int32"
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": [
+         "null",
+         "number"
+        ],
+        "description": "Defaults to 1 for fast and dev, 5 for full.",
+        "format": "double"
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyHiDreamI1CreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "HiDreamI1Precision": {
+    "enum": [
+     "fp8",
+     "fp16"
+    ],
+    "type": "string"
+   },
+   "HiDreamI1Variant": {
+    "enum": [
+     "fast",
+     "dev",
+     "full"
+    ],
+    "type": "string"
+   },
+   "ComfyHiDreamI1CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyHiDreamI1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "hidream"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux3KleinDistilledEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux3KleinDistilledImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "distilled"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux3Klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux3KleinDistilledImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux3KleinImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "model": {
+        "enum": [
+         "distilled"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux3Klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyFlux3KleinDistilledCreateImageInput",
+        "editImage": "#/components/schemas/ComfyFlux3KleinDistilledEditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFlux3KleinImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "distilled"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 16
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ],
+        "description": "Compatible FLUX.3 Klein diffusion checkpoint AIR. Omit or set null to use the selected model's int8 checkpoint; the int8 text encoder and VAE remain unchanged."
+       },
+       "ecosystem": {
+        "enum": [
+         "flux3Klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "base": "#/components/schemas/ComfyFlux3KleinBaseImageGenInput",
+        "distilled": "#/components/schemas/ComfyFlux3KleinDistilledImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFlux3KleinDistilledCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux3KleinDistilledImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "distilled"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux3Klein"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux2DevEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux2DevImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 9,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux2Dev"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux2DevImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 1000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 512,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "cfgScale": {
+        "maximum": 20,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "steps": {
+        "maximum": 50,
+        "minimum": 4,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "negativePrompt": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "ecosystem": {
+        "enum": [
+         "flux2Dev"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyFlux2DevCreateImageInput",
+        "editImage": "#/components/schemas/ComfyFlux2DevEditImageInput",
+        "createVariant": "#/components/schemas/ComfyFlux2DevVariantImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFlux2DevCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux2DevImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux2Dev"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux1VariantImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "image",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "image": {
+        "type": "string",
+        "description": "Either A URL, A DataURL or a Base64 string",
+        "format": "source-image"
+       },
+       "strength": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 0.75
+       },
+       "operation": {
+        "enum": [
+         "createVariant"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFlux1ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 3.5
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "model": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "vaeModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "controlNets": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ImageJobControlNet"
+        }
+       },
+       "ecosystem": {
+        "enum": [
+         "flux1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyFlux1CreateImageGenInput",
+        "createVariant": "#/components/schemas/ComfyFlux1VariantImageGenInput",
+        "editImage": "#/components/schemas/ComfyFlux1EditImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFlux1CreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFlux1ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "flux1"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFibo2ImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "dev"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 30
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 5
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ],
+        "description": "Compatible Fibo 2.0 diffusion checkpoint AIR. Omit or set null to use the selected model's int8 checkpoint; the int8 text encoder and VAE remain unchanged."
+       },
+       "ecosystem": {
+        "enum": [
+         "fibo2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "dev": "#/components/schemas/ComfyFibo2DevImageGenInput",
+        "editTurbo": "#/components/schemas/ComfyFibo2EditTurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFibo2EditTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFibo2ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "editImage"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "model": {
+        "enum": [
+         "editTurbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "fibo2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyFibo2EditTurboEditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFibo2EditTurboEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFibo2EditTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "images",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "images": {
+        "maxItems": 16,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "editTurbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "fibo2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyFibo2DevImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFibo2ImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "model": {
+        "enum": [
+         "dev"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "fibo2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyFibo2DevCreateImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyFibo2DevCreateImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyFibo2DevImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "dev"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "fibo2"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyErnieTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyErnieImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 8
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyErnieTurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyErnieImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "ernie": "#/components/schemas/ComfyErnieStandardImageGenInput",
+        "turbo": "#/components/schemas/ComfyErnieTurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyErnieTurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyErnieTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyErnieStandardImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyErnieImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 4
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyErnieStandardCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyErnieStandardCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyErnieStandardImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "ernie"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyChromaImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 28
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 3.5
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "model": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "ecosystem": {
+        "enum": [
+         "chroma"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyChromaCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyChromaCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyChromaImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "chroma"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyBooguTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyBooguTurboCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyBooguImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model"
+      ],
+      "type": "object",
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "model",
+       "mapping": {
+        "base": "#/components/schemas/ComfyBooguBaseImageGenInput",
+        "turbo": "#/components/schemas/ComfyBooguTurboImageGenInput",
+        "edit": "#/components/schemas/ComfyBooguEditImageGenInput",
+        "editTurbo": "#/components/schemas/ComfyBooguEditTurboImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyBooguTurboCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "turbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyBooguEditTurboImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguEditTurboImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "images": {
+        "maxItems": 2,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "editTurbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyBooguEditTurboImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 4
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 1
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "editTurbo"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyBooguEditTurboImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyBooguEditImageInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguEditImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "images": {
+        "maxItems": 2,
+        "minItems": 1,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "description": "Either A URL, A DataURL or a Base64 string",
+         "format": "source-image"
+        }
+       },
+       "operation": {
+        "enum": [
+         "editImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyBooguEditImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 25
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 3.5
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "edit"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "editImage": "#/components/schemas/ComfyBooguEditImageInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyBooguBaseImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": "string"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "euler",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 20
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 4
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyBooguBaseCreateImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyBooguBaseCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyBooguBaseImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "model",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "enum": [
+         "base"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "boogu"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyAnimaVariantImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyAnimaImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "image",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "image": {
+        "type": "string",
+        "description": "Either A URL, A DataURL or a Base64 string",
+        "format": "source-image"
+       },
+       "strength": {
+        "maximum": 1,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 0.75
+       },
+       "operation": {
+        "enum": [
+         "createVariant"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "anima"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
+   },
+   "ComfyAnimaImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation",
+       "prompt"
+      ],
+      "type": "object",
+      "properties": {
+       "operation": {
+        "type": [
+         "null",
+         "string"
+        ],
+        "default": "createImage"
+       },
+       "prompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": "string"
+       },
+       "negativePrompt": {
+        "maxLength": 10000,
+        "minLength": 0,
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "sampler": {
+        "default": "er_sde",
+        "$ref": "#/components/schemas/ComfySampler"
+       },
+       "scheduler": {
+        "default": "simple",
+        "$ref": "#/components/schemas/ComfyScheduler"
+       },
+       "steps": {
+        "maximum": 150,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 30
+       },
+       "cfgScale": {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "number",
+        "format": "double",
+        "default": 4
+       },
+       "seed": {
+        "type": [
+         "null",
+         "integer"
+        ],
+        "format": "int64"
+       },
+       "quantity": {
+        "maximum": 12,
+        "minimum": 1,
+        "type": "integer",
+        "format": "int32",
+        "default": 1
+       },
+       "loras": {
+        "maxProperties": 12,
+        "type": "object",
+        "additionalProperties": {
+         "type": "number",
+         "format": "double"
+        }
+       },
+       "diffusionModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "anima"
+        ],
+        "type": "string"
+       },
+       "controlNets": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ImageJobControlNet"
+        }
+       },
+       "vaeModel": {
+        "pattern": "^(?:urn:)?(?:air:)?(?:(?<ecosystem>[a-zA-Z0-9_\\-\\/]+):)?(?:(?<type>[a-zA-Z0-9_\\-\\/]+):)?(?<source>[a-zA-Z0-9_\\-\\/]+):(?<id>[a-zA-Z0-9_\\-\\/\\.]+)(?:@(?<version>[a-zA-Z0-9_\\-\\/.=,%+:]+))?(?:\\.(?<format>[a-zA-Z0-9_\\-]+))?$",
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false,
+      "discriminator": {
+       "propertyName": "operation",
+       "mapping": {
+        "createImage": "#/components/schemas/ComfyAnimaCreateImageGenInput",
+        "createVariant": "#/components/schemas/ComfyAnimaVariantImageGenInput"
+       }
+      }
+     }
+    ]
+   },
+   "ComfyAnimaCreateImageGenInput": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/ComfyAnimaImageGenInput"
+     },
+     {
+      "required": [
+       "ecosystem",
+       "engine",
+       "operation"
+      ],
+      "type": "object",
+      "properties": {
+       "width": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "height": {
+        "maximum": 2048,
+        "minimum": 64,
+        "type": "integer",
+        "format": "int32",
+        "default": 1024
+       },
+       "operation": {
+        "enum": [
+         "createImage"
+        ],
+        "type": "string"
+       },
+       "ecosystem": {
+        "enum": [
+         "anima"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "enum": [
+         "comfy"
+        ],
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    ],
+    "x-service": {
+     "category": "image",
+     "hosting": "internal"
+    }
    }
   }
  }

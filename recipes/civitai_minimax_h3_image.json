@@ -1,0 +1,74 @@
+{
+  "id": "civitai_minimax_h3_image",
+  "kind": "provider",
+  "name": "MiniMax-H3-Image (Civitai)",
+  "family": "Civitai",
+  "refs": {
+    "name": "image {n}"
+  },
+  "description": "MiniMax's open H3 image model in six steps, up to 4K. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt or from reference pictures. No mask: the stitch keeps the selection. Takes Civitai's LoRAs for it. MiniMax-H3-Image is under the MiniMax H3 Community License, which does not cover use in the EU, the UK, South Korea or the US without a separate licence from MiniMax (platform.minimax.io/h3-license). Powered by MiniMax H3. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 4096,
+    "step": 32,
+    "min": 512
+  },
+  "providers": {
+    "civitai": {
+      "model": "h3-image",
+      "input": "edit",
+      "limits": {
+        "max": 4096,
+        "step": 32,
+        "min": 512,
+        "maxPixels": 4194304
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "h3-image",
+        "label": "MiniMax-H3-Image",
+        "max_images": 16,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 512,
+        "max": 4096,
+        "step": 32,
+        "loras": "air",
+        "lora_family": "h3image"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 6,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 1,
+              "max": 10,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt or from reference pictures. No mask: the stitch keeps the selection. The bar shows Civitai's own estimate in Buzz before every run.",
+      "text": {
+        "refs": {}
+      }
+    }
+  }
+}

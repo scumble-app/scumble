@@ -11,8 +11,18 @@ the section for its version; `docs/` and the commit history hold the technical d
 - **Civitai in the recipe names**: *SDXL (hosted)* is *SDXL (Civitai)* now, and FLUX.2 [klein] shows as *FLUX.2 [klein]
   9B / 4B (Civitai)* in the lists while Civitai is its provider. The status line names the model that ran, "FLUX.2
   [klein] 4B via Civitai".
-- **Recipes that run on Civitai alone** (Qwen Image Edit 2511, SDXL) are in the recipe lists once a Civitai key is
-  stored. Settings › Recipes still shows all of them.
+- **24 more models on Civitai**, each a recipe of its own with Civitai's LoRAs for it. Editing the crop and making new
+  images: FLUX.3 [klein], FLUX.2 [dev], Qwen Image 2.1 and its Turbo, Krea 2, MiniMax-H3-Image, Ming Image Design, Boogu
+  Image and its Turbo, Mage Flow and its Turbo, HiDream O1, Fibo 2.0. A variation of the crop and new images: FLUX.1
+  [dev], Anima, SD 1.5. New images only: MOSS-Image, HiDream I1, Chroma, ERNIE Image and its Turbo, Lens Turbo, Ideogram
+  4, Pony V7. They are written from Civitai's published API schema and none of them has run against Civitai yet; the
+  estimate in Buzz comes before every run. MiniMax-H3-Image's licence does not cover use in the EU, the UK, South Korea
+  or the US without a separate licence from MiniMax.
+- **Settings › Civitai models**: a tick per model, so the recipe lists hold only the ones you use. Qwen Image Edit 2511
+  and SDXL are ticked from the start, the new ones are not. The models that run on Civitai alone are in the lists once
+  a Civitai key is stored; Settings › Recipes still shows all of them.
+- **LoRAs for the right model**: a LoRA made for Qwen Image 2 or 2.1 is no longer taken for the older Qwen Image, a
+  FLUX.3 one not for FLUX.2 [klein], a Pony V7 one not for SDXL.
 
 ## 0.1.66 - 2026-12-31
 

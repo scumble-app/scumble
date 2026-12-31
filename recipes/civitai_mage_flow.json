@@ -1,0 +1,76 @@
+{
+  "id": "civitai_mage_flow",
+  "kind": "provider",
+  "name": "Mage Flow (Civitai)",
+  "family": "Civitai",
+  "refs": {
+    "name": "image {n}"
+  },
+  "description": "The open 4B model Mage Flow: its edit model for the crop, its base model for new images. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt or from reference pictures. No mask: the stitch keeps the selection. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 512
+  },
+  "providers": {
+    "civitai": {
+      "model": "mageflow/4b-edit",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 512,
+        "maxPixels": 1048576
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "mageflow",
+        "model": "4b-edit",
+        "text_model": "4b",
+        "label": "Mage Flow",
+        "max_images": 16,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 512,
+        "max": 2048,
+        "step": 16,
+        "loras": "air",
+        "lora_family": "mageflow"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 30,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 5,
+              "min": 1,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Generate edits the crop from your words, with up to 15 reference pictures beside it; Generate new makes a picture from the prompt or from reference pictures. No mask: the stitch keeps the selection. The bar shows Civitai's own estimate in Buzz before every run.",
+      "text": {
+        "refs": {}
+      }
+    }
+  }
+}

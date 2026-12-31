@@ -29,6 +29,11 @@
 //                           refused, never cut
 //   max_bytes               see above
 //   min, max, step          the size grid of a new image (Klein: 512 to 2048, a multiple of 16)
+//   text_model              the model a new image from the prompt alone runs on where it is not `model` (Krea 2: "edit"
+//                           repaints the crop, "turbo" makes a new image)
+//   edit_resolution         an edit whose size Civitai derives from `resolution` (its square the pixel budget, the first
+//                           picture's shape kept: Qwen Image 2.1, Ming): the crop's own area goes there
+// The open models on engine "comfy" (0.1.67) follow the OpenAPI file alone: Civitai's docs pages do not describe them.
 // Settings rows go into the step's input under their keys (modelVersion, steps, cfgScale ...).
 // A new image (Generate new) runs `createImage` at the asked size; with reference layers it runs `editImage` with the
 // references alone as `images`, at the asked size.
@@ -139,6 +144,7 @@ function inputFor(req, ctx, info) {
     const versionOf = (edit) => (edit ? o.version : (o.text_version || o.version));
     // an edit whose size the engine takes from its first picture (Qwen: width and height are read-only on editImage)
     const sizeOnEdit = o.edit_size !== false;
+    const budget = (w, h) => { input.resolution = Math.min(+o.max || 2048, Math.max(+o.min || 512, Math.round(Math.sqrt(w * h)))); };
     const max = +o.max_images > 0 ? +o.max_images : null;
     const pic = (bytes, what) => {
         const b = withinBytes(bytes, what, o, ctx, who);
@@ -159,9 +165,11 @@ function inputFor(req, ctx, info) {
             input.operation = "editImage";
             input.images = given.map((b, i) => pic(b, `reference picture ${i + 1}`));
             if (!sizeOnEdit) { delete input.width; delete input.height; }
+            if (o.edit_resolution) budget(w, h);
             if (versionOf(true)) input.version = String(versionOf(true));
         } else {
             input.operation = "createImage";
+            if (o.text_model) input.model = String(o.text_model);
             if (versionOf(false)) input.version = String(versionOf(false));
         }
     } else {
@@ -181,6 +189,7 @@ function inputFor(req, ctx, info) {
         } else {
             input.operation = "editImage";
             if (sizeOnEdit) { input.width = size[0]; input.height = size[1]; }
+            if (o.edit_resolution) budget(size[0], size[1]);
             if (versionOf(true)) input.version = String(versionOf(true));
             input.images = [pic(req.image, "crop"), ...(req.references || []).map((b, i) => pic(b, `reference picture ${i + 1}`))];
         }
@@ -198,7 +207,7 @@ function inputFor(req, ctx, info) {
             const air = String(v).trim();
             if (!air) continue;
             // a link (https://civitai.com/models/...) fits the pattern's letters too: edit() resolves those first (C6)
-            if (!AIR.test(air) || /:\/\//.test(air)) throw new Error(`${who}: the ${k === "checkpointModel" ? "Checkpoint" : k} row takes an AIR such as ${o.air_example || "urn:air:sdxl:checkpoint:civitai:101055@128078"} (the "AIR" on the model's page at civitai.com); "${air.slice(0, 80)}" is none. Nothing was sent.`);
+            if (!AIR.test(air) || /:\/\//.test(air)) throw new Error(`${who}: the ${k === "checkpointModel" || k === "model" ? "Checkpoint" : k} row takes an AIR such as ${o.air_example || "urn:air:sdxl:checkpoint:civitai:101055@128078"} (the "AIR" on the model's page at civitai.com); "${air.slice(0, 80)}" is none. Nothing was sent.`);
             input[k] = air;
             continue;
         }
@@ -238,7 +247,7 @@ async function withResolvedAirs(req, ctx, who) {
     const params = { ...p };
     for (const k of links) {
         const got = await resolveResource(p[k], { want: "checkpoint", fetch: ctx && typeof ctx.fetch === "function" ? ctx.fetch : undefined });
-        if (got.error) throw new Error(`${who}: the ${k === "checkpointModel" ? "Checkpoint" : k} row's link: ${got.error} Nothing was sent.`);
+        if (got.error) throw new Error(`${who}: the ${k === "checkpointModel" || k === "model" ? "Checkpoint" : k} row's link: ${got.error} Nothing was sent.`);
         params[k] = got.air;
     }
     return { ...req, params };

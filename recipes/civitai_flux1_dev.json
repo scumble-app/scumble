@@ -1,0 +1,103 @@
+{
+  "id": "civitai_flux1_dev",
+  "kind": "provider",
+  "name": "FLUX.1 [dev] (Civitai)",
+  "family": "Civitai",
+  "description": "Black Forest Labs' FLUX.1 [dev], the family with one of the largest LoRA collections. Generate varies the crop (an image-to-image at the Strength you set, the crop alone); Generate new makes a picture from the prompt. No mask: the stitch keeps the selection. Takes Civitai's LoRAs for it. Civitai only; written from Civitai's API schema, not run against the live API yet.",
+  "default": "civitai",
+  "limits": {
+    "max": 2048,
+    "step": 16,
+    "min": 64
+  },
+  "providers": {
+    "civitai": {
+      "model": "flux1",
+      "input": "edit",
+      "limits": {
+        "max": 2048,
+        "step": 16,
+        "min": 64,
+        "maxPixels": 1048576
+      },
+      "options": {
+        "engine": "comfy",
+        "ecosystem": "flux1",
+        "label": "FLUX.1 [dev]",
+        "edit_op": "createVariant",
+        "text_refs": false,
+        "air_fields": [
+          "model"
+        ],
+        "air_example": "urn:air:flux1:checkpoint:civitai:618692@691639",
+        "max_images": 1,
+        "prompt_max": 10000,
+        "max_bytes": 8000000,
+        "min": 64,
+        "max": 2048,
+        "step": 16,
+        "variant_only": [
+          "strength"
+        ],
+        "loras": "air",
+        "lora_family": "flux1"
+      },
+      "settings": [
+        {
+          "index": 1,
+          "key": "model",
+          "label": "Checkpoint",
+          "spec": [
+            "STRING",
+            {
+              "default": "urn:air:flux1:checkpoint:civitai:618692@691639"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "key": "strength",
+          "label": "Strength",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 0.75,
+              "min": 0.05,
+              "max": 1,
+              "step": 0.05
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "key": "steps",
+          "label": "Steps",
+          "spec": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "key": "cfgScale",
+          "label": "CFG",
+          "spec": [
+            "FLOAT",
+            {
+              "default": 3.5,
+              "min": 0,
+              "max": 20,
+              "step": 0.5
+            }
+          ]
+        }
+      ],
+      "note": "Runs on Civitai's Orchestration API with a Civitai key, paid in Buzz; Scumble asks for safe-for-work results only. Written from Civitai's OpenAPI file (2026-12-31), which names this model while Civitai's docs pages do not describe it; not run against the live API yet. Generate varies the crop (an image-to-image at the Strength you set, the crop alone); Generate new makes a picture from the prompt. No mask: the stitch keeps the selection. The bar shows Civitai's own estimate in Buzz before every run. The Checkpoint row takes another model of the same family by its AIR or its civitai.com page link.",
+      "text": {}
+    }
+  }
+}

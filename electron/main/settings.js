@@ -42,6 +42,10 @@ const DEFAULTS = {
     // 2026-12-29): the LoRA search asks civitai.red and shows NSFW LoRAs and previews; off in every new profile, turned
     // on only in the LoRAs dialog after a question. It changes no run (allowMatureContent stays false).
     civitai: { askAbove: 100, mature: false },
+    // Settings › Civitai models: the ticks, { recipeId: true | false }, of the recipes that run on Civitai alone (the
+    // user, 2026-12-31); one without an entry follows shell_settings.js CIVITAI_ON. A key of its own: the ones in
+    // `civitai` are written by main and by the key row
+    civitaiModels: {},
     // exported PNGs carry the prompt, seed and recipe as text chunks (the Export section's switch; docs/PLAN_0_1_29.md 3f);
     // on unless the user turns it off (the user, 2026-09-27; off from 0.1.30 to 0.1.31)
     embedRecipe: true,

@@ -1227,6 +1227,7 @@ try {
     choose($("gen-mode"), "api");
     const withKey = ids($("gen-recipe"));
     if (!withKey.includes("sdxl") || !withKey.includes("qwen_image_edit_2511")) throw new Error("the list with a key: " + JSON.stringify(withKey));
+    if (withKey.includes("civitai_moss_image")) throw new Error("an unticked model is listed");
     if ($("gen-recipe").querySelector('option[value="sdxl"]').textContent !== "SDXL (Civitai)") throw new Error("SDXL's name");
     choose($("gen-recipe"), "flux2_klein");
     choose($("gen-provider"), "bfl");
@@ -1255,6 +1256,21 @@ try {
     const before = ed.promptText;
     rowsIn()[0].querySelector(".ipc-lora-chip").click();
     if (!/glowword/.test($("gen-prompt").value) || ed.promptText !== before) throw new Error("the chip: " + JSON.stringify([$("gen-prompt").value, ed.promptText]));
+    // Settings > Civitai models: a tick lists a model, stored in settings.civitaiModels; None takes all of them away
+    settings.renderCivitaiModels();
+    const tick = (id) => $("set-civitai-models").querySelector(`input[data-id="${id}"]`);
+    const ticks = Array.from($("set-civitai-models").querySelectorAll("input"));
+    if (ticks.length !== 26 || ticks.filter((b) => b.checked).length !== 2 || tick("civitai_moss_image").checked) throw new Error("the ticks: " + JSON.stringify([ticks.length, ticks.filter((b) => b.checked).map((b) => b.dataset.id)]));
+    tick("civitai_moss_image").click();
+    if (!(await until(async () => ((await window.scumble.settings.get()).civitaiModels || {}).civitai_moss_image === true))) throw new Error("the tick was not stored");
+    choose($("gen-mode"), "api");
+    if (!ids($("gen-recipe")).includes("civitai_moss_image")) throw new Error("the ticked model is not listed");
+    choose($("gen-recipe"), "civitai_moss_image");
+    if (sec().hidden || sec().dataset.source !== "civitai") throw new Error("MOSS-Image shows no LoRAs section");
+    $("set-civitai-none").click();
+    choose($("gen-mode"), "api");
+    const none = ids($("gen-recipe"));
+    if (none.includes("sdxl") || none.includes("civitai_moss_image") || !none.includes("flux2_klein")) throw new Error("None: " + JSON.stringify(none));
     // what a run of the dialog's model sends
     const sends = host.airLoraRows(host.shell.resolveRecipe(host.shell.recipes().find((x) => x.id === "flux2_klein"), "civitai"));
     if (!sends || sends.length !== 1 || sends[0].name !== AIR) throw new Error("a run sends " + JSON.stringify(sends));
@@ -1263,6 +1279,8 @@ try {
     panel.closePicker();
     if ($("gen-dialog").open) $("gen-dialog").close();
     civ.key = realKey;
+    shellState.settings.civitaiModels = {};
+    await window.scumble.settings.set({ civitaiModels: {} });
     host.civitaiResource = realRes; host.civitaiSearch = realSearch; host.civitaiMatureState = realMature;
     host.loras = keep;
     await window.scumble.settings.set({ recipeLoras: keep });
