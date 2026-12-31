@@ -2,7 +2,7 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
-## 0.1.66 - 2026-12-30
+## 0.1.66 - 2026-12-31
 
 - **Civitai as an API provider**: a key row *Civitai* in Settings › API providers, and FLUX.2 [klein] on Civitai beside
   Black Forest Labs, fal.ai, WaveSpeedAI and Oxen.ai (Model 9B or the cheaper 4B, Steps, CFG), paid in Civitai's Buzz.
