@@ -17,6 +17,7 @@ import { isVideoFile, loadVideo, showPicker } from "./videoframe.js";
 import { grantedFile, pictureType } from "./grantfile.js";
 import { remap, compare, checkNote, normalize as normalizeTokens } from "./editor/reftokens.js";
 import * as realism from "./editor/realism.js";
+import * as loraPanel from "./editor/lora_panel.js";
 import { failKind } from "./editor/inpaint_status.js";
 
 /** failKind for an error that came over IPC (its fields stay behind): a cancelled or busy save or open is plain. */
@@ -25,8 +26,8 @@ function ipcKind(err) {
 }
 import { getSecretGreeting, getScumbleWord, getScumbleLogo, runBrainfuck } from "./easteregg.js";
 import { shellState } from "./shell_state.js";
-import { addCloudMode, downloadErrors, fmtBytes, importRecipe, keysNote, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, memoryReads, modeOf, openGeneration, openSettings, providerKeyState, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe, showKeysNote } from "./shell_settings.js";
-import { GEN_ASPECTS, genAspectFree, genEditor, genField, genFillAspects, genFillProviders, genFillRecipes, genFillSizes, genInstruction, genOpenSeq, genPresetOf, genSize, genSyncNote, genSyncRefs, genSyncSize, genSyncTemplateNote, genTransparencyRow, isPassRecipe, newCanvasChoices, newCanvasChosen, openGenerateNew, openUpscale, upEditor, upFactors, upFillFactors, upFillProviders, upNoteFactor, upResyncPass, upSyncNote } from "./shell_generate.js";
+import { addCloudMode, downloadErrors, fmtBytes, importRecipe, keysNote, listedRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, memoryReads, modeOf, openGeneration, openSettings, providerKeyState, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe, showKeysNote } from "./shell_settings.js";
+import { GEN_ASPECTS, genAspectFree, genEditor, genField, genFillAspects, genFillProviders, genFillRecipes, genFillSizes, genInstruction, genOpenSeq, genPresetOf, genSize, genSyncLoras, genSyncNote, genSyncRefs, genSyncSize, genSyncTemplateNote, genTransparencyRow, isPassRecipe, newCanvasChoices, newCanvasChosen, openGenerateNew, openUpscale, upEditor, upFactors, upFillFactors, upFillProviders, upNoteFactor, upResyncPass, upSyncNote } from "./shell_generate.js";
 import { REPO_URL, announceUpdate, releasePage, renderNetwork, renderUpdate, showStarNote, skipUpdate, updateAction, updateLinks, updateQuestionDetail } from "./shell_updates.js";
 import { cardMemory, cardShortfall, logMatches, logRow, logState, openConsole, renderLog, watchMemory } from "./shell_watch.js";
 
@@ -92,7 +93,7 @@ const ui = {
     authSecret: $("set-auth-secret"), authSecretRow: $("set-auth-secret-row"), authSecretLabel: $("set-auth-secret-label"),
     providers: $("set-providers"), keysNote: $("set-keys-note"),
     gen: $("gen-dialog"), genMode: $("gen-mode"), genRecipe: $("gen-recipe"), genProvider: $("gen-provider"),
-    genProviderRow: $("gen-provider-row"), genNote: $("gen-note"), genPrompt: null, genRefbar: $("gen-refbar"), genPromptHost: $("gen-prompt-host"),
+    genProviderRow: $("gen-provider-row"), genNote: $("gen-note"), genPrompt: null, genRefbar: $("gen-refbar"), genPromptHost: $("gen-prompt-host"), genLoras: $("gen-loras"),
     genUpsample: $("gen-upsample"), genUpsampleGo: $("gen-upsample-go"), genUpsampleNote: $("gen-upsample-note"),
     genAspect: $("gen-aspect"), genResolution: $("gen-resolution"), genWidth: $("gen-width"), genHeight: $("gen-height"),
     genSeed: $("gen-seed"), genSeedRandom: $("gen-seed-random"), genSizeNote: $("gen-size-note"), genBoxNote: $("gen-box-note"),
@@ -509,7 +510,7 @@ host.onModeChanged = (mode, editor) => {
     const cur = shellState.recipes.find((x) => x.id === ui.recipe.value);
     if (cur && modeOf(cur) === mode) return;
     const want = (shellState.settings.recipeByMode || {})[mode];
-    const r = shellState.recipes.find((x) => x.id === want && modeOf(x) === mode && x.task !== "relight") || shellState.recipes.find((x) => modeOf(x) === mode && x.task !== "relight");
+    const r = shellState.recipes.find((x) => x.id === want && modeOf(x) === mode && x.task !== "relight") || shellState.recipes.find((x) => modeOf(x) === mode && x.task !== "relight" && listedRecipe(x));
     if (r) { selectRecipe(r.id); return; }
     if (cur) { editor.genSettings.mode = modeOf(cur); editor.syncGenControls(); }
     editor.setStatus(mode === "api" ? "No API recipe: add a provider key in Settings (Ctrl+,) › API providers."
@@ -603,7 +604,7 @@ shellState.genPrevious = null;      // the text before an upsample (Revert)
 
 ui.genMode.addEventListener("change", () => genFillRecipes());
 ui.genRecipe.addEventListener("change", () => genFillProviders());
-ui.genProvider.addEventListener("change", () => { genFillAspects(); genFillSizes(); genTransparencyRow(); genSyncNote(); genSyncRefs(); });
+ui.genProvider.addEventListener("change", () => { genFillAspects(); genFillSizes(); genTransparencyRow(); genSyncNote(); genSyncRefs(); genSyncLoras(); });
 ui.genTemplate.addEventListener("change", () => {
     genSyncTemplateNote();
     window.scumble.settings.set({ promptTemplates: { ...(shellState.settings.promptTemplates || {}), generate: ui.genTemplate.value } }).then((s) => { shellState.settings = s; }).catch(() => { /* not fatal */ });
@@ -615,6 +616,7 @@ for (const el of [ui.genWidth, ui.genHeight]) el.addEventListener("input", genSy
 ui.gen.addEventListener("keydown", (e) => { if (e.key !== "Escape") e.stopPropagation(); });
 // Escape with the @ picker or the swap menu open closes that, not the dialog (a file input's cancel bubbles here too)
 ui.gen.addEventListener("cancel", (e) => {
+    if (e.target === ui.gen && loraPanel.openPickerState()) { e.preventDefault(); loraPanel.closePicker(); return; }
     if (e.target !== ui.gen || !genField || !genField.popupOpen()) return;
     e.preventDefault();
     genField.closePopups();
@@ -622,6 +624,7 @@ ui.gen.addEventListener("cancel", (e) => {
 ui.gen.addEventListener("close", () => {
     if (shellState.genRemapOff) { shellState.genRemapOff(); shellState.genRemapOff = null; }
     if (genField) genField.closePopups();
+    loraPanel.closePicker();
 });
 
 ui.genUpsampleGo.addEventListener("click", async () => {

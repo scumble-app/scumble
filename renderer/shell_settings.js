@@ -43,11 +43,28 @@ async function loadRecipes() {
     renderRecipeOptions(cur ? modeOf(cur) : (ui.recipe.dataset.mode || "local"));
 }
 
+/**
+ * Whether the recipe lists (the picker, Generate new, New) show a recipe: one that runs on Civitai alone only with a
+ * Civitai key stored (the user, 2026-12-31). Settings › Recipes and list_recipes keep all of them.
+ */
+function listedRecipe(r) {
+    const ids = r && r.kind === "provider" ? r.providerIds || Object.keys(r.providers || {}) : [];
+    if (ids.length !== 1 || ids[0] !== "civitai") return true;
+    const p = shellState.providers.find((x) => x.id === "civitai");
+    return !p || !!(p.key && p.key.set);
+}
+
+/** A recipe's name in those lists: the chosen provider's own (its variant's options.list_name) or the recipe's. */
+function recipeLabel(r, pid = chosenProvider(r)) {
+    const v = pid && r.providers ? r.providers[pid] : null;
+    return (v && v.options && v.options.list_name) || r.name || r.id;
+}
+
 /** The recipe select lists the recipes of one mode: the editor's local / api / cloud select switches between them. */
-function renderRecipeOptions(mode) {
+function renderRecipeOptions(mode, keep = shellState.settings.recipe) {
     ui.recipe.innerHTML = "";
     ui.recipe.dataset.mode = mode;
-    const shown = shellState.recipes.filter((r) => modeOf(r) === mode && r.task !== "relight");
+    const shown = shellState.recipes.filter((r) => modeOf(r) === mode && r.task !== "relight" && (r.id === keep || listedRecipe(r)));
     // ComfyUI recipes first, then the model recipes grouped by family (Google, OpenAI, ...)
     const families = ["ComfyUI"];
     for (const r of shown) { const f = familyOf(r); if (!families.includes(f)) families.push(f); }
@@ -58,7 +75,7 @@ function renderRecipeOptions(mode) {
         g.label = label;
         for (const r of items) {
             const o = document.createElement("option");
-            o.value = r.id; o.textContent = (r.name || r.id) + (r.source === "user" ? " (imported)" : "");
+            o.value = r.id; o.textContent = recipeLabel(r) + (r.source === "user" ? " (imported)" : "");
             g.appendChild(o);
         }
         ui.recipe.appendChild(g);
@@ -119,7 +136,8 @@ function selectRecipe(id, providerId) {
         rememberProvider(raw.id, providerId);
     }
     const r = resolveRecipe(raw);
-    if (ui.recipe.dataset.mode !== modeOf(raw)) renderRecipeOptions(modeOf(raw));
+    // drawn again on every selection: a key saved or cleared, or another provider, changes what is listed and its name
+    renderRecipeOptions(modeOf(raw), raw.id);
     ui.recipe.value = r.id;
     const ks = providerKeyState(r);
     const via = r.kind === "provider" ? ` (via ${r.providerLabel}${r.model ? ", " + r.model : ""})` : "";
@@ -1033,4 +1051,4 @@ async function renderTileMode() {
     return t;
 }
 
-export { addCloudMode, chosenProvider, cloudModeOf, downloadErrors, fmtBytes, importRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, modeOf, openGeneration, openSettings, providerKeyState, providerLabel, providerOptionLabel, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe };
+export { addCloudMode, chosenProvider, cloudModeOf, downloadErrors, fmtBytes, importRecipe, listedRecipe, lmProviders, lmRows, lmSave, lmSuggest, loadProviders, loadRecipes, modeOf, openGeneration, openSettings, providerKeyState, providerLabel, providerOptionLabel, recipeLabel, refreshFileStats, renderCompat, renderHelpers, renderPlugins, renderPrompts, renderRecipeList, renderTileMode, resolveRecipe, saveCompat, selectRecipe };

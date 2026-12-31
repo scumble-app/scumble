@@ -2,12 +2,13 @@
 
 import * as comfyprompt from "./editor/comfyprompt.js";
 import * as genpresets from "./editor/genpresets.js";
+import * as loraPanel from "./editor/lora_panel.js";
 import * as realism from "./editor/realism.js";
 import { host } from "./editor/host.js";
 import { PromptField, RefBar } from "./editor/prompt_field.js";
 import { referencesRule, referencesText } from "./editor/reftokens.js";
 import { shellState } from "./shell_state.js";
-import { chosenProvider, cloudModeOf, modeOf, providerLabel, providerOptionLabel, resolveRecipe, selectRecipe } from "./shell_settings.js";
+import { chosenProvider, cloudModeOf, listedRecipe, modeOf, providerLabel, providerOptionLabel, recipeLabel, resolveRecipe, selectRecipe } from "./shell_settings.js";
 import { GEN_GENERAL, ui } from "./shell.js";
 
 // ---- Generate new: a base image from the prompt alone --------------------------------
@@ -210,7 +211,7 @@ async function genSyncRefs() {
 /** The recipes that can start from nothing, for the mode the dialog is on (cloud: the Comfy Cloud recipes, V6). */
 function genRecipesFor(mode) {
     // an upscaler or the Realism Pass makes nothing from a prompt: both work on a picture
-    return shellState.recipes.filter((r) => (mode === "local" ? r.kind === "comfy" && r.task !== "upscale" && r.task !== "pass" && r.task !== "relight" : r.kind === "provider" && (mode === "cloud") === cloudModeOf(r) && r.task !== "relight" && genProviderIds(r).length));
+    return shellState.recipes.filter((r) => listedRecipe(r) && (mode === "local" ? r.kind === "comfy" && r.task !== "upscale" && r.task !== "pass" && r.task !== "relight" : r.kind === "provider" && (mode === "cloud") === cloudModeOf(r) && r.task !== "relight" && genProviderIds(r).length));
 }
 
 /** The providers of a model recipe that have a text-to-image shape. */
@@ -230,7 +231,7 @@ function genFillRecipes(opening = null) {
     for (const r of list) {
         const o = document.createElement("option");
         o.value = r.id;
-        o.textContent = r.name || r.id;
+        o.textContent = recipeLabel(r);
         ui.genRecipe.appendChild(o);
     }
     if (!list.length) {
@@ -307,7 +308,43 @@ function genFillProviders(opening = null) {
     genTransparencyRow();
     genSyncNote();
     genSyncRefs();
+    genSyncLoras();
 }
+
+/**
+ * The LoRAs section of the dialog's model on its provider (the rows a run of it sends: the recipe's own, the same as in
+ * the Generate tab, stored at once). Hidden where the route takes none. The selected entry is named for its provider.
+ */
+function genSyncLoras() {
+    if (!ui.genLoras) return;
+    const { r, pid } = genChoice();
+    const o = ui.genRecipe.selectedOptions[0];
+    if (r && o) o.textContent = recipeLabel(r, pid || undefined);
+    loraPanel.closePicker();
+    const p = loraPanel.mountView(host, genLoraView, ui.genLoras);
+    if (host.loraRows(genLoraView.loraRecipe()).length) p.section.open = true;
+}
+
+/** What the section asks of an editor, answered by the dialog (lora_panel.js mountView). */
+const genLoraView = {
+    get root() { return ui.gen; },
+    loraRecipe: () => genChoice().resolved,
+    // the Model row's size (FLUX.2 [klein] 9B / 4B) the run will use: the tab's while the model is the selected one, else
+    // the value last set for the recipe, else the recipe's own
+    loraSize: () => {
+        const r = genChoice().resolved;
+        if (!r) return null;
+        if (genEditor && host.recipe && host.recipe.id === r.id && host.recipe.provider === r.provider) return (host.providerParams(genEditor) || {}).modelVersion || null;
+        const s = (r.settings || []).find((x) => x.key === "modelVersion");
+        if (!s) return null;
+        const kept = host.rememberedValue(r.id, `provider/${r.id}/${r.provider}:${s.key}`, s.spec);
+        return kept !== undefined ? kept : (s.spec && s.spec[1] && s.spec[1].default) || null;
+    },
+    get promptText() { return genField ? genField.el.value : ""; },
+    setPromptText: (t) => { if (genField) genField.setText(t); },
+    notifyChanged: () => { /* the dialog writes nothing into the document before Generate */ },
+    setStatus: (t) => { ui.genState.textContent = t; },
+};
 
 /** Does the chosen provider variant take a `background` parameter (docs/RECIPES.md)? */
 function genTransparencyRow() {
@@ -730,4 +767,4 @@ export function openUpscale(editor, opts = {}) {
     ui.up.showModal();
 }
 
-export { GEN_ASPECTS, genAspectFree, genEditor, genField, genFillAspects, genFillProviders, genFillRecipes, genFillSizes, genInstruction, genOpenSeq, genPresetOf, genSize, genSyncNote, genSyncRefs, genSyncSize, genSyncTemplateNote, genTransparencyRow, isPassRecipe, newCanvasChoices, newCanvasChosen, upEditor, upFillFactors, upFillProviders, upNoteFactor, upResyncPass, upSyncNote };
+export { GEN_ASPECTS, genAspectFree, genEditor, genField, genFillAspects, genFillProviders, genFillRecipes, genFillSizes, genInstruction, genOpenSeq, genPresetOf, genSize, genSyncLoras, genSyncNote, genSyncRefs, genSyncSize, genSyncTemplateNote, genTransparencyRow, isPassRecipe, newCanvasChoices, newCanvasChosen, upEditor, upFillFactors, upFillProviders, upNoteFactor, upResyncPass, upSyncNote };

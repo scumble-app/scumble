@@ -524,7 +524,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         check("the recipes load: Qwen 2511 named in the recipes folder, both Z-Image recipes list civitai", fs.existsSync(path.join(ROOT, "recipes", "qwen_image_edit_2511.json")) && !!ZT && !!ZB && /TEXT_PROVIDERS = new Set\(\[[^\]]*"civitai"/.test(idx));
     });
 
-    await section("12. SDXL (hosted): a variant of the crop, a new image, the Checkpoint by its AIR (C5)", async () => {
+    await section("12. SDXL (Civitai): a variant of the crop, a new image, the Checkpoint by its AIR (C5)", async () => {
         const SR = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "sdxl.json"), "utf8"));
         const X = SR.providers.civitai;
         const sv = merged("SdxlVariantImageGenInput").props, sc = merged("SdxlCreateImageGenInput").props;
@@ -629,7 +629,7 @@ const treq = (extra = {}) => ({ provider: "civitai", model: V.model, kind: "text
         const rec = JSON.parse(fs.readFileSync(path.join(ROOT, "recipes", "flux2_klein.json"), "utf8"));
         const r = { ...rec, ...rec.providers.civitai, name: rec.name };
         check("Klein on Civitai at 4b is named 4B, at 9b 9B; no params or another host: the recipe's own name",
-            /4B \(hosted\) via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "4b" })) && /9B \(hosted\) via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "9b" }))
+            /\[klein\] 4B via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "4b" })) && /\[klein\] 9B via Civitai/.test(U.viaLine(r, "Civitai", 31, null, { modelVersion: "9b" }))
             && U.viaLine(r, "Civitai", 31) === rec.name + " via Civitai, 31 s" && U.runName({ name: "X", options: {} }, { modelVersion: "4b" }) === "X",
             short([U.viaLine(r, "Civitai", 31, null, { modelVersion: "4b" }), U.viaLine(r, "Civitai", 31)]));
         const ed = { statusKind: "info" };

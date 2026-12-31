@@ -1192,6 +1192,83 @@ try {
     host.setRecipe(klein3);
 }
 """),
+    ("generate_new_dialog_holds_the_lora_rows", r"""
+// 0.1.67: the Generate new dialog shows the LoRAs section of its own model on its own provider, not of the selected
+// recipe; the rows are the recipe's stored ones. The recipes on Civitai alone are listed with a Civitai key only.
+const ed = ednow(window.__lr);
+host.shell.activate(ed);
+const { shellState } = await import("./shell_state.js");
+const settings = await import("./shell_settings.js");
+const $ = (id) => document.getElementById(id);
+const civ = shellState.providers.find((p) => p.id === "civitai");
+const realKey = civ.key, realRes = host.civitaiResource, realSearch = host.civitaiSearch, realMature = host.civitaiMatureState;
+const searched = [], AIR = "urn:air:flux2:lora:civitai:9@10", KEY = "flux2_klein@civitai";
+host.civitaiSearch = async (a) => { searched.push(a); return { items: [], next: null }; };
+host.civitaiMatureState = async () => ({ available: false, on: false, why: null });
+host.civitaiResource = async () => ({ air: AIR, label: "Glow", base: "Flux.2 Klein 9B", type: "LORA", words: ["glowword"], checked: true });
+const keep = JSON.parse(JSON.stringify(host.loras || {}));
+const ids = (sel) => Array.from(sel.options).map((o) => o.value);
+const choose = (sel, v) => { sel.value = v; if (sel.value !== v) throw new Error("no option " + v + " in #" + sel.id + ": " + JSON.stringify(ids(sel))); sel.dispatchEvent(new Event("change", { bubbles: true })); };
+const sec = () => $("gen-loras").querySelector(".ipc-lora-section");
+const rowsIn = () => Array.from(sec().querySelectorAll(".ipc-lora-row"));
+const selected = host.recipe;
+try {
+    host.loras = { ...keep, [KEY]: [], flux3_klein_local: [{ name: "klein\\nyc_style.safetensors", strength: 0.8, on: true }] };
+    civ.key = { set: false };
+    await host.shell.openGenerateNew(ed);
+    choose($("gen-mode"), "api");
+    const without = ids($("gen-recipe"));
+    if (without.includes("sdxl") || without.includes("qwen_image_edit_2511") || !without.includes("flux2_klein")) throw new Error("the list without a key: " + JSON.stringify(without));
+    civ.key = { set: true, hint: "test" };
+    choose($("gen-mode"), "local");
+    // a recipe on ComfyUI: its stored row is there
+    choose($("gen-recipe"), "flux3_klein_local");
+    if (sec().hidden || sec().dataset.source !== "comfy" || rowsIn().length !== 1 || !sec().open) throw new Error("the local rows: " + JSON.stringify({ hidden: sec().hidden, source: sec().dataset.source, rows: rowsIn().length, open: sec().open }));
+    choose($("gen-mode"), "api");
+    const withKey = ids($("gen-recipe"));
+    if (!withKey.includes("sdxl") || !withKey.includes("qwen_image_edit_2511")) throw new Error("the list with a key: " + JSON.stringify(withKey));
+    if ($("gen-recipe").querySelector('option[value="sdxl"]').textContent !== "SDXL (Civitai)") throw new Error("SDXL's name");
+    choose($("gen-recipe"), "flux2_klein");
+    choose($("gen-provider"), "bfl");
+    if (!sec().hidden) throw new Error("bfl shows the section");
+    choose($("gen-provider"), "civitai");
+    if (sec().hidden || sec().dataset.source !== "civitai" || rowsIn().length || $("gen-recipe").selectedOptions[0].textContent !== "FLUX.2 [klein] 9B / 4B (Civitai)") throw new Error("Civitai: " + JSON.stringify({ hidden: sec().hidden, source: sec().dataset.source, rows: rowsIn().length, name: $("gen-recipe").selectedOptions[0].textContent }));
+    sec().open = true;
+    sec().querySelector(".ipc-lora-add").click();
+    let st = panel.openPickerState();
+    if (!st || !$("gen-dialog").contains(st.el)) throw new Error("the picker is not in the dialog");
+    if (!(await until(() => searched.length)) || searched[0].family !== "klein" || searched[0].size !== "9b") throw new Error("the search: " + JSON.stringify(searched));
+    const b = st.el.getBoundingClientRect(), d = $("gen-dialog").getBoundingClientRect();
+    if (b.width < 200 || b.left < d.left - 1 || b.right > d.right + 1 || b.top < d.top - 1) throw new Error("the picker's place: " + JSON.stringify([b, d]));
+    // Escape closes the picker, the dialog stays
+    key(st.search, "Escape");
+    if (panel.openPickerState() || !$("gen-dialog").open) throw new Error("Escape: " + JSON.stringify({ picker: !!panel.openPickerState(), dialog: $("gen-dialog").open }));
+    rowsIn()[0].querySelector(".ipc-lora-name").click();
+    st = panel.openPickerState();
+    typeIn(st.search, "https://civitai.com/models/9");
+    key(st.search, "Enter");
+    if (!(await until(() => !panel.openPickerState()))) throw new Error("the link was not taken");
+    const row = (host.loras[KEY] || [])[0] || {};
+    if (row.name !== AIR || rowsIn()[0].querySelector(".ipc-lora-stem").textContent !== "Glow") throw new Error("the row: " + JSON.stringify(row));
+    if (host.recipe !== selected) throw new Error("the dialog changed the selected recipe");
+    // the trigger word goes into the dialog's prompt, not the tab's
+    const before = ed.promptText;
+    rowsIn()[0].querySelector(".ipc-lora-chip").click();
+    if (!/glowword/.test($("gen-prompt").value) || ed.promptText !== before) throw new Error("the chip: " + JSON.stringify([$("gen-prompt").value, ed.promptText]));
+    // what a run of the dialog's model sends
+    const sends = host.airLoraRows(host.shell.resolveRecipe(host.shell.recipes().find((x) => x.id === "flux2_klein"), "civitai"));
+    if (!sends || sends.length !== 1 || sends[0].name !== AIR) throw new Error("a run sends " + JSON.stringify(sends));
+    return { without: without.length, withKey: withKey.length, row: row.name, search: searched[0] };
+} finally {
+    panel.closePicker();
+    if ($("gen-dialog").open) $("gen-dialog").close();
+    civ.key = realKey;
+    host.civitaiResource = realRes; host.civitaiSearch = realSearch; host.civitaiMatureState = realMature;
+    host.loras = keep;
+    await window.scumble.settings.set({ recipeLoras: keep });
+    panel.renderAll(host);
+}
+"""),
     ("cleanup", r"""
 S.restore();
 if (window.__lrStore) { await window.scumble.settings.set({ recipeLoras: window.__lrStore }); window.__lrStore = null; }

@@ -4287,7 +4287,8 @@ fees)" in the bar, the run's notes name them (C6).
 **The models (C4).** `options.engine` and `options.model` name the input (`flux2` / `klein`); the sdcpp engine's models
 also name their family (`options.ecosystem`) and may name a release (`options.version` for an edit, `text_version` for
 a new image), and `options.label` is the model's name in the words:
-- *FLUX.2 [klein] 9B (hosted)*, variant `civitai`: `flux2` / `klein`, edit and new, 512-2048 on 16 px (C1).
+- *FLUX.2 [klein] 9B (hosted)*, variant `civitai` (listed as its `options.list_name`, *FLUX.2 [klein] 9B / 4B (Civitai)*,
+  while Civitai is the chosen provider; `options.names_by` names the model a run used): `flux2` / `klein`, edit and new, 512-2048 on 16 px (C1).
 - *Qwen Image Edit 2511* (`recipes/qwen_image_edit_2511.json`, Civitai alone): `sdcpp` / `qwen` / `20b`, an edit on
   `version: "2511"` with the crop and up to nine references (`images`, ten at most), a new image on `"latest"` at the
   asked size (64-2048 on 8 px), a new image with references on the 2511 edit. An edit's `width` and `height` are
@@ -4295,7 +4296,7 @@ a new image), and `options.label` is the model's name in the words:
 - *Z-Image Turbo* and *Z-Image [base]*, variant `civitai`: `sdcpp` / `zImage` / `turbo` (Steps 9, CFG 1) or `base`
   (Steps 20, CFG 4), createImage only (`edit: false`), 64-2048 on 16 px; `text_refs: false` declares the drop of the
   reference layers.
-- *SDXL (hosted)* (`recipes/sdxl.json`, Civitai alone, C5): `sdcpp` / `sdxl` (no `model` field: the checkpoint is
+- *SDXL (Civitai)* (`recipes/sdxl.json`, Civitai alone, C5): `sdcpp` / `sdxl` (no `model` field: the checkpoint is
   an AIR in `checkpointModel`, the Checkpoint row, default Civitai's `urn:air:sdxl:checkpoint:civitai:101055@128078`);
   Generate is `createVariant` (`options.edit_op`) of the crop alone in `image` at its size, the 1.5 MP class
   (`limits.pixels` 1572864) on 16 px, with Strength (0.7; `variant_only` keeps it off a new image); Generate new is

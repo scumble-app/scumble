@@ -284,6 +284,11 @@ body.shell-canvas-only #editor-host { position: fixed !important; inset: 0 !impo
 .ipc-lora-foot .ipc-lora-add { min-width: 28px; font-size: 14px; line-height: 1; }
 .ipc-lora-foot .ipc-lora-add:disabled { opacity: 0.45; cursor: default; }
 .ipc-lora-foot .ipc-lora-note { color: var(--sc-muted, #888); font-size: 11px; min-width: 0; }
+/* the same section in the Generate new dialog */
+#gen-loras:not(:has(> .ipc-lora-section:not([hidden]))) { display: none; }
+#gen-loras summary { cursor: pointer; }
+#gen-loras .ipc-lora-count { margin-left: 8px; color: var(--sc-accent, #f0c674); font-size: 11px; }
+#gen-loras .ipc-loras { display: flex; padding: 6px 0 0; }
 /* its picker: a non-modal dialog in the editor's root, so the editor and the shell leave its keys alone */
 dialog.ipc-lorapop { position: absolute; inset: auto; margin: 0; z-index: 8; width: 300px; max-width: calc(100% - 8px); max-height: 360px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 4px; padding: 6px; overflow: hidden;

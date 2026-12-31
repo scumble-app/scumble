@@ -1,7 +1,7 @@
 {
   "id": "sdxl",
   "kind": "provider",
-  "name": "SDXL (hosted)",
+  "name": "SDXL (Civitai)",
   "family": "SDXL",
   "description": "Stable Diffusion XL hosted on Civitai, with any SDXL checkpoint from civitai.com by its AIR: Generate varies the crop (an image-to-image at the Strength you set; no mask, the stitch keeps the selection), Generate new makes a picture from the prompt. Civitai only; written from Civitai's documentation, not run against the live API yet.",
   "default": "civitai",

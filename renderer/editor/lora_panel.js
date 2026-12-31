@@ -63,6 +63,55 @@ function listed(names, name) {
 }
 
 /**
+ * The recipe whose rows a section shows: the selected one, or the one a view names itself (the Generate new dialog's
+ * model, which is not selected before its Generate).
+ */
+function recipeOf(host, ed) {
+    return ed && typeof ed.loraRecipe === "function" ? ed.loraRecipe() : host.recipe;
+}
+
+/** The views beside the editors' own sections (mountView): drawn again with them, since the rows are the same store's. */
+const views = new Set();
+
+/** The section's inside: the count in the summary, the rows, **+** and the note under them. */
+function build(host, ed, p, details, sum) {
+    p.summary = sum;
+    sum.appendChild(mk("span", "ipc-grow"));
+    p.count = mk("span", "ipc-lora-count");
+    sum.appendChild(p.count);
+    p.box = mk("div", "ipc-sec ipc-loras");
+    p.list = mk("div", "ipc-lora-rows");
+    const foot = mk("div", "ipc-lora-foot");
+    p.add = mk("button", "ipc-ib ipc-small ipc-lora-add", "+");
+    p.add.type = "button";
+    p.add.setAttribute("aria-label", "Add a LoRA");
+    p.add.addEventListener("click", () => addRow(host, ed));
+    p.note = mk("span", "ipc-lora-note");
+    foot.append(p.add, p.note);
+    p.box.append(p.list, foot);
+    details.appendChild(p.box);
+}
+
+/**
+ * The same section outside an editor (the Generate new dialog): `view` stands in for the editor with
+ * `{ root, loraRecipe(), loraSize(), promptText, setPromptText(), notifyChanged(), setStatus() }`, the pickers open in
+ * its `root`. Made once per view, drawn by render / renderAll like the editors' sections.
+ */
+export function mountView(host, view, mount) {
+    if (!view._loraPanel) {
+        const p = { section: mk("details", "ipc-lora-section"), summary: null, count: null, box: null, list: null, add: null, note: null, key: "", recipeId: null };
+        const sum = mk("summary", "", "LoRAs");
+        p.section.appendChild(sum);
+        build(host, view, p, p.section, sum);
+        mount.appendChild(p.section);
+        view._loraPanel = p;
+        views.add(view);
+    }
+    render(host, view);
+    return view._loraPanel;
+}
+
+/**
  * The section of `ed`, made on the first call (ed.addSection, then moved to right after Settings), then rendered for the
  * selected recipe. Called by host.applyRecipe.
  */
@@ -70,23 +119,7 @@ export function ensure(host, ed) {
     if (!ed || typeof ed.addSection !== "function") return null;
     if (!ed._loraPanel) {
         const p = { section: null, summary: null, count: null, box: null, list: null, add: null, note: null, key: "", recipeId: null };
-        const details = ed.addSection("LoRAs", false, (d, sum) => {
-            p.summary = sum;
-            sum.appendChild(mk("span", "ipc-grow"));
-            p.count = mk("span", "ipc-lora-count");
-            sum.appendChild(p.count);
-            p.box = mk("div", "ipc-sec ipc-loras");
-            p.list = mk("div", "ipc-lora-rows");
-            const foot = mk("div", "ipc-lora-foot");
-            p.add = mk("button", "ipc-ib ipc-small ipc-lora-add", "+");
-            p.add.type = "button";
-            p.add.setAttribute("aria-label", "Add a LoRA");
-            p.add.addEventListener("click", () => addRow(host, ed));
-            p.note = mk("span", "ipc-lora-note");
-            foot.append(p.add, p.note);
-            p.box.append(p.list, foot);
-            d.appendChild(p.box);
-        }, "gen");
+        const details = ed.addSection("LoRAs", false, (d, sum) => build(host, ed, p, d, sum), "gen");
         details.classList.add("ipc-lora-section");
         // after the Settings rows, before History (addSection appends to the pane's end, after Crop and the plugin panels)
         const after = ed.settingsList && ed.settingsList.closest && ed.settingsList.closest("details");
@@ -98,9 +131,9 @@ export function ensure(host, ed) {
     return ed._loraPanel;
 }
 
-/** Every editor's section again (the rows are the recipe's, shared by all documents). */
+/** Every editor's section again, and the dialog's (the rows are the recipe's, shared by all documents). */
 export function renderAll(host) {
-    for (const ed of host.editors ? host.editors() : []) { try { render(host, ed); } catch (err) { console.warn("loras section", err); } }
+    for (const ed of [...(host.editors ? host.editors() : []), ...views]) { try { render(host, ed); } catch (err) { console.warn("loras section", err); } }
 }
 
 /**
@@ -111,7 +144,7 @@ export function renderAll(host) {
 export function render(host, ed) {
     const p = ed && ed._loraPanel;
     if (!p || !p.section) return;
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     const t = host.loraTakes(r);
     const cloud = t.takes && host.loraSource(r) === "cloud";
     const air = t.takes && host.loraSource(r) === "civitai";
@@ -147,7 +180,7 @@ export function render(host, ed) {
 
 /** One row: the tick, the name (opens the picker), the strength, ×, and the line with the hint and the trigger chips. */
 function rowEl(host, ed, row, i, names, inf, fam, cloud) {
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     const el = mk("div", "ipc-lora-row" + (row.on ? "" : " ipc-lora-off"));
     el.dataset.index = String(i);
     const tick = mk("input", "ipc-lora-on");
@@ -272,7 +305,7 @@ function updateRows(host, r, fn) {
 
 /** **+**: a row at strength 1.0, switched on, its picker open. */
 function addRow(host, ed) {
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     if (!r || !host.loraTakes(r).takes) return;
     const n = host.loraRows(r).length;
     if (n >= MAX_LORAS) return;
@@ -307,7 +340,7 @@ export function closePicker() {
 export function openPicker(host, ed, index) {
     closePicker();
     const p = ed && ed._loraPanel;
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     if (!p || !r || !ed.root) return null;
     const rows = host.loraRows(r);
     if (index < 0 || index >= rows.length) return null;
@@ -400,12 +433,12 @@ export function openPicker(host, ed, index) {
  */
 export function openAirPicker(host, ed, index) {
     const p = ed._loraPanel;
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     const rows = host.loraRows(r);
     const anchor = p.list.querySelector(`.ipc-lora-row[data-index="${index}"] .ipc-lora-name`) || p.add;
     const family = (r.options && r.options.lora_family) || null;
     let size = null;
-    try { size = (host.providerParams(ed) || {}).modelVersion || null; } catch (_) { /* no rows */ }
+    try { size = (typeof ed.loraSize === "function" ? ed.loraSize() : (host.providerParams(ed) || {}).modelVersion) || null; } catch (_) { /* no rows */ }
     const dlg = mk("dialog", "ipc-lorapop ipc-airpop");
     dlg.setAttribute("aria-label", "A LoRA on Civitai");
     dlg.dataset.source = "civitai";
@@ -461,7 +494,7 @@ export function openAirPicker(host, ed, index) {
         use.disabled = false;
         if (picker !== pk) return;
         if (!got || got.error) { note.textContent = (got && got.error) || "Civitai gave no answer."; return; }
-        const cur = host.recipe;
+        const cur = recipeOf(host, ed);
         closePicker();
         if (!cur || cur.id !== pk.recipeId) return;
         await updateRows(host, cur, (rs) => {
@@ -518,6 +551,8 @@ export function openAirPicker(host, ed, index) {
         pk.items.push(...got.items);
         grid.append(...cards.map((c) => c.el));
         more.hidden = !pk.next;
+        // opened empty, the dialog grew with its first cards: placed once more, so it does not run out of its root below
+        if (cards.length && !pk.placed) { pk.placed = true; place(dlg, ed.root, anchor.isConnected ? anchor : p.list.querySelector(`.ipc-lora-row[data-index="${index}"] .ipc-lora-name`) || p.add); }
         total.textContent = pk.items.length ? `${pk.items.length}${pk.next ? "+" : ""}` : "";
         const kind = got.mature ? "" : "safe-for-work ";
         note.textContent = pk.items.length ? (got.mature ? "A click uses the LoRA. NSFW is on: mature results and previews are shown." : "A click uses the LoRA. Safe-for-work results only.") : q ? `No ${kind}LoRA for this model matches "${q.slice(0, 60)}".` : `Civitai lists no ${kind}LoRA for this model.`;
@@ -718,7 +753,7 @@ function pick(pk, it) {
     if (!it || picker !== pk) return;
     const { host, ed, index, recipeId } = pk;
     closePicker();
-    const r = host.recipe;
+    const r = recipeOf(host, ed);
     if (!r || r.id !== recipeId) return;
     updateRows(host, r, (rs) => { if (rs[index]) rs[index].name = it.name; });
     // the rows were drawn again: the focus goes back to this row's new name button
@@ -735,8 +770,9 @@ function place(box, root, anchor) {
     const left = clamp(a.right - rb.left - w, 4, rb.width - w - 4);
     const below = rb.bottom - a.bottom;
     const top = below < h + 10 && a.top - rb.top > below ? a.top - rb.top - h - 4 : a.bottom - rb.top + 4;
-    box.style.left = `${left}px`;
-    box.style.top = `${clamp(top, 4, rb.height - h - 4)}px`;
+    // a root that scrolls (the Generate new dialog) places its children in its content, not in its window
+    box.style.left = `${left + (root.scrollLeft || 0)}px`;
+    box.style.top = `${clamp(top, 4, rb.height - h - 4) + (root.scrollTop || 0)}px`;
 }
 
 /** The folder a name sits in, as the picker's groups name it (for a test). */

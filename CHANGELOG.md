@@ -2,6 +2,18 @@
 
 What changed in each release, for the people who use Scumble. The release on GitHub carries
 the section for its version; `docs/` and the commit history hold the technical detail.
+## 0.1.67 - 2026-12-31
+
+- **LoRAs in the Generate new dialog**: under the prompt the dialog has the LoRAs section of the model you pick there, on
+  your ComfyUI, on Comfy Cloud and on Civitai, with the same rows as in the Generate tab: add one with *+* (on Civitai
+  with the search), set its strength, switch it on or off, click a trigger word into the prompt. A new image already
+  loaded the recipe's LoRA rows before; the dialog did not show them.
+- **Civitai in the recipe names**: *SDXL (hosted)* is *SDXL (Civitai)* now, and FLUX.2 [klein] shows as *FLUX.2 [klein]
+  9B / 4B (Civitai)* in the lists while Civitai is its provider. The status line names the model that ran, "FLUX.2
+  [klein] 4B via Civitai".
+- **Recipes that run on Civitai alone** (Qwen Image Edit 2511, SDXL) are in the recipe lists once a Civitai key is
+  stored. Settings › Recipes still shows all of them.
+
 ## 0.1.66 - 2026-12-31
 
 - **Civitai as an API provider**: a key row *Civitai* in Settings › API providers, and FLUX.2 [klein] on Civitai beside
