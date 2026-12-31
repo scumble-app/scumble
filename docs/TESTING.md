@@ -1088,6 +1088,10 @@ sequential gate (`run_gates_both.sh` without `--shards`, or `run_gates.sh`) befo
 
 Known flakes; **re-run before believing any of these**:
 
+- 2026-12-31 (0.1.67 prepared, `hf67-exe-a` / `-b`, two instances of the exe side by side, tiles): `generate` failed
+  `cancel_a_waiting_run` ("Cancelled before anything was sent to the provider ... after 3155 ms"): the step presses
+  Cancel a fixed 1.5 s after the start and takes the request for sent by then; beside another gate it was not yet, and
+  the app's answer was the right one for that. Green alone against the same exe (`hf67-exe-gen2`, 51 steps, 1509 ms).
 - 2026-11-23 (item 77 step 1, `hist3`, both backends side by side after two runs had collided on the same ports and
   were killed): `editor` on tiles failed `a_settled_read_builds_its_levels_in_the_worker_not_here` ("took no cell from
   the worker", listed below too), then a rerun alone timed out at 420 s after 59 steps; `document` on canvas failed
